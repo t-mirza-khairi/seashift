@@ -1,0 +1,232 @@
+%% ERD Seashift, revisi 2 disetujui keempat role (lihat docs/kontrak.md §5). Uang: bigint rupiah. Waktu: timestamptz.
+%% Tabel global (tanpa operator_id): sea_areas, weather_snapshots, weather_warnings.
+%% Sesi login memakai tabel milik library tower-sessions, tidak digambar di sini.
+erDiagram
+    operators {
+        uuid id PK
+        text name
+        text invite_token_hash "nullable"
+        timestamptz invite_expires_at "nullable"
+        timestamptz created_at
+    }
+    users {
+        uuid id PK
+        uuid operator_id FK
+        text email UK
+        text password_hash
+        text role "owner | admin_ops"
+    }
+    sea_areas {
+        text code PK "mis. P.A.04"
+        text name
+    }
+    vessels {
+        uuid id PK
+        uuid operator_id FK
+        text name
+        text vessel_type "open_deck | ..."
+        int capacity
+        numeric max_wave_m
+    }
+    destinations {
+        uuid id PK
+        uuid operator_id FK
+        text name
+        text sea_area_code FK
+    }
+    routes {
+        uuid id PK
+        uuid operator_id FK
+        text name
+        uuid_array destination_ids "urutan kunjungan"
+        bigint extra_cost
+    }
+    trips {
+        uuid id PK
+        uuid operator_id FK
+        uuid route_id FK
+        uuid vessel_id FK
+        timestamptz departure_at
+        text status "scheduled | postponed | cancelled"
+    }
+    vendor_costs {
+        uuid id PK
+        uuid operator_id FK
+        uuid trip_id FK
+        text name
+        bigint amount
+        bool refundable
+    }
+    participants {
+        uuid id PK
+        uuid operator_id FK
+        uuid trip_id FK
+        text name
+        text whatsapp
+        bigint amount_paid
+        date return_date "nullable"
+    }
+    cancellation_policies {
+        uuid operator_id PK, FK
+        int weather_refund_pct
+        int voucher_value_pct "boleh > 100"
+        int voucher_valid_days
+        text cancel_default_choice "voucher"
+    }
+    weather_snapshots {
+        uuid id PK
+        timestamptz fetched_at
+        bool ok
+        jsonb raw
+    }
+    weather_warnings {
+        uuid snapshot_id FK
+        text sea_area_code FK
+        text category
+        numeric wave_max_m "nilai atas kategori"
+        timestamptz valid_from
+        timestamptz valid_until
+    }
+    sailing_notices {
+        uuid id PK
+        uuid operator_id FK
+        text file_path
+        text status "read | confirmed"
+        uuid_array closed_destination_ids
+        text_array closed_vessel_types
+        timestamptz valid_from
+        timestamptz valid_until
+        uuid confirmed_by FK
+    }
+    triggers {
+        uuid id PK
+        uuid operator_id FK
+        text kind "bmkg_warning | sailing_notice | storm_simulation"
+        uuid snapshot_id FK "nullable"
+        uuid notice_id FK "nullable"
+        timestamptz created_at
+    }
+    cases {
+        uuid id PK
+        uuid operator_id FK
+        uuid trigger_id FK
+        text status "draft | submitted | approved | awaiting_responses | done | rejected | needs_manual_handling"
+        int rejection_count
+        text rejection_note
+        timestamptz response_deadline
+        uuid submitted_by FK
+        uuid approved_by FK
+        timestamptz approved_at
+    }
+    case_trips {
+        uuid case_id PK, FK
+        uuid trip_id PK, FK "unique WHERE active"
+        uuid operator_id FK
+        bool active
+        uuid decision_option_id FK "Keputusan Trip, nullable"
+        uuid decided_by FK
+        timestamptz decided_at
+    }
+    trip_options {
+        uuid id PK
+        uuid operator_id FK
+        uuid case_id FK
+        uuid trip_id FK
+        text kind "postpone | swap_vessel | reroute | cancel"
+        timestamptz new_departure_at
+        uuid new_vessel_id FK
+        uuid new_route_id FK
+        jsonb cash_simulation
+        text summary
+    }
+    option_links {
+        text token_hash PK
+        uuid operator_id FK
+        uuid case_id FK
+        uuid participant_id FK
+        text_array allowed_choices
+        bigint refund_amount "terkunci saat approval"
+        bigint voucher_amount "terkunci saat approval"
+        text default_choice
+        timestamptz expires_at
+        text choice "join | voucher | refund, nullable"
+        bool is_default
+        timestamptz chosen_at
+    }
+    refund_obligations {
+        uuid id PK
+        uuid operator_id FK
+        uuid case_id FK
+        uuid participant_id FK
+        bigint amount
+        timestamptz paid_at
+        uuid paid_by FK
+    }
+    vouchers {
+        uuid id PK
+        uuid operator_id FK
+        uuid case_id FK
+        uuid participant_id FK
+        text code UK
+        bigint amount
+        date valid_until
+    }
+    outbox_messages {
+        uuid id PK
+        uuid operator_id FK
+        uuid case_id FK
+        uuid participant_id FK
+        text kind "initial | reminder"
+        text whatsapp
+        text body
+        timestamptz sent_at
+        uuid sent_by FK
+    }
+    agent_messages {
+        uuid id PK
+        uuid operator_id FK
+        uuid case_id FK
+        int seq
+        text role
+        jsonb content "tool: args_summary, result_summary, reason"
+        timestamptz created_at
+    }
+
+    operators ||--o{ users : has
+    operators ||--|| cancellation_policies : has
+    operators ||--o{ vessels : owns
+    operators ||--o{ destinations : owns
+    operators ||--o{ routes : owns
+    operators ||--o{ trips : runs
+    operators ||--o{ sailing_notices : uploads
+    operators ||--o{ triggers : receives
+    operators ||--o{ cases : has
+
+    sea_areas ||--o{ destinations : contains
+    sea_areas ||--o{ weather_warnings : warned
+    weather_snapshots ||--o{ weather_warnings : contains
+
+    destinations }o--o{ routes : "in (destination_ids)"
+    routes ||--o{ trips : follows
+    vessels ||--o{ trips : sails
+    trips ||--o{ vendor_costs : incurs
+    trips ||--o{ participants : carries
+
+    weather_snapshots |o--o{ triggers : source
+    sailing_notices |o--o{ triggers : source
+    triggers ||--o{ cases : opens
+
+    cases ||--|{ case_trips : covers
+    trips ||--o{ case_trips : "in (max 1 active)"
+    cases ||--o{ trip_options : proposes
+    trip_options |o--o| case_trips : chosen_as
+    trips ||--o{ trip_options : for
+
+    cases ||--o{ option_links : issues
+    participants ||--o{ option_links : receives
+    participants ||--o{ refund_obligations : owed
+    participants ||--o{ vouchers : holds
+    cases ||--o{ outbox_messages : queues
+    participants ||--o{ outbox_messages : addressed
+
+    cases ||--o{ agent_messages : history

@@ -1,0 +1,112 @@
+# Kontrak bersama: skema DB, endpoint API, event SSE, daftar tools
+
+Issue: https://github.com/t-mirza-khairi/seashift/issues/5
+
+Status: **revisi 2, disetujui keempat role**. Versi 1 ada di PR #37; perubahannya dirangkum di §5. Istilah mengikuti `GLOSSARY.md`. Diagram skema ada di `docs/erd.mmd`.
+
+## 0. Konvensi
+
+- Uang: **integer rupiah** (`bigint`), tidak pakai float, supaya refund dan voucher tidak selisih karena pembulatan.
+- Waktu: ISO 8601 dengan zona (`2027-01-10T07:00:00+07:00`); kolom DB `timestamptz`.
+- ID: `uuid`.
+- Error: `{"error": {"code": "case_not_submittable", "message": "..."}}` dengan status HTTP yang sesuai.
+- Setiap tabel bisnis punya `operator_id`, dan setiap query difilter dengan `operator_id` dari sesi. Tabel global hanya `sea_areas`, `weather_snapshots`, dan `weather_warnings`, karena data BMKG sama untuk semua Operator.
+
+## 1. Skema DB
+
+| Tabel | Kolom utama |
+|---|---|
+| `operators` | id, name, invite_token_hash (nullable), invite_expires_at (nullable), created_at |
+| `users` | id, **operator_id**, email (unique), password_hash, role (`owner`/`admin_ops`) |
+| `sea_areas` *(global)* | code (pk, mis. `P.A.04`), name |
+| `vessels` | id, **operator_id**, name, vessel_type (`open_deck`/…), capacity, max_wave_m |
+| `destinations` | id, **operator_id**, name, sea_area_code |
+| `routes` | id, **operator_id**, name, destination_ids (`uuid[]`, urutan = urutan kunjungan), extra_cost |
+| `trips` | id, **operator_id**, route_id, vessel_id, departure_at, status (`scheduled`/`postponed`/`cancelled`) |
+| `vendor_costs` | id, **operator_id**, trip_id, name, amount, refundable (bool) |
+| `participants` | id, **operator_id**, trip_id, name, whatsapp, amount_paid, return_date (nullable) |
+| `cancellation_policies` | **operator_id** (pk), weather_refund_pct, voucher_value_pct (boleh >100), voucher_valid_days, cancel_default_choice (`voucher`) |
+| `weather_snapshots` *(global)* | id, fetched_at, ok (bool), raw (jsonb) |
+| `weather_warnings` *(global)* | snapshot_id, sea_area_code, category, wave_max_m, valid_from, valid_until |
+| `sailing_notices` | id, **operator_id**, file_path, status (`read`/`confirmed`), closed_destination_ids, closed_vessel_types, valid_from, valid_until, confirmed_by |
+| `triggers` | id, **operator_id**, kind (`bmkg_warning`/`sailing_notice`/`storm_simulation`), snapshot_id, notice_id, created_at |
+| `cases` | id, **operator_id**, trigger_id, status, rejection_count, rejection_note, response_deadline, submitted_by, approved_by, approved_at |
+| `case_trips` | case_id, trip_id, **operator_id**, active (bool), decision_option_id (nullable), decided_by, decided_at; **unique index (trip_id) WHERE active** |
+| `trip_options` | id, **operator_id**, case_id, trip_id, kind (`postpone`/`swap_vessel`/`reroute`/`cancel`), new_departure_at, new_vessel_id, new_route_id, cash_simulation (jsonb), summary |
+| `option_links` | token_hash (pk), **operator_id**, case_id, participant_id, allowed_choices, refund_amount, voucher_amount, default_choice, expires_at, choice (`join`/`voucher`/`refund`, nullable), is_default, chosen_at; **unique (case_id, participant_id)** |
+| `refund_obligations` | id, **operator_id**, case_id, participant_id, amount, paid_at, paid_by |
+| `vouchers` | id, **operator_id**, case_id, participant_id, code (unique), amount, valid_until |
+| `outbox_messages` | id, **operator_id**, case_id, participant_id, kind (`initial`/`reminder`), whatsapp, body, sent_at, sent_by |
+| `agent_messages` | id, **operator_id**, case_id, seq, role, content (jsonb), created_at |
+
+Sesi login tidak punya tabel buatan sendiri: dipakai library `tower-sessions` dengan store Postgres, yang membuat tabelnya sendiri. Data sesi berisi `user_id`, `operator_id`, dan `role`.
+
+`cases.status`: `draft`, `submitted`, `approved`, `awaiting_responses`, `done`, `rejected`, `needs_manual_handling`.
+
+Alasan:
+
+- **`case_trips` dengan partial unique index**: DB sendiri yang menjamin satu Trip hanya di satu Kasus aktif, tidak hanya kode.
+- **Nominal terkunci dan Pilihan Peserta di `option_links`**: satu baris per Peserta per Kasus. Nominal diisi saat approval dan tidak ada endpoint yang mengubahnya; `choice` diisi Peserta sampai tenggat, atau Pilihan Bawaan (`is_default = true`) saat tenggat lewat.
+- **Keputusan Trip di `case_trips`**: sudah satu baris per Trip per Kasus, jadi cukup kolom `decision_option_id`.
+- **Undangan di `operators`**: satu undangan aktif per Operator; membuat undangan baru menimpa yang lama, dan token dikosongkan setelah dipakai.
+- **`routes.destination_ids` sebagai array**: Postgres tidak bisa memasang foreign key pada isi array, jadi kode wajib mengecek setiap Destinasi milik Operator yang sama saat menyimpan Rute.
+- **Token disimpan sebagai hash**: kalau DB bocor, Tautan Opsi dan sesi tidak bisa dipakai.
+- **`agent_messages`** menyimpan riwayat sesi agen supaya tahan restart (ADR 0001). Pesan `role = tool` juga menyimpan `args_summary`, `result_summary`, dan `reason` di `content`, jadi trace SSE diputar ulang dari tabel ini tanpa tabel terpisah.
+- **Batas pemakaian tanpa tabel tambahan**: hitung `cases.created_at` hari ini (maks 20) dan `triggers` jenis `storm_simulation` di menit terakhir.
+
+## 2. Endpoint API
+
+Satu-satunya sumber kebenaran untuk endpoint adalah `docs/openapi.yml`. Semua di bawah `/api` memakai cookie sesi HttpOnly, kecuali `auth/*` dan `opsi/*`.
+
+## 3. Event SSE reasoning trace
+
+```
+event: step
+id: 7
+data: {"case_id":"…","seq":7,"tool":"check_spare_vessels","args_summary":"Trip A, 10 Jan, butuh batas ≥ 2,5 m","result_summary":"1 Kapal kosong: KM Weh Jaya (3,0 m)","reason":"Kapal Trip A open deck, jadi saya mencari kapal lebih besar yang kosong.","at":"…"}
+
+event: status
+data: {"case_id":"…","status":"draft"}
+```
+
+- `step`: satu per pemanggilan tool. Berisi nama tool, ringkasan argumen, ringkasan hasil, dan satu kalimat alasan. Rantai pikir mentah tidak dikirim.
+- `status`: setiap perubahan status Kasus, termasuk `needs_manual_handling` (dengan field `"reason"`).
+- `id` = `seq`. Saat reconnect, browser mengirim `Last-Event-ID`, lalu server memutar ulang pesan `role = tool` di `agent_messages` dengan `seq` yang lebih besar.
+
+## 4. Tools agen
+
+Semua angka dihitung kode. Semua query dibatasi `operator_id` Kasus; agen tidak bisa menyebut Operator lain.
+
+| Tool | Input | Output |
+|---|---|---|
+| `find_affected_trips` | `{"horizon_hours":72}` | `{"trips":[{"trip_id","departure_at","vessel_id","reason":"wave"\|"notice_destination"\|"notice_vessel_type","wave_max_m":2.5,"vessel_max_wave_m":1.5}]}` |
+| `find_weather_window` | `{"trip_id","search_days":7}` | `{"windows":[{"date":"2027-01-12","wave_max_m":1.25}]}` (kosong kalau tidak ada) |
+| `check_spare_vessels` | `{"date":"2027-01-10","min_wave_m":2.5,"min_capacity":12}` | `{"vessels":[{"vessel_id","name","max_wave_m":3.0,"capacity":20}]}` |
+| `list_alternative_routes` | `{"trip_id"}` | `{"routes":[{"route_id","name":"Rubiah–Iboih","extra_cost":150000}]}` (hanya Rute yang tidak terdampak) |
+| `simulate_cash` | `{"trip_id","option":{"kind":"postpone","new_departure_at":"…"}}` | `{"all_join":{"held":…,"out":…,"vendor_lost":…},"all_refund":{…},"mixed":{…},"per_participant":[{"participant_id","allowed_choices","refund_amount","voucher_amount"}]}` |
+| `submit_for_approval` | `{"options":[{"trip_id","kind","new_departure_at?","new_vessel_id?","new_route_id?","summary"}]}` | `{"case_status":"draft","option_ids":[…]}` |
+| `read_notice` | `{"notice_id"}` | `{"closed_destination_ids":[…],"closed_vessel_types":[…],"valid_from","valid_until","confidence":"low"\|"high"}` |
+
+Argumen tidak valid menghasilkan hasil tool `{"error":"…"}`. Error berulang atau lebih dari ~15 langkah membuat Kasus menjadi `needs_manual_handling`.
+
+## 5. Perubahan dari versi 1
+
+Keputusan versi 1 tetap: uang integer rupiah, nominal terkunci di `option_links`, `approved` langsung ke `awaiting_responses`, dan `submit_for_approval` tetap tool.
+
+Yang berubah, 28 tabel menjadi 22:
+
+| Dihapus | Pindah ke |
+|---|---|
+| `trip_decisions` | `case_trips.decision_option_id`, `decided_by`, `decided_at` |
+| `participant_choices` | `option_links.choice`, `is_default`, `chosen_at` |
+| `route_destinations` | `routes.destination_ids` |
+| `agent_trace_events` | `agent_messages` (pesan `role = tool`) |
+| `sessions` | tabel milik library `tower-sessions` |
+| `invitations` | `operators.invite_token_hash`, `invite_expires_at` |
+
+Endpoint tidak lagi ditulis di dokumen ini, hanya di `docs/openapi.yml`. Akibatnya: sebagian contoh JSON dari versi 1 belum ada sebagai `example` di `openapi.yml`; tambahkan bila frontend membutuhkannya.
+
+- [x] Role 1
+- [x] Role 2
+- [x] Role 3
+- [x] Role 4
