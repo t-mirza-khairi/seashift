@@ -13,14 +13,14 @@ Untuk pengembangan tanpa membangun image app:
 ```bash
 docker compose up -d db   # port 5432 bentrok? pakai DB_PORT=5434
 cp .env.example .env   # lalu export isinya, atau pakai direnv
-cargo run              # server Rust di :8080
+(cd api && cargo run)  # server Rust di :8080
 cd web && npm run dev  # Vite di :5173, /api diteruskan ke :8080
 ```
 
 Tes integrasi butuh Postgres (`#[sqlx::test]` membuat database baru per tes):
 
 ```bash
-DATABASE_URL=postgres://seashift:seashift@localhost:5432/seashift cargo test
+cd api && DATABASE_URL=postgres://seashift:seashift@localhost:5432/seashift cargo test
 ```
 
 ## VPS (vpsindonesia)

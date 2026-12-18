@@ -18,9 +18,14 @@ jobs:
         options: --health-cmd pg_isready --health-interval 2s --health-retries 15
     env:
       DATABASE_URL: postgres://seashift:seashift@localhost:5432/seashift
+    defaults:
+      run:
+        working-directory: api
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: api
       - run: cargo test --locked
 
   web:

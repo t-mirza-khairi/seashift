@@ -7,8 +7,8 @@ RUN npm run build
 
 FROM rust:1-slim-bookworm AS server
 WORKDIR /app
-COPY Cargo.toml Cargo.lock ./
-COPY src ./src
+COPY api/Cargo.toml api/Cargo.lock ./
+COPY api/src ./src
 # Binary statis (musl): tidak butuh glibc, jadi runtime cukup distroless/static.
 RUN rustup target add "$(uname -m)-unknown-linux-musl" \
  && cargo build --release --target "$(uname -m)-unknown-linux-musl" \
