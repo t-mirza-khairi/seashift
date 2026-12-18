@@ -2,7 +2,7 @@
 
 Issue: https://github.com/t-mirza-khairi/seashift/issues/5
 
-Status: **draf revisi 2**, belum disetujui ulang. Versi 1 (disetujui keempat role) ada di PR #37; perubahannya dirangkum di §5. Istilah mengikuti `GLOSSARY.md`. Diagram skema ada di `docs/erd.mmd`.
+Status: **revisi 2, disetujui keempat role**. Versi 1 ada di PR #37; perubahannya dirangkum di §5. Istilah mengikuti `GLOSSARY.md`. Diagram skema ada di `docs/erd.mmd`.
 
 ## 0. Konvensi
 
@@ -89,7 +89,7 @@ Semua angka dihitung kode. Semua query dibatasi `operator_id` Kasus; agen tidak 
 
 Argumen tidak valid menghasilkan hasil tool `{"error":"…"}`. Error berulang atau lebih dari ~15 langkah membuat Kasus menjadi `needs_manual_handling`.
 
-## 5. Perubahan dari versi 1 (perlu disetujui ulang)
+## 5. Perubahan dari versi 1
 
 Keputusan versi 1 tetap: uang integer rupiah, nominal terkunci di `option_links`, `approved` langsung ke `awaiting_responses`, dan `submit_for_approval` tetap tool.
 
@@ -106,7 +106,7 @@ Yang berubah, 28 tabel menjadi 22:
 
 Endpoint tidak lagi ditulis di dokumen ini, hanya di `docs/openapi.yml`. Akibatnya: sebagian contoh JSON dari versi 1 belum ada sebagai `example` di `openapi.yml`; tambahkan bila frontend membutuhkannya.
 
-- [ ] Role 1
-- [ ] Role 2
-- [ ] Role 3
-- [ ] Role 4
+- [x] Role 1
+- [x] Role 2
+- [x] Role 3
+- [x] Role 4
