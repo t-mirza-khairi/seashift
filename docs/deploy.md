@@ -25,19 +25,51 @@ DATABASE_URL=postgres://seashift:seashift@localhost:5432/seashift cargo test
 
 ## VPS (vpsindonesia)
 
-Sekali saja, di VPS yang sudah terpasang Docker:
+Image dibangun di GitHub Actions, bukan di VPS dan bukan di laptop: VPS amd64, laptop arm64. Setiap push ke `main` yang lolos tes, CI menjalankan tiga langkah:
+
+1. build image dan push ke `ghcr.io/t-mirza-khairi/seashift` dengan tag `latest` dan SHA commit;
+2. SSH ke VPS;
+3. di VPS: `git pull`, `docker compose pull app`, `docker compose up -d`.
+
+PR hanya membangun image tanpa push dan tanpa deploy.
+
+### Sekali saja: siapkan VPS
+
+Di VPS yang sudah terpasang Docker, sebagai user yang dipakai deploy:
 
 ```bash
-git clone https://github.com/t-mirza-khairi/seashift.git && cd seashift
+git clone https://github.com/t-mirza-khairi/seashift.git ~/seashift && cd ~/seashift
 printf 'POSTGRES_PASSWORD=%s\nAPP_PORT=80\n' "$(openssl rand -hex 16)" > .env
-docker compose up -d --build
-curl -f http://localhost/health
 ```
 
-Setiap rilis:
+Buat kunci SSH khusus deploy di laptop, lalu pasang kunci publiknya di VPS:
 
 ```bash
-cd seashift && git pull && docker compose up -d --build
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/seashift_deploy
+ssh-copy-id -i ~/.ssh/seashift_deploy.pub USER@HOST
 ```
 
-Data Postgres ada di volume `seashift_pgdata` dan tidak hilang saat `up --build`. HTTPS dan backup harian belum diatur di sini.
+### Sekali saja: secrets GitHub
+
+Isi di repo, Settings → Secrets and variables → Actions:
+
+| Secret | Isi |
+| --- | --- |
+| `VPS_HOST` | IP atau domain VPS |
+| `VPS_USER` | user SSH di VPS |
+| `VPS_SSH_KEY` | isi `~/.ssh/seashift_deploy` (kunci privat) |
+| `VPS_KNOWN_HOSTS` | keluaran `ssh-keyscan HOST`, dicocokkan dengan fingerprint dari panel vpsindonesia |
+
+Token GHCR tidak perlu dibuat. CI memakai `GITHUB_TOKEN` yang hanya berlaku selama job, lalu langsung logout di VPS.
+
+### Rilis
+
+Merge ke `main`. Pantau job `deploy` di tab Actions, lalu cek:
+
+```bash
+curl -f http://HOST/health
+```
+
+Deploy manual tanpa CI (darurat), di VPS: `cd ~/seashift && git pull && docker compose pull app && docker compose up -d`. Kalau image di GHCR privat, jalankan `docker login ghcr.io` dulu dengan token `read:packages`.
+
+Data Postgres ada di volume `seashift_pgdata` dan tidak hilang saat image diganti. HTTPS dan backup harian belum diatur di sini.

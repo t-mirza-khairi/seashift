@@ -18,6 +18,8 @@ services:
       retries: 15
 
   app:
+    # VPS menarik image ini dari GHCR; di laptop, `--build` membangunnya dari source.
+    image: ghcr.io/t-mirza-khairi/seashift:latest
     build: .
     restart: unless-stopped
     environment:
