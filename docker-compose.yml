@@ -1,0 +1,32 @@
+name: seashift
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: seashift
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-seashift}
+      POSTGRES_DB: seashift
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "seashift"]
+      interval: 2s
+      retries: 15
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://seashift:${POSTGRES_PASSWORD:-seashift}@db:5432/seashift
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
