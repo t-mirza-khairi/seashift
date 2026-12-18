@@ -46,6 +46,9 @@ jobs:
   image:
     needs: [server, web]
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [api, web]
     permissions:
       contents: read
       packages: write
@@ -61,13 +64,13 @@ jobs:
       # PR hanya membuktikan image bisa dibangun; push ke main membangun dan mengunggah ke GHCR.
       - uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ${{ matrix.service }}
           push: ${{ github.event_name == 'push' }}
           tags: |
-            ghcr.io/t-mirza-khairi/seashift:latest
-            ghcr.io/t-mirza-khairi/seashift:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            ghcr.io/t-mirza-khairi/seashift-${{ matrix.service }}:latest
+            ghcr.io/t-mirza-khairi/seashift-${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   deploy:
     needs: image
@@ -91,8 +94,9 @@ jobs:
             docker login ghcr.io -u ${{ github.actor }} --password-stdin
             cd ~/seashift
             git pull --ff-only
-            docker compose pull app
-            docker compose up -d
+            docker compose pull api web
+            # --remove-orphans membuang container lama yang sudah tidak ada di Compose.
+            docker compose up -d --remove-orphans
             docker logout ghcr.io
             docker image prune -f
           "

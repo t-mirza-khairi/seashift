@@ -17,18 +17,26 @@ services:
       interval: 2s
       retries: 15
 
-  app:
-    # VPS menarik image ini dari GHCR; di laptop, `--build` membangunnya dari source.
-    image: ghcr.io/t-mirza-khairi/seashift:latest
-    build: .
+  # VPS menarik kedua image dari GHCR; di laptop, `--build` membangunnya dari source.
+  api:
+    image: ghcr.io/t-mirza-khairi/seashift-api:latest
+    build: ./api
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://seashift:${POSTGRES_PASSWORD:-seashift}@db:5432/seashift
-    ports:
-      - "${APP_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
+
+  # Satu-satunya pintu masuk publik: menyajikan SPA dan meneruskan /api ke layanan api.
+  web:
+    image: ghcr.io/t-mirza-khairi/seashift-web:latest
+    build: ./web
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      - api
 
 volumes:
   pgdata:

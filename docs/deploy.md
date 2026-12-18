@@ -6,9 +6,15 @@
 docker compose up --build
 ```
 
+Ada tiga container:
+
+- `web` (Caddy): menyajikan SPA dan meneruskan `/api` serta `/health` ke `api`. Hanya container ini yang dibuka ke luar.
+- `api` (Rust): hanya melayani JSON.
+- `db` (Postgres).
+
 App di http://localhost:8080, health di http://localhost:8080/health.
 
-Untuk pengembangan tanpa membangun image app:
+Untuk pengembangan tanpa membangun image:
 
 ```bash
 docker compose up -d db   # port 5432 bentrok? pakai DB_PORT=5434
@@ -27,9 +33,9 @@ cd api && DATABASE_URL=postgres://seashift:seashift@localhost:5432/seashift carg
 
 Image dibangun di GitHub Actions, bukan di VPS dan bukan di laptop: VPS amd64, laptop arm64. Setiap push ke `main` yang lolos tes, CI menjalankan tiga langkah:
 
-1. build image dan push ke `ghcr.io/t-mirza-khairi/seashift` dengan tag `latest` dan SHA commit;
+1. build dua image, `ghcr.io/t-mirza-khairi/seashift-api` dan `ghcr.io/t-mirza-khairi/seashift-web`, lalu push dengan tag `latest` dan SHA commit;
 2. SSH ke VPS;
-3. di VPS: `git pull`, `docker compose pull app`, `docker compose up -d`.
+3. di VPS: `git pull`, `docker compose pull api web`, `docker compose up -d --remove-orphans`.
 
 PR hanya membangun image tanpa push dan tanpa deploy.
 
@@ -39,7 +45,7 @@ Di VPS yang sudah terpasang Docker, sebagai user yang dipakai deploy:
 
 ```bash
 git clone https://github.com/t-mirza-khairi/seashift.git ~/seashift && cd ~/seashift
-printf 'POSTGRES_PASSWORD=%s\nAPP_PORT=80\n' "$(openssl rand -hex 16)" > .env
+printf 'POSTGRES_PASSWORD=%s\nAPP_PORT=8081\n' "$(openssl rand -hex 16)" > .env
 ```
 
 Buat kunci SSH khusus deploy di laptop, lalu pasang kunci publiknya di VPS:
@@ -70,6 +76,6 @@ Merge ke `main`. Pantau job `deploy` di tab Actions, lalu cek:
 curl -f http://HOST/health
 ```
 
-Deploy manual tanpa CI (darurat), di VPS: `cd ~/seashift && git pull && docker compose pull app && docker compose up -d`. Kalau image di GHCR privat, jalankan `docker login ghcr.io` dulu dengan token `read:packages`.
+Deploy manual tanpa CI (darurat), di VPS: `cd ~/seashift && git pull && docker compose pull api web && docker compose up -d --remove-orphans`. Kalau image di GHCR privat, jalankan `docker login ghcr.io` dulu dengan token `read:packages`.
 
 Data Postgres ada di volume `seashift_pgdata` dan tidak hilang saat image diganti. HTTPS dan backup harian belum diatur di sini.

@@ -1,0 +1,15 @@
+:80 {
+	# Satu origin untuk browser: /api dan /health diteruskan ke layanan api di jaringan Compose.
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+	handle /health {
+		reverse_proxy api:8080
+	}
+	handle {
+		root * /srv
+		# Rute SPA yang bukan file jatuh ke index.html agar router React yang menangani.
+		try_files {path} /index.html
+		file_server
+	}
+}
