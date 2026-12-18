@@ -9,12 +9,15 @@ FROM rust:1-slim-bookworm AS server
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-RUN cargo build --release
+# Binary statis (musl): tidak butuh glibc, jadi runtime cukup distroless/static.
+RUN rustup target add "$(uname -m)-unknown-linux-musl" \
+ && cargo build --release --target "$(uname -m)-unknown-linux-musl" \
+ && cp "target/$(uname -m)-unknown-linux-musl/release/seashift" /app/seashift
 
-FROM debian:bookworm-slim
+FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
-COPY --from=server /app/target/release/seashift /usr/local/bin/seashift
+COPY --from=server /app/seashift /usr/local/bin/seashift
 COPY --from=web /web/dist ./web/dist
 ENV STATIC_DIR=/app/web/dist
 EXPOSE 8080
-CMD ["seashift"]
+CMD ["/usr/local/bin/seashift"]
