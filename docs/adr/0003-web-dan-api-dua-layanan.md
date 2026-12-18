@@ -1,0 +1,3 @@
+# Web dan api berjalan sebagai dua layanan
+
+Awalnya server Rust ikut menyajikan file SPA, sehingga seluruh aplikasi dikemas dalam satu image. Kami memisahkannya menjadi dua image dan dua container. `web` berisi Caddy yang menyajikan SPA dan meneruskan `/api/*` serta `/health` ke `api`. `api` berisi server Rust yang hanya melayani JSON dan SSE. Hanya `web` yang dibuka ke luar, jadi browser tetap melihat satu origin, dan cookie sesi HttpOnly serta SSE tidak butuh CORS. Akibatnya CI membangun dan mem-push dua image, dan Compose punya satu layanan tambahan. Agent loop tetap satu layanan Rust sesuai ADR 0001.

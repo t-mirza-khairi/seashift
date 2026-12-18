@@ -62,7 +62,7 @@ Istilah mengikuti `GLOSSARY.md`. Keputusan arsitektur ada di `docs/adr/0001-satu
 
 ## Platform
 
-- Frontend React SPA (Vite), file statisnya disajikan server Rust. Halaman `/opsi/{token}` ringan untuk HP.
+- Frontend React SPA (Vite), file statisnya disajikan Caddy di layanan `web` yang juga meneruskan `/api` ke server Rust (ADR 0003). Halaman `/opsi/{token}` ringan untuk HP.
 - **Auth**: cookie sesi HttpOnly untuk dashboard dan SSE.
 - **Onboarding sederhana**:
   - Owner mendaftar dengan email dan kata sandi, yang sekaligus membuat Operator;
