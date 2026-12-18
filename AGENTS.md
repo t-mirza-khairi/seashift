@@ -37,6 +37,12 @@ When splitting work into issues, label every issue with exactly one of:
 
 An issue that mixes both is split into two issues.
 
+## Branches
+
+- Create every new branch from the latest `dev`, never from `main`: `git fetch origin && git switch -c feat/<name> origin/dev`.
+- Name every new branch `feat/<name>`, with `<name>` in short kebab-case, for example `feat/agent-loop`.
+- Open pull requests into `dev`.
+
 ## Agent skills
 
 ### Issue tracker
