@@ -1,0 +1,929 @@
+# Kontrak API Seashift (issue #5). Sumber: docs/kontrak.md. Disetujui keempat role.
+openapi: 3.1.0
+info:
+  title: Seashift API
+  version: 0.1.0
+  description: |
+    Uang dalam integer rupiah. Waktu ISO 8601 dengan zona.
+    Semua endpoint memakai cookie sesi HttpOnly, kecuali /auth/* dan /opsi/*.
+    Setiap data dibatasi Operator dari sesi.
+servers:
+  - url: /api
+security:
+  - session: []
+
+tags:
+  - name: auth
+  - name: master
+  - name: pemicu
+  - name: kasus
+  - name: outbox
+  - name: uang
+  - name: publik
+
+paths:
+  # ---------- Auth ----------
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Owner mendaftar sekaligus membuat Operator
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, operator_name]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                operator_name: { type: string }
+            example: { email: a@x.id, password: rahasia123, operator_name: Weh Dive }
+      responses:
+        '201':
+          description: Terdaftar dan login (Set-Cookie)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '409': { $ref: '#/components/responses/Error' }
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '200':
+          description: Login (Set-Cookie)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+  /auth/logout:
+    post:
+      tags: [auth]
+      responses:
+        '204': { description: Sesi dihapus }
+  /auth/join:
+    post:
+      tags: [auth]
+      summary: Admin Ops bergabung lewat token undangan
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Credentials'
+                - type: object
+                  required: [token]
+                  properties:
+                    token: { type: string }
+      responses:
+        '201':
+          description: Bergabung sebagai admin_ops (Set-Cookie)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '410': { $ref: '#/components/responses/Error' }
+  /me:
+    get:
+      tags: [auth]
+      responses:
+        '200':
+          description: Pengguna dan Operator dari sesi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+  /invitations:
+    post:
+      tags: [auth]
+      summary: Owner membuat tautan undangan Admin Ops
+      responses:
+        '201':
+          description: Tautan untuk disalin manual
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  expires_at: { type: string, format: date-time }
+        '403': { $ref: '#/components/responses/Error' }
+
+  # ---------- Data master ----------
+  /vessels:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: Daftar Kapal
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Vessel' } }
+    post:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Vessel' }
+      responses:
+        '201': { $ref: '#/components/responses/Vessel' }
+        '422': { $ref: '#/components/responses/Error' }
+  /vessels/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Vessel' }
+      responses:
+        '200': { $ref: '#/components/responses/Vessel' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [master]
+      responses:
+        '204': { description: Dihapus }
+        '404': { $ref: '#/components/responses/Error' }
+  /destinations:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: Daftar Destinasi
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Destination' } }
+    post:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Destination' }
+      responses:
+        '201': { $ref: '#/components/responses/Destination' }
+        '422': { $ref: '#/components/responses/Error' }
+  /destinations/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Destination' }
+      responses:
+        '200': { $ref: '#/components/responses/Destination' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [master]
+      responses:
+        '204': { description: Dihapus }
+        '404': { $ref: '#/components/responses/Error' }
+  /routes:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: Daftar Rute
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Route' } }
+    post:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Route' }
+      responses:
+        '201': { $ref: '#/components/responses/Route' }
+        '422': { $ref: '#/components/responses/Error' }
+  /routes/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Route' }
+      responses:
+        '200': { $ref: '#/components/responses/Route' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [master]
+      responses:
+        '204': { description: Dihapus }
+        '404': { $ref: '#/components/responses/Error' }
+  /trips:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: Daftar Trip
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Trip' } }
+    post:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Trip' }
+      responses:
+        '201': { $ref: '#/components/responses/Trip' }
+        '422': { $ref: '#/components/responses/Error' }
+  /trips/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Trip' }
+      responses:
+        '200': { $ref: '#/components/responses/Trip' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [master]
+      responses:
+        '204': { description: Dihapus }
+        '404': { $ref: '#/components/responses/Error' }
+  /trips/{id}/participants:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: Peserta sebuah Trip
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Participant' } }
+    post:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Participant' }
+      responses:
+        '201': { $ref: '#/components/responses/Participant' }
+        '422': { $ref: '#/components/responses/Error' }
+  /participants/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      tags: [master]
+      requestBody: { $ref: '#/components/requestBodies/Participant' }
+      responses:
+        '200': { $ref: '#/components/responses/Participant' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [master]
+      responses:
+        '204': { description: Dihapus }
+        '404': { $ref: '#/components/responses/Error' }
+  /import/csv:
+    post:
+      tags: [master]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [kind, file]
+              properties:
+                kind: { type: string, enum: [trips, participants] }
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: Hasil impor, termasuk baris yang gagal
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported: { type: integer }
+                  failed:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        row: { type: integer }
+                        reason: { type: string }
+              example: { imported: 18, failed: [{ row: 7, reason: nomor WA tidak valid }] }
+  /cancellation-policy:
+    get:
+      tags: [master]
+      responses:
+        '200':
+          description: Kebijakan Pembatalan Operator
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancellationPolicy' }
+    put:
+      tags: [master]
+      summary: Owner saja
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancellationPolicy' }
+      responses:
+        '200':
+          description: Tersimpan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancellationPolicy' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  # ---------- Pemicu ----------
+  /weather/latest:
+    get:
+      tags: [pemicu]
+      responses:
+        '200':
+          description: Snapshot BMKG terakhir; stale=true untuk label "data per jam X"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fetched_at: { type: string, format: date-time }
+                  stale: { type: boolean }
+                  warnings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        sea_area_code: { type: string }
+                        category: { type: string }
+                        wave_max_m: { type: number }
+  /storm-simulations:
+    post:
+      tags: [pemicu]
+      summary: Simulasi Badai (1x per menit per Operator)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sea_area_code, category]
+              properties:
+                sea_area_code: { type: string }
+                category: { type: string }
+            example: { sea_area_code: P.A.04, category: sedang }
+      responses:
+        '202': { $ref: '#/components/responses/CaseStarted' }
+        '429': { $ref: '#/components/responses/Error' }
+  /sailing-notices:
+    post:
+      tags: [pemicu]
+      summary: Unggah Maklumat Pelayaran; dibaca vision, belum menjadi Pemicu
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Hasil bacaan untuk dikoreksi pengguna
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { type: string, enum: [read, confirmed] }
+                  parsed: { $ref: '#/components/schemas/NoticeParsed' }
+  /sailing-notices/{id}/confirm:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [pemicu]
+      summary: Konfirmasi hasil bacaan (boleh dikoreksi); menjadi Pemicu
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoticeParsed' }
+      responses:
+        '202': { $ref: '#/components/responses/CaseStarted' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  # ---------- Kasus ----------
+  /cases:
+    get:
+      tags: [kasus]
+      responses:
+        '200':
+          description: Daftar Kasus
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    status: { $ref: '#/components/schemas/CaseStatus' }
+                    trigger_kind: { type: string, enum: [bmkg_warning, sailing_notice, storm_simulation] }
+                    trip_count: { type: integer }
+                    created_at: { type: string, format: date-time }
+  /cases/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [kasus]
+      responses:
+        '200':
+          description: Detail Kasus dengan Opsi Trip
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaseDetail' }
+        '404': { $ref: '#/components/responses/Error' }
+  /cases/{id}/events:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - name: Last-Event-ID
+        in: header
+        required: false
+        schema: { type: integer }
+        description: Putar ulang event dengan seq lebih besar
+    get:
+      tags: [kasus]
+      summary: Reasoning trace (SSE)
+      description: |
+        `event: step` berisi TraceStep; `event: status` berisi CaseStatusEvent.
+        `id` SSE sama dengan `seq`. Rantai pikir mentah model tidak dikirim.
+      responses:
+        '200':
+          description: Aliran SSE
+          content:
+            text/event-stream:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TraceStep'
+                  - $ref: '#/components/schemas/CaseStatusEvent'
+  /cases/{id}/submit:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [kasus]
+      summary: Admin Ops atau Owner mengajukan draf
+      responses:
+        '200': { $ref: '#/components/responses/CaseStatus' }
+        '409': { $ref: '#/components/responses/Error' }
+  /cases/{id}/approve:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [kasus]
+      summary: Owner saja. Body tidak menerima nominal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decisions, response_deadline]
+              additionalProperties: false
+              properties:
+                decisions:
+                  type: array
+                  items:
+                    type: object
+                    required: [trip_id, trip_option_id]
+                    properties:
+                      trip_id: { type: string, format: uuid }
+                      trip_option_id: { type: string, format: uuid }
+                response_deadline: { type: string, format: date-time }
+                message_template: { type: string, example: 'Halo {nama}, …' }
+      responses:
+        '200': { $ref: '#/components/responses/CaseStatus' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /cases/{id}/reject:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [kasus]
+      summary: Owner menolak; penolakan kedua menjadi needs_manual_handling
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/CaseStatus' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  # ---------- Outbox ----------
+  /outbox:
+    get:
+      tags: [outbox]
+      parameters:
+        - name: case_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Pesan untuk dikirim manual lewat wa.me
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OutboxMessage' }
+  /outbox/{id}/sent:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [outbox]
+      responses:
+        '200': { description: Ditandai terkirim }
+        '404': { $ref: '#/components/responses/Error' }
+
+  # ---------- Uang ----------
+  /refund-obligations:
+    get:
+      tags: [uang]
+      responses:
+        '200':
+          description: Kewajiban Refund
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RefundObligation' }
+  /refund-obligations/{id}/paid:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [uang]
+      summary: Owner menandai lunas setelah transfer di luar sistem
+      responses:
+        '200': { description: Ditandai lunas }
+        '403': { $ref: '#/components/responses/Error' }
+  /vouchers:
+    get:
+      tags: [uang]
+      responses:
+        '200':
+          description: Voucher tercatat
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Voucher' }
+
+  # ---------- Publik ----------
+  /opsi/{token}:
+    parameters: [{ $ref: '#/components/parameters/Token' }]
+    get:
+      tags: [publik]
+      summary: Tautan Opsi; hanya data milik Peserta ini
+      security: []
+      responses:
+        '200':
+          description: Keputusan Trip dan nominal Peserta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OptionLinkView' }
+        '404': { $ref: '#/components/responses/Error' }
+  /opsi/{token}/choice:
+    parameters: [{ $ref: '#/components/parameters/Token' }]
+    put:
+      tags: [publik]
+      summary: Pilih atau ganti Pilihan Peserta sebelum Tenggat Jawaban
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [choice]
+              properties:
+                choice: { $ref: '#/components/schemas/Choice' }
+      responses:
+        '200': { description: Tersimpan }
+        '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Token:
+      name: token
+      in: path
+      required: true
+      schema: { type: string }
+
+  requestBodies:
+    Vessel:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/VesselInput' }
+    Destination:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/DestinationInput' }
+    Route:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RouteInput' }
+    Trip:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TripInput' }
+    Participant:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ParticipantInput' }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    CaseStarted:
+      description: Pemicu diterima; agen mulai menyusun
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              case_id: { type: string, format: uuid }
+    CaseStatus:
+      description: Status Kasus terbaru
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status: { $ref: '#/components/schemas/CaseStatus' }
+    Vessel:
+      description: Kapal
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Vessel' }
+    Destination:
+      description: Destinasi
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Destination' }
+    Route:
+      description: Rute
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Route' }
+    Trip:
+      description: Trip
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Trip' }
+    Participant:
+      description: Peserta
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Participant' }
+
+  schemas:
+    Rupiah:
+      type: integer
+      format: int64
+      minimum: 0
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: case_not_submittable }
+            message: { type: string }
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    Me:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string }
+            role: { type: string, enum: [owner, admin_ops] }
+        operator:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+
+    VesselInput:
+      type: object
+      required: [name, vessel_type, capacity, max_wave_m]
+      properties:
+        name: { type: string }
+        vessel_type: { type: string, example: open_deck }
+        capacity: { type: integer, minimum: 1 }
+        max_wave_m: { type: number, minimum: 0 }
+    Vessel:
+      allOf:
+        - { $ref: '#/components/schemas/VesselInput' }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+    DestinationInput:
+      type: object
+      required: [name, sea_area_code]
+      properties:
+        name: { type: string }
+        sea_area_code: { type: string, example: P.A.04 }
+    Destination:
+      allOf:
+        - { $ref: '#/components/schemas/DestinationInput' }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+    RouteInput:
+      type: object
+      required: [name, destination_ids, extra_cost]
+      properties:
+        name: { type: string }
+        destination_ids:
+          type: array
+          description: Urutan Destinasi
+          items: { type: string, format: uuid }
+        extra_cost: { $ref: '#/components/schemas/Rupiah' }
+    Route:
+      allOf:
+        - { $ref: '#/components/schemas/RouteInput' }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+    VendorCost:
+      type: object
+      required: [name, amount, refundable]
+      properties:
+        name: { type: string }
+        amount: { $ref: '#/components/schemas/Rupiah' }
+        refundable: { type: boolean }
+    TripInput:
+      type: object
+      required: [route_id, vessel_id, departure_at]
+      properties:
+        route_id: { type: string, format: uuid }
+        vessel_id: { type: string, format: uuid }
+        departure_at: { type: string, format: date-time }
+        vendor_costs:
+          type: array
+          items: { $ref: '#/components/schemas/VendorCost' }
+    Trip:
+      allOf:
+        - { $ref: '#/components/schemas/TripInput' }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [scheduled, postponed, cancelled] }
+    ParticipantInput:
+      type: object
+      required: [name, whatsapp, amount_paid]
+      properties:
+        name: { type: string }
+        whatsapp: { type: string, pattern: '^62[0-9]{8,13}$' }
+        amount_paid: { $ref: '#/components/schemas/Rupiah' }
+        return_date: { type: [string, 'null'], format: date }
+    Participant:
+      allOf:
+        - { $ref: '#/components/schemas/ParticipantInput' }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            trip_id: { type: string, format: uuid }
+    CancellationPolicy:
+      type: object
+      required: [weather_refund_pct, voucher_value_pct, voucher_valid_days, cancel_default_choice]
+      properties:
+        weather_refund_pct: { type: integer, minimum: 0, maximum: 100 }
+        voucher_value_pct: { type: integer, minimum: 0, description: Boleh lebih dari 100 }
+        voucher_valid_days: { type: integer, minimum: 1 }
+        cancel_default_choice: { type: string, enum: [voucher, refund] }
+
+    NoticeParsed:
+      type: object
+      required: [closed_destination_ids, closed_vessel_types, valid_from, valid_until]
+      properties:
+        closed_destination_ids: { type: array, items: { type: string, format: uuid } }
+        closed_vessel_types: { type: array, items: { type: string } }
+        valid_from: { type: string, format: date-time }
+        valid_until: { type: string, format: date-time }
+
+    CaseStatus:
+      type: string
+      enum: [draft, submitted, approved, awaiting_responses, done, rejected, needs_manual_handling]
+    Scenario:
+      type: object
+      properties:
+        held: { $ref: '#/components/schemas/Rupiah' }
+        out: { $ref: '#/components/schemas/Rupiah' }
+        vendor_lost: { $ref: '#/components/schemas/Rupiah' }
+    CashSimulation:
+      type: object
+      properties:
+        all_join: { $ref: '#/components/schemas/Scenario' }
+        all_refund: { $ref: '#/components/schemas/Scenario' }
+        mixed: { $ref: '#/components/schemas/Scenario' }
+    TripOption:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [postpone, swap_vessel, reroute, cancel] }
+        summary: { type: string }
+        new_departure_at: { type: [string, 'null'], format: date-time }
+        new_vessel_id: { type: [string, 'null'], format: uuid }
+        new_route_id: { type: [string, 'null'], format: uuid }
+        cash_simulation: { $ref: '#/components/schemas/CashSimulation' }
+    CaseDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        response_deadline: { type: [string, 'null'], format: date-time }
+        trips:
+          type: array
+          items:
+            type: object
+            properties:
+              trip_id: { type: string, format: uuid }
+              departure_at: { type: string, format: date-time }
+              options: { type: array, items: { $ref: '#/components/schemas/TripOption' } }
+              decision: { type: [string, 'null'], format: uuid, description: trip_option_id terpilih }
+        messages:
+          type: array
+          items: { $ref: '#/components/schemas/OutboxMessage' }
+    TraceStep:
+      type: object
+      required: [case_id, seq, tool, args_summary, result_summary, reason, at]
+      properties:
+        case_id: { type: string, format: uuid }
+        seq: { type: integer }
+        tool:
+          type: string
+          enum: [find_affected_trips, find_weather_window, check_spare_vessels, list_alternative_routes, simulate_cash, submit_for_approval, read_notice]
+        args_summary: { type: string }
+        result_summary: { type: string }
+        reason: { type: string, description: Satu kalimat }
+        at: { type: string, format: date-time }
+    CaseStatusEvent:
+      type: object
+      required: [case_id, status]
+      properties:
+        case_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/CaseStatus' }
+        reason: { type: string, description: Diisi saat needs_manual_handling }
+
+    OutboxMessage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        participant_name: { type: string }
+        kind: { type: string, enum: [initial, reminder] }
+        body: { type: string }
+        wa_url: { type: string }
+        sent_at: { type: [string, 'null'], format: date-time }
+    RefundObligation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        case_id: { type: string, format: uuid }
+        participant_name: { type: string }
+        amount: { $ref: '#/components/schemas/Rupiah' }
+        paid_at: { type: [string, 'null'], format: date-time }
+    Voucher:
+      type: object
+      properties:
+        code: { type: string, example: WEH-7K2P }
+        participant_name: { type: string }
+        amount: { $ref: '#/components/schemas/Rupiah' }
+        valid_until: { type: string, format: date }
+
+    Choice:
+      type: string
+      enum: [join, voucher, refund]
+    OptionLinkView:
+      type: object
+      properties:
+        first_name: { type: string }
+        decision:
+          type: object
+          properties:
+            kind: { type: string, enum: [postpone, swap_vessel, reroute, cancel] }
+            new_departure_at: { type: [string, 'null'], format: date-time }
+        allowed_choices: { type: array, items: { $ref: '#/components/schemas/Choice' } }
+        refund_amount: { $ref: '#/components/schemas/Rupiah' }
+        voucher_amount: { $ref: '#/components/schemas/Rupiah' }
+        deadline: { type: string, format: date-time }
+        current_choice:
+          oneOf:
+            - { $ref: '#/components/schemas/Choice' }
+            - { type: 'null' }
