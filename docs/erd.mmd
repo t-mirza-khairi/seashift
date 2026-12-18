@@ -1,9 +1,12 @@
-%% ERD Seashift (issue #5), disetujui keempat role. Uang: bigint rupiah. Waktu: timestamptz.
+%% ERD Seashift, draf revisi 2 (lihat docs/kontrak.md §5). Uang: bigint rupiah. Waktu: timestamptz.
 %% Tabel global (tanpa operator_id): sea_areas, weather_snapshots, weather_warnings.
+%% Sesi login memakai tabel milik library tower-sessions, tidak digambar di sini.
 erDiagram
     operators {
         uuid id PK
         text name
+        text invite_token_hash "nullable"
+        timestamptz invite_expires_at "nullable"
         timestamptz created_at
     }
     users {
@@ -12,20 +15,6 @@ erDiagram
         text email UK
         text password_hash
         text role "owner | admin_ops"
-    }
-    sessions {
-        text token_hash PK
-        uuid user_id FK
-        uuid operator_id FK
-        timestamptz expires_at
-    }
-    invitations {
-        uuid id PK
-        uuid operator_id FK
-        text token_hash UK
-        uuid created_by FK
-        timestamptz expires_at
-        timestamptz used_at
     }
     sea_areas {
         text code PK "mis. P.A.04"
@@ -49,13 +38,8 @@ erDiagram
         uuid id PK
         uuid operator_id FK
         text name
+        uuid_array destination_ids "urutan kunjungan"
         bigint extra_cost
-    }
-    route_destinations {
-        uuid route_id PK, FK
-        int position PK
-        uuid operator_id FK
-        uuid destination_id FK
     }
     trips {
         uuid id PK
@@ -139,6 +123,9 @@ erDiagram
         uuid trip_id PK, FK "unique WHERE active"
         uuid operator_id FK
         bool active
+        uuid decision_option_id FK "Keputusan Trip, nullable"
+        uuid decided_by FK
+        timestamptz decided_at
     }
     trip_options {
         uuid id PK
@@ -152,14 +139,6 @@ erDiagram
         jsonb cash_simulation
         text summary
     }
-    trip_decisions {
-        uuid case_id PK, FK
-        uuid trip_id PK, FK
-        uuid operator_id FK
-        uuid trip_option_id FK
-        uuid decided_by FK
-        timestamptz decided_at
-    }
     option_links {
         text token_hash PK
         uuid operator_id FK
@@ -170,12 +149,7 @@ erDiagram
         bigint voucher_amount "terkunci saat approval"
         text default_choice
         timestamptz expires_at
-    }
-    participant_choices {
-        uuid case_id PK, FK
-        uuid participant_id PK, FK
-        uuid operator_id FK
-        text choice "join | voucher | refund"
+        text choice "join | voucher | refund, nullable"
         bool is_default
         timestamptz chosen_at
     }
@@ -214,24 +188,12 @@ erDiagram
         uuid case_id FK
         int seq
         text role
-        jsonb content
-    }
-    agent_trace_events {
-        uuid id PK
-        uuid operator_id FK
-        uuid case_id FK
-        int seq
-        text tool
-        text args_summary
-        text result_summary
-        text reason
+        jsonb content "tool: args_summary, result_summary, reason"
         timestamptz created_at
     }
 
     operators ||--o{ users : has
     operators ||--|| cancellation_policies : has
-    operators ||--o{ invitations : issues
-    users ||--o{ sessions : opens
     operators ||--o{ vessels : owns
     operators ||--o{ destinations : owns
     operators ||--o{ routes : owns
@@ -244,8 +206,7 @@ erDiagram
     sea_areas ||--o{ weather_warnings : warned
     weather_snapshots ||--o{ weather_warnings : contains
 
-    routes ||--o{ route_destinations : orders
-    destinations ||--o{ route_destinations : in
+    destinations }o--o{ routes : "in (destination_ids)"
     routes ||--o{ trips : follows
     vessels ||--o{ trips : sails
     trips ||--o{ vendor_costs : incurs
@@ -258,18 +219,14 @@ erDiagram
     cases ||--|{ case_trips : covers
     trips ||--o{ case_trips : "in (max 1 active)"
     cases ||--o{ trip_options : proposes
+    trip_options |o--o| case_trips : chosen_as
     trips ||--o{ trip_options : for
-    cases ||--o{ trip_decisions : decides
-    trip_options ||--o| trip_decisions : chosen_as
 
     cases ||--o{ option_links : issues
     participants ||--o{ option_links : receives
-    cases ||--o{ participant_choices : collects
-    participants ||--o{ participant_choices : makes
     participants ||--o{ refund_obligations : owed
     participants ||--o{ vouchers : holds
     cases ||--o{ outbox_messages : queues
     participants ||--o{ outbox_messages : addressed
 
     cases ||--o{ agent_messages : history
-    cases ||--o{ agent_trace_events : trace
