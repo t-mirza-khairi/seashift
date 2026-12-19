@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p backups
 f="backups/seashift-$(date +%F).dump"
+trap 'rm -f "$f.tmp"' EXIT
 # Tulis ke .tmp dulu agar dump yang gagal di tengah tidak dianggap backup sah.
 docker compose exec -T db pg_dump -U seashift -Fc seashift > "$f.tmp"
 mv "$f.tmp" "$f"

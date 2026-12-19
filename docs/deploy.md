@@ -94,7 +94,7 @@ Pulihkan satu dump (menimpa data, `api` dihentikan sebentar):
 scripts/restore.sh backups/seashift-2026-12-19.dump
 ```
 
-Restore sudah dicoba: dump dari database berisi data, data dihapus, lalu `restore.sh` mengembalikannya.
+Restore sudah dicoba di Docker lokal dengan compose yang sama: dump dari database berisi data, data dihapus, lalu `restore.sh` mengembalikannya.
 
 ### Monitoring
 
