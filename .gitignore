@@ -56,3 +56,4 @@ Thumbs.db
 # Rust / TypeScript build
 /api/target
 *.tsbuildinfo
+backups/
