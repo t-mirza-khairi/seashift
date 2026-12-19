@@ -1,3 +1,5 @@
+pub mod weather;
+
 use axum::{Router, extract::State, http::StatusCode, routing::get};
 use sqlx::PgPool;
 

@@ -2,7 +2,7 @@
 
 Issue: https://github.com/t-mirza-khairi/seashift/issues/5
 
-Status: **revisi 2, disetujui keempat role**. Versi 1 ada di PR #37; perubahannya dirangkum di §5. Istilah mengikuti `GLOSSARY.md`. Diagram skema ada di `docs/erd.mmd`.
+Status: **revisi 3, menunggu persetujuan keempat role** (revisi 2 sudah disetujui). Versi 1 ada di PR #37; perubahannya dirangkum di §5, dan perubahan revisi 3 di §6. Istilah mengikuti `GLOSSARY.md`. Diagram skema ada di `docs/erd.mmd`.
 
 ## 0. Konvensi
 
@@ -18,7 +18,7 @@ Status: **revisi 2, disetujui keempat role**. Versi 1 ada di PR #37; perubahanny
 |---|---|
 | `operators` | id, name, invite_token_hash (nullable), invite_expires_at (nullable), created_at |
 | `users` | id, **operator_id**, email (unique), password_hash, role (`owner`/`admin_ops`) |
-| `sea_areas` *(global)* | code (pk, mis. `P.A.04`), name |
+| `sea_areas` *(global)* | code (pk, mis. `P.A.04`), name (persis seperti nama BMKG) |
 | `vessels` | id, **operator_id**, name, vessel_type (`open_deck`/…), capacity, max_wave_m |
 | `destinations` | id, **operator_id**, name, sea_area_code |
 | `routes` | id, **operator_id**, name, destination_ids (`uuid[]`, urutan = urutan kunjungan), extra_cost |
@@ -27,7 +27,7 @@ Status: **revisi 2, disetujui keempat role**. Versi 1 ada di PR #37; perubahanny
 | `participants` | id, **operator_id**, trip_id, name, whatsapp, amount_paid, return_date (nullable) |
 | `cancellation_policies` | **operator_id** (pk), weather_refund_pct, voucher_value_pct (boleh >100), voucher_valid_days, cancel_default_choice (`voucher`) |
 | `weather_snapshots` *(global)* | id, fetched_at, ok (bool), raw (jsonb) |
-| `weather_warnings` *(global)* | snapshot_id, sea_area_code, category, wave_max_m, valid_from, valid_until |
+| `weather_warnings` *(global)* | snapshot_id, sea_area_name, category (`sedang`/`tinggi`/`sangat_tinggi`/`ekstrem`), wave_max_m, valid_from, valid_until |
 | `sailing_notices` | id, **operator_id**, file_path, status (`read`/`confirmed`), closed_destination_ids, closed_vessel_types, valid_from, valid_until, confirmed_by |
 | `triggers` | id, **operator_id**, kind (`bmkg_warning`/`sailing_notice`/`storm_simulation`), snapshot_id, notice_id, created_at |
 | `cases` | id, **operator_id**, trigger_id, status, rejection_count, rejection_note, response_deadline, submitted_by, approved_by, approved_at |
@@ -52,6 +52,7 @@ Alasan:
 - **`routes.destination_ids` sebagai array**: Postgres tidak bisa memasang foreign key pada isi array, jadi kode wajib mengecek setiap Destinasi milik Operator yang sama saat menyimpan Rute.
 - **Token disimpan sebagai hash**: kalau DB bocor, Tautan Opsi dan sesi tidak bisa dipakai.
 - **`agent_messages`** menyimpan riwayat sesi agen supaya tahan restart (ADR 0001). Pesan `role = tool` juga menyimpan `args_summary`, `result_summary`, dan `reason` di `content`, jadi trace SSE diputar ulang dari tabel ini tanpa tabel terpisah.
+- **`weather_warnings.sea_area_name`, bukan kode**: respons peringatan BMKG hanya berisi nama Perairan, tanpa kode. Peringatan disimpan dengan nama aslinya tanpa FK, lalu dicocokkan lewat `sea_areas.name`, jadi nama di seed wajib disalin persis dari respons BMKG. Setiap polling dicatat di `weather_snapshots`, termasuk yang gagal (`ok = false`), dan `valid_from`/`valid_until` disimpan dalam UTC (BMKG memakai WIB/WITA/WIT).
 - **Batas pemakaian tanpa tabel tambahan**: hitung `cases.created_at` hari ini (maks 20) dan `triggers` jenis `storm_simulation` di menit terakhir.
 
 ## 2. Endpoint API
@@ -110,3 +111,32 @@ Endpoint tidak lagi ditulis di dokumen ini, hanya di `docs/openapi.yml`. Akibatn
 - [x] Role 2
 - [x] Role 3
 - [x] Role 4
+
+## 6. Perubahan revisi 3 (issue #16)
+
+Respons peringatan BMKG (`maritim.bmkg.go.id/api/data/warnings`) ternyata hanya berisi nama Perairan, tanpa kode, dan waktunya ditulis tanpa offset dengan zona terpisah (`WIB`/`WITA`/`WIT`).
+
+| Bagian | Revisi 2 | Revisi 3 |
+|---|---|---|
+| `weather_warnings` | `sea_area_code` (FK ke `sea_areas`) | `sea_area_name` tanpa FK, dicocokkan lewat `sea_areas.name` |
+| `sea_areas.name` | bebas | wajib persis sama dengan nama di respons BMKG (berlaku untuk seed #9/#35) |
+| `GET /weather/latest` | `warnings[].sea_area_code` | `warnings[].sea_area_name` |
+| `weather_warnings.valid_from`/`valid_until` | tidak diatur | disimpan dalam UTC |
+
+Yang tidak berubah: `destinations.sea_area_code` dan `POST /storm-simulations` tetap memakai kode (`P.A.04`); #18 mencari nama Perairannya lewat `sea_areas`.
+
+`wave_max_m` adalah nilai atas kategori gelombang BMKG:
+
+| `category` | Rentang BMKG | `wave_max_m` |
+|---|---|---|
+| `sedang` | 1,25–2,5 m | 2,5 |
+| `tinggi` | 2,5–4 m | 4,0 |
+| `sangat_tinggi` | 4–6 m | 6,0 |
+| `ekstrem` | 6–9 m | 9,0 |
+
+Respons dengan kategori lain ditolak seluruhnya dan dicatat sebagai snapshot gagal (`ok = false`); sistem memakai snapshot valid terakhir. Kategori di atas `ekstrem` belum ada di respons peringatan; kalau BMKG menambahkannya, kategori dan nilainya ditambah di sini dulu.
+
+- [ ] Role 1
+- [ ] Role 2
+- [ ] Role 3
+- [ ] Role 4
