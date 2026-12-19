@@ -37,7 +37,7 @@ Image dibangun di GitHub Actions, bukan di VPS dan bukan di laptop: VPS amd64, l
 2. SSH ke VPS;
 3. di VPS: `git pull`, `docker compose pull api web`, `docker compose up -d --remove-orphans`.
 
-PR hanya membangun image tanpa push dan tanpa deploy.
+PR dan branch selain `main` hanya menjalankan CI (tes server dan build web), tanpa build image dan tanpa deploy.
 
 ### Sekali saja: siapkan VPS
 
