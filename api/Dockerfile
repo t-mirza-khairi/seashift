@@ -1,5 +1,7 @@
 FROM rust:1-slim-bookworm AS build
 WORKDIR /app
+# musl-tools: kompiler C untuk aws-lc-sys (TLS reqwest) saat target musl.
+RUN apt-get update && apt-get install -y --no-install-recommends musl-tools && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 # Binary statis (musl): tidak butuh glibc, jadi runtime cukup distroless/static.
