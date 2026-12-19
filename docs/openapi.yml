@@ -333,7 +333,7 @@ paths:
                     items:
                       type: object
                       properties:
-                        sea_area_code: { type: string }
+                        sea_area_name: { type: string }
                         category: { type: string }
                         wave_max_m: { type: number }
   /storm-simulations:

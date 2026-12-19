@@ -1,0 +1,168 @@
+use chrono::{DateTime, NaiveDateTime, Utc, TimeDelta};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use sqlx::{PgPool, types::Uuid};
+
+#[derive(Debug)]
+pub struct Warning {
+    pub sea_area_name: String,
+    pub category: String,
+    pub wave_max_m: f64,
+    pub valid_from: DateTime<Utc>,
+    pub valid_until: DateTime<Utc>,
+}
+
+fn wave_max_m(category: &str) -> Option<f64> {
+    match category {
+        "sedang" => Some(2.5),
+        "tinggi" => Some(4.0),
+        "sangat_tinggi" => Some(6.0),
+        "ekstrem" => Some(9.0),
+        _ => None,
+    }
+}
+
+fn to_utc(local: &str, time_zone: &str) -> Result<DateTime<Utc>, String> {
+    let offset_hours = match time_zone {
+        "WIB" => 7,
+        "WITA" => 8,
+        "WIT" => 9,
+        other => return Err(format!("zona waktu tidak dikenal: {other}")),
+    };
+    let naive = NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M")
+        .map_err(|e| format!("waktu '{local}' tidak terbaca: {e}"))?;
+    Ok((naive - TimeDelta::hours(offset_hours)).and_utc())
+}
+
+#[derive(Deserialize)]
+struct Region {
+    data: RegionData,
+}
+
+#[derive(Deserialize)]
+struct RegionData {
+    valid_from: String,
+    valid_until: String,
+    time_zone: String,
+    warning: HashMap<String, Vec<String>>
+}
+
+pub fn parse_warnings(raw: &Value) -> Result<Vec<Warning>, String> {
+    let regions = HashMap::<String, Region>::deserialize(raw)
+        .map_err(|e| format!("bentuk response BMKG berubah: {e}"))?;
+
+    let mut warnings = Vec::new();
+    for (region, Region { data}) in regions {
+        let valid_from = to_utc(&data.valid_from, &data.time_zone)?;
+        let valid_until = to_utc(&data.valid_until, &data.time_zone)?;
+        if valid_from >= valid_until {
+            return Err(format!("{region}: valid_from tidak lebih awal dari valid_until"));
+        }
+
+        for (category, names) in data.warning {
+            let wave_max_m = wave_max_m(&category)
+                .ok_or_else(|| format!("{region}: kategori tidak dikenal: {category}"))?;
+
+            for name in names {
+                let sea_area_name = name.trim().to_string();
+                if sea_area_name.is_empty() {
+                    return Err(format!("{region}: nama Perairan kosong"))
+                }
+                warnings.push(Warning {sea_area_name, category: category.clone(),
+                wave_max_m, valid_from, valid_until});
+            }
+        }
+    }
+    Ok(warnings)
+}
+
+pub trait WeatherSource {
+    fn fetch(&self) -> impl Future<Output = Result<Value, String>> + Send;
+}
+
+const BMKG_WARNINGS_URL: &str = "https://maritim.bmkg.go.id/api/data/warnings";
+
+pub struct BmkgSource;
+
+impl WeatherSource for BmkgSource {
+    async fn fetch(&self) -> Result<Value, String> {
+        let response = reqwest::Client::new()
+            .get(BMKG_WARNINGS_URL)
+            .header(reqwest::header::USER_AGENT, "seashift/0.1")
+            .timeout(std::time::Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| format!("BMKG tidak terjangkau: {e}"))?;
+
+        if !response.status().is_success() {
+            return Err(format!("BMKG menjawab {}", response.status()));
+        }
+        response.json().await.map_err(|e| format!("response BMKG bukan JSON: {e}"))
+    }
+}
+
+pub struct FixtureSource(pub Result<Value, String>);
+
+impl WeatherSource for FixtureSource {
+    async fn fetch(&self) -> Result<Value, String> {
+        self.0.clone()
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct Snapshot {
+    pub id: Uuid,
+    pub fetched_at: DateTime<Utc>,
+    pub stale: bool
+}
+
+pub async fn latest_snapshot(pool: &PgPool) -> Result<Option<Snapshot>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, fetched_at,
+                fetched_at < (SELECT max(fetched_at) FROM weather_snapshots) AS stale
+         FROM weather_snapshots
+         WHERE ok
+         ORDER BY fetched_at DESC
+         LIMIT 1",
+    )
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn poll(pool: &PgPool, source: &impl WeatherSource) -> Result<Option<Snapshot>, sqlx::Error> {
+    let (ok, raw, warnings) = match source.fetch().await {
+        Err(e) => (false, json!({"error": e}),
+        Vec::new()),
+        Ok(raw) => match parse_warnings(&raw) {
+            Ok(warnings) => (true, raw, warnings),
+            Err(e) => (false, json!({"error": e, "response": raw}), Vec::new()),
+        },
+    };
+
+    let mut tx = pool.begin().await?;
+    let snapshot_id: Uuid = sqlx::query_scalar("INSERT INTO weather_snapshots (ok, raw) VALUES ($1, $2) RETURNING id")
+        .bind(ok)
+        .bind(&raw)
+        .fetch_one(&mut *tx)
+        .await?;
+
+    for w in &warnings {
+        sqlx::query(
+            "INSERT INTO weather_warnings (snapshot_id, sea_area_name, category,
+                 wave_max_m, valid_from, valid_until)
+                 VALUES ($1, $2, $3, $4::numeric, $5, $6)",
+        )
+            .bind(snapshot_id)
+            .bind(&w.sea_area_name)
+            .bind(&w.category)
+            .bind(w.wave_max_m)
+            .bind(w.valid_from)
+            .bind(w.valid_until)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+
+    latest_snapshot(pool).await
+}
