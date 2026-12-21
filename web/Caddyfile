@@ -8,7 +8,7 @@
 	}
 	handle {
 		root * /srv
-		# Rute SPA yang bukan file jatuh ke index.html agar router React yang menangani.
+		# Rute SPA yang bukan file jatuh ke index.html agar router Svelte yang menangani.
 		try_files {path} /index.html
 		file_server
 	}
