@@ -6,6 +6,7 @@ async fn main() {
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
 
     let pool = PgPool::connect(&database_url).await.expect("gagal konek ke Postgres");
+    seashift::session::migrate(&pool).await.expect("gagal migrasi tabel sesi");
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.expect("port sudah dipakai");
     println!("seashift mendengarkan di :{port}");
     axum::serve(listener, seashift::app(pool)).await.expect("port sudah dipakai");
