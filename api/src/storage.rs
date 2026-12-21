@@ -8,20 +8,26 @@ const ALLOWED_EXT: &[&str] = &["pdf", "jpg", "jpeg", "png", "webp"];
 
 /// Klien Garage dari env GARAGE_*. Gagal kalau ada variabel yang kosong.
 pub fn garage_from_env() -> object_store::Result<impl ObjectStore> {
-    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let var = |k: &str| match std::env::var(k) {
+        Ok(v) if !v.is_empty() => Ok(v),
+        _ => Err(object_store::Error::Generic {
+            store: "Garage",
+            source: format!("{k} wajib diisi").into(),
+        }),
+    };
     AmazonS3Builder::new()
-        .with_endpoint(var("GARAGE_ENDPOINT"))
-        .with_region(var("GARAGE_REGION"))
-        .with_bucket_name(var("GARAGE_BUCKET"))
-        .with_access_key_id(var("GARAGE_ACCESS_KEY_ID"))
-        .with_secret_access_key(var("GARAGE_SECRET_ACCESS_KEY"))
+        .with_endpoint(var("GARAGE_ENDPOINT")?)
+        .with_region(var("GARAGE_REGION")?)
+        .with_bucket_name(var("GARAGE_BUCKET")?)
+        .with_access_key_id(var("GARAGE_ACCESS_KEY_ID")?)
+        .with_secret_access_key(var("GARAGE_SECRET_ACCESS_KEY")?)
         .with_allow_http(true) // Garage hanya di jaringan internal compose
         .with_virtual_hosted_style_request(false)
         .build()
 }
 
 /// Simpan berkas di `notices/<operator_id>/<id>.<ext>` dan kembalikan key-nya
-/// untuk dicatat di `sailing_notices.file_path`.
+/// untuk dicatat pemanggil di `sailing_notices.file_path` (tabelnya menyusul di #28).
 pub async fn put_notice(
     store: &impl ObjectStore,
     operator_id: Uuid,

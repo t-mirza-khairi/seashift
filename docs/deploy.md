@@ -120,7 +120,7 @@ Port `8081` mengikuti `APP_PORT` di `.env`. `0 19` UTC sama dengan 02.00 WIB. Ko
 
 ## Garage: berkas Maklumat Pelayaran
 
-Foto dan PDF Maklumat Pelayaran yang diunggah Operator disimpan di Garage dengan key `notices/<operator_id>/<id>.<ext>`. Key itu dicatat di `sailing_notices.file_path`. Kode klien ada di `api/src/storage.rs`. Tes memakai `object_store::memory::InMemory`, jadi tidak butuh container Garage.
+Foto dan PDF Maklumat Pelayaran yang diunggah Operator disimpan di Garage dengan key `notices/<operator_id>/<id>.<ext>`. Key itu akan dicatat di `sailing_notices.file_path` setelah tabelnya dibuat di #28. Saat ini belum ada endpoint unggah yang memakai klien ini. Kode klien ada di `api/src/storage.rs`. Tes memakai `object_store::memory::InMemory`, jadi tidak butuh container Garage.
 
 ### Sekali saja: layout, bucket, dan key
 
@@ -157,7 +157,7 @@ Pulihkan dengan langkah kebalikannya. Hentikan `garage`, ekstrak arsip ke kedua 
 ```bash
 docker compose stop garage
 docker run --rm -v seashift_garage_meta:/meta -v seashift_garage_data:/data -v "$PWD/backups:/b" alpine \
-  sh -c 'rm -rf /meta/* /data/* && tar xzf /b/garage-2026-12-21.tgz -C /'
+  sh -c 'rm -rf /meta/* /data/* && tar xzf /b/garage-YYYY-MM-DD.tgz -C /'
 docker compose start garage
 ```
 
