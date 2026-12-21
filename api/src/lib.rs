@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod session;
+pub mod storage;
 pub mod tenant;
 pub mod trace;
 pub mod weather;
