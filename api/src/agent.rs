@@ -32,7 +32,8 @@ pub enum LlmMessage {
     System {content: String},
     User {content: String},
     Assistant {content: Option<String>, tool_calls: Vec<ToolCall>},
-    Tool {tool_call_id: String, name: String, content: Value}
+    Tool {tool_call_id: String, name: String, content: Value},
+    UserAttachment{text: String, media_type: String, data_base64: String}
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,6 +130,15 @@ fn to_openai_message(msg: &LlmMessage) -> Value {
             })).collect();
             json!({"role": "assistant", "content": content, "tool_calls": calls})
         }
+        LlmMessage::UserAttachment {text, media_type, data_base64} => {
+            let data_url = format!("data:{media_type};base64,{data_base64}");
+            let part = if media_type == "application/pdf" {
+                json!({"type": "file", "file": {"filename": "maklumat.pdf", "file_data": data_url}})
+            } else {
+                json!({"type": "image_url", "image_url": {"url": data_url}})
+            };
+            json!({"role": "user", "content": [{"type": "text", "text": text}, part]})
+        }
     }
 }
 
@@ -149,11 +159,13 @@ struct RawFunction {name: String, arguments: String}
 
 impl LlmClient for DeepSeekClient {
     async fn chat(&self, message: &[LlmMessage], tools: &[Value]) -> Result<LlmResponse, String> {
-        let body = json!({
+        let mut body = json!({
             "model": self.model,
             "messages": message.iter().map(to_openai_message).collect::<Vec<_>>(),
-            "tools": tools,
         });
+        if !tools.is_empty() {
+            body["tools"] = json!(tools)
+        }
         let res = self.http
             .post(format!("{}/chat/completions", self.base_url))
             .bearer_auth(&self.api_key)

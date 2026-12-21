@@ -4,6 +4,7 @@ pub mod storage;
 pub mod tenant;
 pub mod trace;
 pub mod weather;
+pub mod notice;
 
 use axum::{
     Json, Router,
