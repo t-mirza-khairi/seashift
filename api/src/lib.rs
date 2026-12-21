@@ -1,5 +1,6 @@
 pub mod tenant;
 pub mod weather;
+pub mod agent;
 
 use axum::{Router, extract::State, http::StatusCode, routing::get};
 use sqlx::PgPool;
