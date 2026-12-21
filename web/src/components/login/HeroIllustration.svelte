@@ -16,6 +16,10 @@
   <img
     {src}
     {alt}
+    width="640"
+    height="576"
+    fetchpriority="high"
+    decoding="async"
     class="h-full w-full object-cover object-center"
   />
 </aside>
