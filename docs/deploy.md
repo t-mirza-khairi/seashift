@@ -124,7 +124,7 @@ Foto dan PDF Maklumat Pelayaran yang diunggah Operator disimpan di Garage dengan
 
 ### Sekali saja: layout, bucket, dan key
 
-Berlaku di laptop maupun VPS. Di VPS, isi dulu `GARAGE_RPC_SECRET` di `.env` (`openssl rand -hex 32`) sebelum `garage` pertama kali dijalankan.
+Berlaku di laptop maupun VPS. Di VPS, isi dulu `GARAGE_RPC_SECRET` di `.env` (`openssl rand -hex 32`) sebelum `garage` pertama kali dijalankan. Nilai dari `.env.example` hanya untuk lokal.
 
 ```bash
 docker compose up -d garage
@@ -133,11 +133,24 @@ garage status                                   # salin ID node
 garage layout assign -z dc1 -c 10G <ID_NODE>
 garage layout apply --version 1
 garage bucket create seashift-notices
+```
+
+Lalu buat key untuk `api`. Di **laptop**, daftarkan kredensial dummy dari `.env.example`. Dengan begitu `.env` hasil `cp .env.example .env` langsung cocok:
+
+```bash
+set -a; . ./.env; set +a
+garage key import --yes -n seashift-api "$GARAGE_ACCESS_KEY_ID" "$GARAGE_SECRET_ACCESS_KEY"
+garage bucket allow --read --write seashift-notices --key seashift-api
+```
+
+Di **VPS**, jangan pakai kredensial dummy. Buat key baru:
+
+```bash
 garage key create seashift-api                  # catat Key ID dan Secret key
 garage bucket allow --read --write seashift-notices --key seashift-api
 ```
 
-Isi `GARAGE_ACCESS_KEY_ID` dan `GARAGE_SECRET_ACCESS_KEY` di `.env` dengan Key ID dan Secret key tadi, lalu `docker compose up -d api`. Secret key hanya tampil sekali. Kalau hilang, buat key baru dan beri izin bucket lagi.
+Isi `GARAGE_ACCESS_KEY_ID` dan `GARAGE_SECRET_ACCESS_KEY` di `.env` VPS dengan Key ID dan Secret key tadi, lalu `docker compose up -d api`. Secret key hanya tampil sekali. Kalau hilang, buat key baru dan beri izin bucket lagi.
 
 Untuk `cargo run` di laptop, `.env.example` sudah mengarah ke `http://localhost:3900`. Port berbeda bisa diatur lewat `GARAGE_PORT`.
 
