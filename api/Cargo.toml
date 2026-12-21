@@ -15,6 +15,7 @@ tokio-stream = "0.1"
 tower-sessions = "0.15"
 tower-sessions-sqlx-store = { version = "0.15", features = ["postgres"] }
 uuid = { version = "1", features = ["serde"] }
+object_store = { version = "0.14.3", features = ["aws"] }
 
 [dev-dependencies]
 http-body-util = "0.1"

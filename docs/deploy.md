@@ -11,6 +11,7 @@ Ada tiga container:
 - `web` (Caddy): menyajikan SPA dan meneruskan `/api` serta `/health` ke `api`. Hanya container ini yang dibuka ke luar.
 - `api` (Rust): hanya melayani JSON.
 - `db` (Postgres).
+- `garage` (object storage S3-compatible): menyimpan foto/PDF Maklumat Pelayaran. Setup sekali: lihat [Garage](#garage-berkas-maklumat-pelayaran).
 
 App di http://localhost:8080, health di http://localhost:8080/health.
 
@@ -116,3 +117,61 @@ Di VPS, `crontab -e`, isi URL ping dari masing-masing check:
 ```
 
 Port `8081` mengikuti `APP_PORT` di `.env`. `0 19` UTC sama dengan 02.00 WIB. Kode polling BMKG belum ada; saat dibuat, ia membaca env `HC_BMKG_URL` dan melakukan GET ke URL itu setelah tiap polling sukses. Teruskan `HC_BMKG_URL` dari `.env` ke service `api` di `docker-compose.yml` pada PR yang sama.
+
+## Garage: berkas Maklumat Pelayaran
+
+Foto dan PDF Maklumat Pelayaran yang diunggah Operator disimpan di Garage dengan key `notices/<operator_id>/<id>.<ext>`. Key itu akan dicatat di `sailing_notices.file_path` setelah tabelnya dibuat di #28. Saat ini belum ada endpoint unggah yang memakai klien ini. Kode klien ada di `api/src/storage.rs`. Tes memakai `object_store::memory::InMemory`, jadi tidak butuh container Garage.
+
+### Sekali saja: layout, bucket, dan key
+
+Berlaku di laptop maupun VPS. Di VPS, isi dulu `GARAGE_RPC_SECRET` di `.env` (`openssl rand -hex 32`) sebelum `garage` pertama kali dijalankan. Nilai dari `.env.example` hanya untuk lokal.
+
+```bash
+docker compose up -d garage
+alias garage='docker compose exec garage /garage'
+garage status                                   # salin ID node
+garage layout assign -z dc1 -c 10G <ID_NODE>
+garage layout apply --version 1
+garage bucket create seashift-notices
+```
+
+Lalu buat key untuk `api`. Di **laptop**, daftarkan kredensial dummy dari `.env.example`. Dengan begitu `.env` hasil `cp .env.example .env` langsung cocok:
+
+```bash
+set -a; . ./.env; set +a
+garage key import --yes -n seashift-api "$GARAGE_ACCESS_KEY_ID" "$GARAGE_SECRET_ACCESS_KEY"
+garage bucket allow --read --write seashift-notices --key seashift-api
+```
+
+Di **VPS**, jangan pakai kredensial dummy. Buat key baru:
+
+```bash
+garage key create seashift-api                  # catat Key ID dan Secret key
+garage bucket allow --read --write seashift-notices --key seashift-api
+```
+
+Isi `GARAGE_ACCESS_KEY_ID` dan `GARAGE_SECRET_ACCESS_KEY` di `.env` VPS dengan Key ID dan Secret key tadi, lalu `docker compose up -d api`. Secret key hanya tampil sekali. Kalau hilang, buat key baru dan beri izin bucket lagi.
+
+Untuk `cargo run` di laptop, `.env.example` sudah mengarah ke `http://localhost:3900`. Port berbeda bisa diatur lewat `GARAGE_PORT`.
+
+### Backup Garage
+
+Data ada di volume `seashift_garage_meta` dan `seashift_garage_data`. `scripts/backup.sh` hanya membackup Postgres, jadi Garage dibackup terpisah. Hentikan `garage` sebentar agar metadata konsisten:
+
+```bash
+docker compose stop garage
+docker run --rm -v seashift_garage_meta:/meta:ro -v seashift_garage_data:/data:ro -v "$PWD/backups:/b" alpine \
+  tar czf /b/garage-$(date +%F).tgz /meta /data
+docker compose start garage
+```
+
+Pulihkan dengan langkah kebalikannya. Hentikan `garage`, ekstrak arsip ke kedua volume, lalu jalankan lagi:
+
+```bash
+docker compose stop garage
+docker run --rm -v seashift_garage_meta:/meta -v seashift_garage_data:/data -v "$PWD/backups:/b" alpine \
+  sh -c 'rm -rf /meta/* /data/* && tar xzf /b/garage-YYYY-MM-DD.tgz -C /'
+docker compose start garage
+```
+
+Backup dan restore Garage belum dicoba langsung.
