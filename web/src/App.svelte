@@ -1,0 +1,44 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import LandingPage from "./pages/LandingPage.svelte";
+  import LoginPage from "./pages/LoginPage.svelte";
+
+  // State rute aktif berbasis History API agar "/" membuka LandingPage dan "/masuk" membuka LoginPage
+  let currentPath = $state(normalizePath(window.location.pathname));
+
+  function normalizePath(path: string): string {
+    const cleaned = path.replace(/\/+$/, "");
+    return cleaned === "" ? "/" : cleaned;
+  }
+
+  function navigate(path: string) {
+    const target = normalizePath(path);
+    if (target === currentPath) return;
+    window.history.pushState({}, "", target);
+    currentPath = target;
+    window.scrollTo({ top: 0 });
+  }
+
+  onMount(() => {
+    const handlePopState = () => {
+      currentPath = normalizePath(window.location.pathname);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  });
+
+  // Perbarui judul tab browser sesuai halaman yang sedang dibuka
+  $effect(() => {
+    document.title =
+      currentPath === "/masuk" || currentPath === "/login"
+        ? "Masuk — Seashift"
+        : "Seashift — Penjadwalan Ulang Trip Bahari";
+  });
+</script>
+
+{#if currentPath === "/masuk" || currentPath === "/login"}
+  <LoginPage />
+{:else}
+  <LandingPage onNavigate={navigate} />
+{/if}

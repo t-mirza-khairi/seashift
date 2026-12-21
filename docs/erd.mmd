@@ -81,7 +81,7 @@ erDiagram
     }
     weather_warnings {
         uuid snapshot_id FK
-        text sea_area_code FK
+        text sea_area_name "nama BMKG, dicocokkan ke sea_areas.name"
         text category
         numeric wave_max_m "nilai atas kategori"
         timestamptz valid_from
@@ -203,7 +203,7 @@ erDiagram
     operators ||--o{ cases : has
 
     sea_areas ||--o{ destinations : contains
-    sea_areas ||--o{ weather_warnings : warned
+    sea_areas ||--o{ weather_warnings : "warned (by name)"
     weather_snapshots ||--o{ weather_warnings : contains
 
     destinations }o--o{ routes : "in (destination_ids)"

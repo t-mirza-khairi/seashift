@@ -54,5 +54,6 @@ Thumbs.db
 .claude/settings.local.json
 
 # Rust / TypeScript build
-/target
+/api/target
 *.tsbuildinfo
+backups/
