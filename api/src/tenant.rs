@@ -46,4 +46,13 @@ Result<Option<User>, sqlx::Error> {
         .bind(self.operator_id).bind(token_hash).bind(expires_at).execute(&self.pool).await?;
         Ok(())
     }
+
+    pub async fn owns_destinations(&self, ids: &[Uuid]) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT count(*) = cardinality($2::uuid[])
+            FROM unnest($2::uuid[]) AS wanted(id)
+            JOIN destinations ON destinations.id = wanted.id
+            WHERE destinations.operator_id = $1",
+        ).bind(self.operator_id).bind(ids).fetch_one(&self.pool).await
+    }
 }
