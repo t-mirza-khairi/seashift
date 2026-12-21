@@ -56,3 +56,12 @@ Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Code & Technical Explanations
+
+- Mulai dari gambaran besar atau alur (1–2 baris / diagram singkat) sebelum merinci item.
+- Dilarang menaruh raw signature, decorator (`#[derive(...)]`), atau parameter panjang di dalam paragraf. Sebut nama simbolnya saja.
+- Jika menjelaskan ≥ 3 struct/fungsi/konsep, wajib pakai tabel ringkas (maks 1 kalimat pendek per sel).
+- 1 kalimat = 1 ide. Hindari penjelasan bertumpuk di dalam tanda kurung `(...)`.
+- Jangan pakai emoji dekoratif (`🎯`, `🚀`) sebagai bullet.
+- Beri ringkasan dulu; tampilkan detail field/kode hanya jika diminta.
