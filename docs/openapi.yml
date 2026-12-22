@@ -146,11 +146,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Vessel' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /destinations:
     get:
       tags: [master]
@@ -174,11 +176,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Destination' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /routes:
     get:
       tags: [master]
@@ -202,11 +206,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Route' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /trips:
     get:
       tags: [master]
@@ -230,11 +236,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Trip' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /trips/{id}/participants:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -245,11 +253,13 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Participant' } }
+        '404': { $ref: '#/components/responses/Error' }
     post:
       tags: [master]
       requestBody: { $ref: '#/components/requestBodies/Participant' }
       responses:
         '201': { $ref: '#/components/responses/Participant' }
+        '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /participants/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -259,6 +269,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Participant' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
@@ -318,6 +329,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CancellationPolicy' }
         '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
 
   # ---------- Pemicu ----------
   /weather/latest:
@@ -729,9 +741,9 @@ components:
       required: [name, vessel_type, capacity, max_wave_m]
       properties:
         name: { type: string }
-        vessel_type: { type: string, example: open_deck }
+        vessel_type: { type: string, enum: [open_deck, cabin, speedboat], example: open_deck }
         capacity: { type: integer, minimum: 1 }
-        max_wave_m: { type: number, minimum: 0 }
+        max_wave_m: { type: number, minimum: 0, maximum: 99.99 }
     Vessel:
       allOf:
         - { $ref: '#/components/schemas/VesselInput' }
@@ -782,6 +794,7 @@ components:
         departure_at: { type: string, format: date-time }
         vendor_costs:
           type: array
+          description: Bila tidak dikirim saat PUT, Biaya Vendor tersimpan tidak berubah
           items: { $ref: '#/components/schemas/VendorCost' }
     Trip:
       allOf:

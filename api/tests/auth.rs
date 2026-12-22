@@ -1,52 +1,13 @@
+mod common;
+
 use axum::{
     body::Body,
     http::{Request, StatusCode, header},
 };
-use http_body_util::BodyExt;
+use common::{Reply, call, invite, join, register};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
-
-struct Reply {
-    status: StatusCode,
-    set_cookie: Option<String>,
-    body: Value,
-}
-
-impl Reply {
-    /// Bagian `session=<id>` dari Set-Cookie, seperti yang dikirim balik browser.
-    fn cookie(&self) -> &str {
-        let header = self.set_cookie.as_deref().expect("harus ada Set-Cookie");
-        header.split(';').next().unwrap()
-    }
-}
-
-async fn call(pool: &PgPool, method: &str, path: &str, cookie: &str, body: Value) -> Reply {
-    let req = Request::builder()
-        .method(method)
-        .uri(path)
-        .header(header::COOKIE, cookie)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
-    let res = seashift::app(pool.clone()).oneshot(req).await.unwrap();
-    let status = res.status();
-    let set_cookie = res
-        .headers()
-        .get(header::SET_COOKIE)
-        .map(|v| v.to_str().unwrap().to_string());
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    Reply {
-        status,
-        set_cookie,
-        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    }
-}
-
-async fn register(pool: &PgPool, email: &str, operator_name: &str) -> Reply {
-    let body = json!({"email": email, "password": "rahasia123", "operator_name": operator_name});
-    call(pool, "POST", "/api/auth/register", "", body).await
-}
 
 async fn login(pool: &PgPool, email: &str, password: &str) -> Reply {
     let body = json!({"email": email, "password": password});
@@ -68,12 +29,8 @@ async fn register_creates_operator_with_owner_and_logs_in(pool: PgPool) {
     assert_eq!(me.body["operator"]["name"], "Weh Dive");
     assert_eq!(me.body, res.body);
 
-    // Belum ada endpoint Kebijakan Pembatalan, jadi baris bawaannya dicek langsung di DB.
-    let policies: i64 = sqlx::query_scalar("SELECT count(*) FROM cancellation_policies")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(policies, 1);
+    let policy = call(&pool, "GET", "/api/cancellation-policy", res.cookie(), Value::Null).await;
+    assert_eq!(policy.status, StatusCode::OK);
 }
 
 #[sqlx::test]
@@ -134,20 +91,6 @@ async fn login_failure_does_not_reveal_whether_email_exists(pool: PgPool) {
     assert_eq!(unknown.status, StatusCode::UNAUTHORIZED);
     assert_eq!(wrong.body, unknown.body);
     assert!(wrong.set_cookie.is_none());
-}
-
-async fn invite(pool: &PgPool, cookie: &str) -> String {
-    let res = call(pool, "POST", "/api/invitations", cookie, Value::Null).await;
-    assert_eq!(res.status, StatusCode::CREATED);
-    assert!(res.body["expires_at"].is_string());
-    let url = res.body["url"].as_str().unwrap();
-    let (_, token) = url.split_once("/join?token=").expect("tautan ke /join");
-    token.to_string()
-}
-
-async fn join(pool: &PgPool, token: &str, email: &str) -> Reply {
-    let body = json!({"token": token, "email": email, "password": "rahasia123"});
-    call(pool, "POST", "/api/auth/join", "", body).await
 }
 
 #[sqlx::test]

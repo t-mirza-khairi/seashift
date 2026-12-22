@@ -21,7 +21,7 @@ use tokio::sync::Semaphore;
 use tower_sessions::Session;
 
 use crate::{
-    AppState, api_error,
+    AppState, api_error, internal, invalid_input,
     session::{SESSION_USER_KEY, SessionUser},
     tenant::{Role, Tenant},
 };
@@ -301,17 +301,4 @@ async fn run_argon2<T: Send + 'static>(
     .await
     .map_err(internal)?
     .map_err(internal)
-}
-
-fn invalid_input(message: &str) -> Response {
-    api_error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input", message)
-}
-
-fn internal(error: impl std::fmt::Display) -> Response {
-    eprintln!("auth: {error}");
-    api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "internal_error",
-        "terjadi kesalahan di server",
-    )
 }
