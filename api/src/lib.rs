@@ -9,6 +9,7 @@ pub mod tenant;
 pub mod trace;
 pub mod weather;
 pub mod notice;
+pub mod cash;
 
 use axum::{
     Json, Router,
