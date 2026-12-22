@@ -46,8 +46,10 @@ Di VPS yang sudah terpasang Docker, sebagai user yang dipakai deploy:
 
 ```bash
 git clone https://github.com/t-mirza-khairi/seashift.git ~/seashift && cd ~/seashift
-printf 'POSTGRES_PASSWORD=%s\nAPP_PORT=8081\n' "$(openssl rand -hex 16)" > .env
+printf 'POSTGRES_PASSWORD=%s\nAPP_PORT=8081\nAPP_URL=http://HOST:8081\n' "$(openssl rand -hex 16)" > .env
 ```
+
+`APP_URL` adalah alamat yang dibuka pengguna di browser; ganti `HOST` dengan IP atau domain VPS. Tanpa itu, tautan undangan Admin Ops mengarah ke `localhost`.
 
 Buat kunci SSH khusus deploy di laptop, lalu pasang kunci publiknya di VPS:
 

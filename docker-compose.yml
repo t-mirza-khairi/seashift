@@ -24,6 +24,7 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://seashift:${POSTGRES_PASSWORD:-seashift}@db:5432/seashift
+      APP_URL: ${APP_URL:-http://localhost:8080}
       GARAGE_ENDPOINT: http://garage:3900
       GARAGE_REGION: ${GARAGE_REGION:-garage}
       GARAGE_BUCKET: ${GARAGE_BUCKET:-seashift-notices}

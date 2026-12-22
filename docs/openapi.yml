@@ -47,6 +47,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /auth/login:
     post:
       tags: [auth]
@@ -63,6 +64,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /auth/logout:
     post:
       tags: [auth]
@@ -84,13 +86,16 @@ paths:
                   required: [token]
                   properties:
                     token: { type: string }
+                    password: { type: string, minLength: 8 }
       responses:
         '201':
           description: Bergabung sebagai admin_ops (Set-Cookie)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
+        '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /me:
     get:
       tags: [auth]
