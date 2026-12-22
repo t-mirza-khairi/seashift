@@ -67,6 +67,13 @@ async fn register_creates_operator_with_owner_and_logs_in(pool: PgPool) {
     assert_eq!(me.body["user"]["role"], "owner");
     assert_eq!(me.body["operator"]["name"], "Weh Dive");
     assert_eq!(me.body, res.body);
+
+    // Belum ada endpoint Kebijakan Pembatalan, jadi baris bawaannya dicek langsung di DB.
+    let policies: i64 = sqlx::query_scalar("SELECT count(*) FROM cancellation_policies")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(policies, 1);
 }
 
 #[sqlx::test]
@@ -82,11 +89,13 @@ async fn register_rejects_taken_email_and_invalid_input(pool: PgPool) {
         json!({"email": "bukan-email", "password": "rahasia123", "operator_name": "X"}),
         json!({"email": "a@x.id", "password": "pendek", "operator_name": "X"}),
         json!({"email": "a@x.id", "password": "rahasia123", "operator_name": "  "}),
+        json!({"email": "a@x.id", "password": "rahasia123", "operator_name": "a\u{0}"}),
         json!({"email": "a@x.id"}),
+        json!("bukan objek"),
     ] {
         let res = call(&pool, "POST", "/api/auth/register", "", body).await;
         assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(res.body["error"]["code"].is_string());
+        assert_eq!(res.body["error"]["code"], "invalid_input");
     }
 }
 

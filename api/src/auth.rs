@@ -1,5 +1,7 @@
 //! Daftar, login, logout, `/me`, dan undangan Admin Ops. Bentuk request/response: docs/openapi.yml.
 
+use std::error::Error;
+
 use argon2::{
     Argon2,
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
@@ -15,6 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, types::Uuid};
+use tokio::sync::Semaphore;
 use tower_sessions::Session;
 
 use crate::{
@@ -26,7 +29,10 @@ use crate::{
 const MIN_PASSWORD_CHARS: usize = 8;
 const INVITE_VALID_DAYS: i64 = 7;
 
-type Body<T> = Result<Json<T>, JsonRejection>;
+/// Tiap hash memakai ~19 MiB; tanpa batas, banjir login bisa menghabiskan memori server.
+static ARGON2_SLOTS: Semaphore = Semaphore::const_new(4);
+
+type JsonBody<T> = Result<Json<T>, JsonRejection>;
 
 #[derive(Deserialize)]
 pub struct RegisterBody {
@@ -51,20 +57,25 @@ pub struct JoinBody {
 pub async fn register(
     State(state): State<AppState>,
     session: Session,
-    body: Body<RegisterBody>,
+    body: JsonBody<RegisterBody>,
 ) -> Result<Response, Response> {
-    let Json(body) = body.map_err(invalid_body)?;
+    let Json(body) = body.map_err(|_| invalid_input("isi request tidak valid"))?;
     let email = valid_email(&body.email)?;
     let operator_name = body.operator_name.trim();
-    if operator_name.is_empty() {
-        return Err(invalid_input("nama Operator wajib diisi"));
+    if operator_name.is_empty() || operator_name.contains(char::is_control) {
+        return Err(invalid_input("nama Operator tidak valid"));
     }
     let password_hash = hash_new_password(body.password).await?;
 
     let mut tx = state.pool.begin().await.map_err(internal)?;
-    let operator_id = sqlx::query_scalar("INSERT INTO operators (name) VALUES ($1) RETURNING id")
+    let operator_id: Uuid = sqlx::query_scalar("INSERT INTO operators (name) VALUES ($1) RETURNING id")
         .bind(operator_name)
         .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+    sqlx::query("INSERT INTO cancellation_policies (operator_id) VALUES ($1)")
+        .bind(operator_id)
+        .execute(&mut *tx)
         .await
         .map_err(internal)?;
     let user = insert_user(&mut tx, operator_id, &email, &password_hash, Role::Owner).await?;
@@ -77,12 +88,13 @@ pub async fn register(
 pub async fn login(
     State(state): State<AppState>,
     session: Session,
-    body: Body<Credentials>,
+    body: JsonBody<Credentials>,
 ) -> Result<Response, Response> {
-    let Json(body) = body.map_err(invalid_body)?;
+    let Json(body) = body.map_err(|_| invalid_input("isi request tidak valid"))?;
+    let email = valid_email(&body.email)?;
     let found: Option<(Uuid, Uuid, Role, String)> =
         sqlx::query_as("SELECT id, operator_id, role, password_hash FROM users WHERE email = $1")
-            .bind(normalize_email(&body.email))
+            .bind(email)
             .fetch_optional(&state.pool)
             .await
             .map_err(internal)?;
@@ -150,9 +162,9 @@ pub async fn invite(
 pub async fn join(
     State(state): State<AppState>,
     session: Session,
-    body: Body<JoinBody>,
+    body: JsonBody<JoinBody>,
 ) -> Result<Response, Response> {
-    let Json(body) = body.map_err(invalid_body)?;
+    let Json(body) = body.map_err(|_| invalid_input("isi request tidak valid"))?;
     let email = valid_email(&body.email)?;
     let password_hash = hash_new_password(body.password).await?;
 
@@ -240,12 +252,8 @@ fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token))
 }
 
-fn normalize_email(raw: &str) -> String {
-    raw.trim().to_ascii_lowercase()
-}
-
 fn valid_email(raw: &str) -> Result<String, Response> {
-    let email = normalize_email(raw);
+    let email = raw.trim().to_ascii_lowercase();
     let has_both_sides = email
         .split_once('@')
         .is_some_and(|(name, domain)| !name.is_empty() && !domain.is_empty());
@@ -264,36 +272,39 @@ async fn hash_new_password(password: String) -> Result<String, Response> {
     hash_password(password).await
 }
 
-/// Argon2 sengaja lambat, jadi dijalankan di thread blocking agar SSE dan request lain tidak tertahan.
 async fn hash_password(password: String) -> Result<String, Response> {
+    run_argon2(move || {
+        let hash = Argon2::default().hash_password(password.as_bytes())?;
+        Ok(hash.to_string())
+    })
+    .await
+}
+
+async fn verify_password(password: String, stored: String) -> Result<bool, Response> {
+    run_argon2(move || {
+        let hash = PasswordHash::new(&stored)?;
+        Ok(Argon2::default().verify_password(password.as_bytes(), &hash).is_ok())
+    })
+    .await
+}
+
+/// Argon2 sengaja lambat, jadi dijalankan di thread blocking agar SSE dan request lain tidak tertahan.
+async fn run_argon2<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Box<dyn Error + Send + Sync>> + Send + 'static,
+) -> Result<T, Response> {
+    let permit = ARGON2_SLOTS.acquire().await.map_err(internal)?;
     tokio::task::spawn_blocking(move || {
-        Argon2::default()
-            .hash_password(password.as_bytes())
-            .map(|hash| hash.to_string())
+        // Izin ikut ke thread ini, jadi baru lepas setelah hash selesai walau klien memutus koneksi.
+        let _permit = permit;
+        work()
     })
     .await
     .map_err(internal)?
     .map_err(internal)
 }
 
-async fn verify_password(password: String, stored: String) -> Result<bool, Response> {
-    tokio::task::spawn_blocking(move || {
-        let hash = PasswordHash::new(&stored)?;
-        Ok(Argon2::default()
-            .verify_password(password.as_bytes(), &hash)
-            .is_ok())
-    })
-    .await
-    .map_err(internal)?
-    .map_err(|e: argon2::password_hash::phc::Error| internal(e))
-}
-
 fn invalid_input(message: &str) -> Response {
     api_error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input", message)
-}
-
-fn invalid_body(rejection: JsonRejection) -> Response {
-    api_error(rejection.status(), "invalid_body", "isi request tidak valid")
 }
 
 fn internal(error: impl std::fmt::Display) -> Response {
