@@ -131,7 +131,7 @@ impl VesselInput {
     fn validate(&self) -> ApiResult<()> {
         check_name(&self.name)?;
         check(self.capacity > 0, "capacity minimal 1")?;
-        check((0.0..100.0).contains(&self.max_wave_m), "max_wave_m harus antara 0 dan 99,99")
+        check((0.0..=99.99).contains(&self.max_wave_m), "max_wave_m harus antara 0 dan 99,99")
     }
 }
 
@@ -549,6 +549,8 @@ pub async fn delete_trip(
 
 // ---------- Peserta ----------
 
+const UNKNOWN_TRIP: &str = "Trip tidak ditemukan";
+
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
 pub struct ParticipantInput {
     name: String,
@@ -625,7 +627,10 @@ pub async fn create_participant(
     .fetch_one(&state.pool)
     .await
     // Foreign key (operator_id, trip_id) gagal: Trip di path tidak ada di Operator ini.
-    .map_err(|e| if sql_state(&e) == "23503" { not_found() } else { internal(e) })?;
+    .map_err(|e| match sql_state(&e).as_str() {
+        "23503" => not_found(),
+        _ => write_error(e, UNKNOWN_TRIP),
+    })?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
 
@@ -649,7 +654,7 @@ pub async fn update_participant(
     .bind(input.return_date)
     .fetch_optional(&state.pool)
     .await
-    .map_err(internal)?
+    .map_err(|e| write_error(e, UNKNOWN_TRIP))?
     .map(Json)
     .ok_or_else(not_found)
 }

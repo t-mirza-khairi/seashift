@@ -272,6 +272,7 @@ async fn participant_crud_is_scoped_to_the_trip_and_operator(pool: PgPool) {
         ("amount_paid", json!(-1)),
         ("amount_paid", json!(1.5)),
         ("return_date", json!("12-01-2027")),
+        ("return_date", json!("-5000-01-01")),
     ] {
         assert_invalid(&pool, &weh, &path, &participant(), field, bad).await;
     }
@@ -281,6 +282,10 @@ async fn participant_crud_is_scoped_to_the_trip_and_operator(pool: PgPool) {
     assert_error(&pool, delete_trip, StatusCode::CONFLICT, "in_use").await;
 
     let own = format!("/api/participants/{}", saved["id"].as_str().unwrap());
+    let mut ancient = participant();
+    ancient["return_date"] = json!("-5000-01-01");
+    let put_ancient = ("PUT", own.as_str(), weh.as_str(), ancient);
+    assert_error(&pool, put_ancient, StatusCode::UNPROCESSABLE_ENTITY, "invalid_input").await;
     let change = json!({"name": "Ani S", "whatsapp": "6281234567890", "amount_paid": 0});
     let res = call(&pool, "PUT", &own, &weh, change).await;
     assert_eq!(res.status, StatusCode::OK);

@@ -741,9 +741,9 @@ components:
       required: [name, vessel_type, capacity, max_wave_m]
       properties:
         name: { type: string }
-        vessel_type: { type: string, example: open_deck }
+        vessel_type: { type: string, enum: [open_deck, cabin, speedboat], example: open_deck }
         capacity: { type: integer, minimum: 1 }
-        max_wave_m: { type: number, minimum: 0 }
+        max_wave_m: { type: number, minimum: 0, maximum: 99.99 }
     Vessel:
       allOf:
         - { $ref: '#/components/schemas/VesselInput' }
