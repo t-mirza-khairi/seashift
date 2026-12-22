@@ -2,103 +2,241 @@
   import PasswordInput from "./PasswordInput.svelte";
   import GoogleButton from "./GoogleButton.svelte";
 
-  // $state() adalah fitur Svelte 5 untuk membuat variabel reaktif.
-  // Setiap kali nilainya berubah, tampilan HTML yang memakai variabel ini otomatis diperbarui.
+  const MAX_EMAIL_LENGTH = 254;
+  const MAX_LOCAL_PART_LENGTH = 64;
+  const MIN_PASSWORD_LENGTH = 8;
+  const MAX_PASSWORD_LENGTH = 128;
+
+  const MAX_FAILED_ATTEMPTS = 5;
+  const LOCKOUT_MS = 15_000;
+
+  const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const STRICT_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+  const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/;
+  const DANGEROUS_SCRIPT_REGEX =
+    /[<>]|(?:javascript|vbscript|data)\s*:|on[a-z]+\s*=|<\s*\/?\s*script/i;
+
   let email = $state("");
   let password = $state("");
   let errorMessage = $state("");
   let successMessage = $state("");
   let isLoading = $state(false);
+  let failedAttempts = $state(0);
+  let lockedUntil = $state(0);
 
-  // Handler saat tombol "Masuk" ditekan
+  function containsDangerousScript(value: string): boolean {
+    return CONTROL_CHAR_REGEX.test(value) || DANGEROUS_SCRIPT_REGEX.test(value);
+  }
+
+  function isValidEmail(value: string): boolean {
+    if (value.length > MAX_EMAIL_LENGTH) return false;
+    if (!BASIC_EMAIL_REGEX.test(value)) return false;
+    if (!STRICT_EMAIL_REGEX.test(value)) return false;
+
+    const [localPart, domain] = value.split("@");
+    if (!localPart || !domain) return false;
+    if (localPart.length > MAX_LOCAL_PART_LENGTH) return false;
+    if (localPart.startsWith(".") || localPart.endsWith(".")) return false;
+    if (domain.startsWith(".") || domain.endsWith(".")) return false;
+    if (localPart.includes("..") || domain.includes("..")) return false;
+
+    return true;
+  }
+
+  function recordFailedAttempt(message: string) {
+    failedAttempts += 1;
+    if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+      lockedUntil = Date.now() + LOCKOUT_MS;
+      failedAttempts = 0;
+      errorMessage =
+        "Terlalu banyak percobaan gagal. Silakan tunggu 15 detik sebelum mencoba lagi.";
+      return;
+    }
+    errorMessage = message;
+  }
+
   async function handleSubmit(event: SubmitEvent) {
-    // Mencegah halaman refresh otomatis saat form dikirim (perilaku bawaan HTML)
     event.preventDefault();
+
+    if (isLoading) return;
+
     errorMessage = "";
     successMessage = "";
 
-    // Validasi dasar di sisi frontend
-    if (!email.trim() || !password.trim()) {
-      errorMessage = "Email dan password wajib diisi.";
+    const remainingLockMs = lockedUntil - Date.now();
+    if (remainingLockMs > 0) {
+      const remainingSec = Math.ceil(remainingLockMs / 1000);
+      errorMessage = `Terlalu banyak percobaan. Coba lagi dalam ${remainingSec} detik.`;
       return;
     }
 
-    if (password.length < 8) {
-      errorMessage = "Password minimal 8 karakter.";
+    const trimmedEmail = email.trim().toLowerCase();
+
+    if (!trimmedEmail || !password.trim()) {
+      recordFailedAttempt("Email dan password wajib diisi.");
       return;
     }
 
-    // Simulasi proses login (dummy handler)
+    if (containsDangerousScript(trimmedEmail) || containsDangerousScript(password)) {
+      recordFailedAttempt("Input mengandung karakter atau pola yang tidak diizinkan.");
+      return;
+    }
+
+    if (!isValidEmail(trimmedEmail)) {
+      recordFailedAttempt("Format email tidak valid.");
+      return;
+    }
+
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      recordFailedAttempt(`Password minimal ${MIN_PASSWORD_LENGTH} karakter.`);
+      return;
+    }
+
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      recordFailedAttempt(`Password maksimal ${MAX_PASSWORD_LENGTH} karakter.`);
+      return;
+    }
+
     isLoading = true;
     await new Promise((resolve) => setTimeout(resolve, 600));
     isLoading = false;
 
-    successMessage = `Berhasil simulasi masuk sebagai ${email}`;
-    console.log("Data login:", { email, password });
+    failedAttempts = 0;
+    lockedUntil = 0;
+    email = trimmedEmail;
+    password = "";
+    successMessage = `Berhasil simulasi masuk sebagai ${trimmedEmail}`;
   }
 
-  // Handler placeholder untuk tombol Google
   function handleGoogleLogin() {
+    if (isLoading) return;
     errorMessage = "";
     successMessage =
       "Tombol Masuk dengan Google ditekan (belum dihubungkan ke OAuth).";
   }
 </script>
 
-<!-- space-y-4 memberi jarak vertikal 16px antar elemen agar form muat 1 layar tanpa scroll -->
 <form onsubmit={handleSubmit} class="space-y-4" novalidate>
-  <!-- Input Email -->
   <div>
-    <label for="email" class="block text-sm font-medium text-[#15284B]">
+    <label for="email" class="block text-sm font-semibold text-[#123B4A]">
       Email
     </label>
-    <!--
-      bind:value menghubungkan isi kotak input dengan variabel `email` dua arah:
-      user mengetik -> variabel berubah, variabel diubah di kode -> isi input ikut berubah.
-    -->
-    <input
-      id="email"
-      type="email"
-      bind:value={email}
-      placeholder="Masukkan email Anda"
-      autocomplete="email"
-      class="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#15284B] focus:outline-none focus:ring-2 focus:ring-[#15284B]/15"
-    />
+    <div class="group relative mt-1.5">
+      <span
+        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#48A9A6] transition-colors group-focus-within:text-[#176B73]"
+        aria-hidden="true"
+      >
+        <svg
+          class="h-4 w-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <rect x="3" y="5" width="18" height="14" rx="2.5" />
+          <path d="m4 7 8 6 8-6" />
+        </svg>
+      </span>
+      <input
+        id="email"
+        type="email"
+        bind:value={email}
+        placeholder="nama@email.com"
+        autocomplete="email"
+        autocapitalize="none"
+        spellcheck="false"
+        maxlength={MAX_EMAIL_LENGTH}
+        required
+        aria-invalid={Boolean(errorMessage)}
+        class="w-full rounded-xl border border-[#C8DDD7] bg-white py-2.5 pl-10 pr-3.5 text-sm text-[#123B4A] shadow-[0_1px_2px_rgba(18,59,74,0.03)] transition duration-200 placeholder:text-[#5E7A84] hover:border-[#48A9A6] focus:border-[#176B73] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+      />
+    </div>
   </div>
 
-  <!-- Input Password (dipisah ke komponen sendiri agar file ini tetap ringkas) -->
   <PasswordInput bind:value={password} />
 
-  <!-- Pesan Error / Sukses (hanya dirender jika ada teksnya) -->
   {#if errorMessage}
-    <p class="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+    <p
+      role="alert"
+      class="feedback-pop rounded-xl border border-red-200 bg-red-50/90 px-3.5 py-2.5 text-xs font-medium text-red-700"
+    >
       {errorMessage}
     </p>
   {/if}
 
   {#if successMessage}
-    <p class="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
+    <p
+      role="status"
+      class="feedback-pop rounded-xl border border-[#48A9A6]/40 bg-[#D5E9E3]/75 px-3.5 py-2.5 text-xs font-medium text-[#123B4A]"
+    >
       {successMessage}
     </p>
   {/if}
 
-  <!-- Tombol Utama: Masuk -->
   <button
     type="submit"
     disabled={isLoading}
-    class="w-full cursor-pointer rounded-lg bg-[#162C4E] py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#10213B] disabled:cursor-not-allowed disabled:opacity-60"
+    class="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#176B73] px-4 py-2.5 text-sm font-semibold text-[#FAF9F4] shadow-[0_8px_20px_-6px_rgba(18,59,74,0.35)] transition duration-200 hover:bg-[#123B4A] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-65"
   >
-    {isLoading ? "Memproses..." : "Masuk"}
+    {#if isLoading}
+      <svg
+        class="h-4 w-4 animate-spin text-[#D5E9E3]"
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          stroke="currentColor"
+          stroke-opacity="0.3"
+          stroke-width="2.5"
+        />
+        <path
+          d="M21 12a9 9 0 0 0-9-9"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+        />
+      </svg>
+      <span>Memproses...</span>
+    {:else}
+      <span>Masuk</span>
+    {/if}
   </button>
 
-  <!-- Garis Pembatas "atau" -->
   <div class="flex items-center gap-3 py-1">
-    <!-- flex-1 membuat garis kiri & kanan otomatis memanjang mengisi ruang tersisa -->
-    <div class="h-px flex-1 bg-slate-200"></div>
-    <span class="text-xs text-slate-400">atau</span>
-    <div class="h-px flex-1 bg-slate-200"></div>
+    <div class="h-px flex-1 bg-[#D5E9E3]"></div>
+    <span class="text-xs font-medium text-[#4A6670]">atau</span>
+    <div class="h-px flex-1 bg-[#D5E9E3]"></div>
   </div>
 
-  <!-- Tombol Login Google -->
   <GoogleButton onclick={handleGoogleLogin} />
 </form>
+
+<style>
+  .feedback-pop {
+    animation: feedbackSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes feedbackSlideIn {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .feedback-pop {
+      animation: none;
+    }
+  }
+</style>

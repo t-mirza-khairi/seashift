@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import LandingPage from "./pages/LandingPage.svelte";
   import LoginPage from "./pages/LoginPage.svelte";
+  import RegisterPage from "./pages/RegisterPage.svelte";
 
   // State rute aktif berbasis History API agar "/" membuka LandingPage dan "/masuk" membuka LoginPage
   let currentPath = $state(normalizePath(window.location.pathname));
@@ -30,15 +31,20 @@
 
   // Perbarui judul tab browser sesuai halaman yang sedang dibuka
   $effect(() => {
-    document.title =
-      currentPath === "/masuk" || currentPath === "/login"
-        ? "Masuk — Seashift"
-        : "Seashift — Penjadwalan Ulang Trip Bahari";
+    if (currentPath === "/masuk" || currentPath === "/login") {
+      document.title = "Masuk — Seashift";
+    } else if (currentPath === "/daftar" || currentPath === "/register") {
+      document.title = "Daftar — Seashift";
+    } else {
+      document.title = "Seashift";
+    }
   });
 </script>
 
 {#if currentPath === "/masuk" || currentPath === "/login"}
-  <LoginPage />
+  <LoginPage onNavigate={navigate} />
+{:else if currentPath === "/daftar" || currentPath === "/register"}
+  <RegisterPage onNavigate={navigate} />
 {:else}
   <LandingPage onNavigate={navigate} />
 {/if}

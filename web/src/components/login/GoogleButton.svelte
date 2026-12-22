@@ -1,15 +1,17 @@
 <script lang="ts">
   // Menerima fungsi callback `onclick` dari komponen induk (opsional)
-  let { onclick }: { onclick?: () => void } = $props();
+  let {
+    onclick,
+    label = "Masuk dengan Google",
+  }: { onclick?: () => void; label?: string } = $props();
 </script>
 
 <button
   type="button"
   {onclick}
-  class="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white py-2.5 text-sm font-medium text-[#15284B] transition hover:bg-slate-50"
+  class="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-[#C8DDD7] bg-white px-4 py-2.5 text-sm font-semibold text-[#123B4A] shadow-[0_1px_2px_rgba(18,59,74,0.04)] transition duration-200 hover:border-[#48A9A6] hover:bg-[#D5E9E3]/45 active:scale-[0.99]"
 >
-  <!-- Logo Google 4 warna -->
-  <svg class="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+  <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
     <path
       fill="#4285F4"
       d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.45a5.52 5.52 0 01-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"
@@ -28,5 +30,5 @@
     />
   </svg>
 
-  <span>Masuk dengan Google</span>
+  <span>{label}</span>
 </button>
