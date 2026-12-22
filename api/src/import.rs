@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use axum::{
     Json,
-    extract::{Multipart, State, multipart::MultipartError},
+    extract::{Multipart, State, multipart::{MultipartError, MultipartRejection}},
     response::Response,
 };
 use chrono::{DateTime, Utc};
@@ -162,22 +162,26 @@ async fn import_participant(
     Ok(())
 }
 
-fn bad_form(error: MultipartError) -> Response {
-    invalid_input(&format!("isi request tidak valid: {}", error.body_text()))
+fn bad_form(detail: &str) -> Response {
+    invalid_input(&format!("isi request tidak valid: {detail}"))
+}
+
+fn bad_field(error: MultipartError) -> Response {
+    bad_form(&error.body_text())
 }
 
 async fn read_form(mut form: Multipart) -> Result<(Kind, Vec<u8>), Response> {
     let (mut kind, mut file) = (None, None);
-    while let Some(field) = form.next_field().await.map_err(bad_form)? {
+    while let Some(field) = form.next_field().await.map_err(bad_field)? {
         match field.name() {
             Some("kind") => {
-                kind = match field.text().await.map_err(bad_form)?.as_str() {
+                kind = match field.text().await.map_err(bad_field)?.as_str() {
                     "trips" => Some(Kind::Trips),
                     "participants" => Some(Kind::Participants),
                     _ => None,
                 }
             }
-            Some("file") => file = Some(field.bytes().await.map_err(bad_form)?.to_vec()),
+            Some("file") => file = Some(field.bytes().await.map_err(bad_field)?.to_vec()),
             _ => {}
         }
     }
@@ -205,9 +209,9 @@ fn line_number(file: &[u8], position: &csv::Position) -> u64 {
 pub async fn import_csv(
     State(state): State<AppState>,
     user: SessionUser,
-    form: Multipart,
+    form: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<Imported>, Response> {
-    let (kind, file) = read_form(form).await?;
+    let (kind, file) = read_form(form.map_err(|e| bad_form(&e.body_text()))?).await?;
     let columns = match kind {
         Kind::Trips => TRIP_COLUMNS,
         Kind::Participants => PARTICIPANT_COLUMNS,

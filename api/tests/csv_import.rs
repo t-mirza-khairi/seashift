@@ -171,6 +171,9 @@ async fn rejects_unusable_files_and_anonymous(pool: PgPool) {
         assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{kind}: {file}");
         assert_eq!(res.body["error"]["code"], "invalid_input");
     }
+    let res = call(&pool, "POST", "/api/import/csv", &weh, json!({"kind": "trips"})).await;
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(res.body["error"]["code"], "invalid_input");
     let res = import(&pool, "", "trips", TRIPS.as_bytes()).await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
 }
