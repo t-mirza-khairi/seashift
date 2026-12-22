@@ -1,14 +1,15 @@
 pub mod affected;
 pub mod agent;
 pub mod auth;
+pub mod cases;
 pub mod import;
 pub mod master;
+pub mod notice;
 pub mod session;
 pub mod storage;
 pub mod tenant;
 pub mod trace;
 pub mod weather;
-pub mod notice;
 
 use axum::{
     Json, Router,
@@ -64,17 +65,38 @@ pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
         .route("/api/auth/join", post(auth::join))
         .route("/api/invitations", post(auth::invite))
         .route("/api/me", get(auth::me))
-        .route("/api/vessels", get(master::list_vessels).post(master::create_vessel))
-        .route("/api/vessels/{id}", put(master::update_vessel).delete(master::delete_vessel))
-        .route("/api/destinations", get(master::list_destinations).post(master::create_destination))
+        .route(
+            "/api/vessels",
+            get(master::list_vessels).post(master::create_vessel),
+        )
+        .route(
+            "/api/vessels/{id}",
+            put(master::update_vessel).delete(master::delete_vessel),
+        )
+        .route(
+            "/api/destinations",
+            get(master::list_destinations).post(master::create_destination),
+        )
         .route(
             "/api/destinations/{id}",
             put(master::update_destination).delete(master::delete_destination),
         )
-        .route("/api/routes", get(master::list_routes).post(master::create_route))
-        .route("/api/routes/{id}", put(master::update_route).delete(master::delete_route))
-        .route("/api/trips", get(master::list_trips).post(master::create_trip))
-        .route("/api/trips/{id}", put(master::update_trip).delete(master::delete_trip))
+        .route(
+            "/api/routes",
+            get(master::list_routes).post(master::create_route),
+        )
+        .route(
+            "/api/routes/{id}",
+            put(master::update_route).delete(master::delete_route),
+        )
+        .route(
+            "/api/trips",
+            get(master::list_trips).post(master::create_trip),
+        )
+        .route(
+            "/api/trips/{id}",
+            put(master::update_trip).delete(master::delete_trip),
+        )
         .route(
             "/api/trips/{id}/participants",
             get(master::list_participants).post(master::create_participant),
@@ -84,7 +106,10 @@ pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
             put(master::update_participant).delete(master::delete_participant),
         )
         .route("/api/import/csv", post(import::import_csv))
-        .route("/api/cancellation-policy", get(master::get_policy).put(master::update_policy))
+        .route(
+            "/api/cancellation-policy",
+            get(master::get_policy).put(master::update_policy),
+        )
         .route("/api/cases/{id}/events", get(trace::case_events))
         .with_state(state)
         .layer(session::layer(pool))
