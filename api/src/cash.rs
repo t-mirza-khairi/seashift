@@ -82,3 +82,134 @@ pub fn default_choice(
         policy.cancel_default_choice
     }
 }
+
+pub struct Participant {
+    pub amount_paid: i64,
+    pub return_date: Option<NaiveDate>,
+}
+
+pub struct VendorCost {
+    pub amount: i64,
+    pub refundable: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct CashScenario {
+    pub held: i64,
+    pub outflow: i64,
+    pub vendor_recovered: i64,
+    pub vendor_forfeited: i64,
+    pub voucher_liability: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scenario {
+    AllJoin,
+    AllRefund,
+    Mixed,
+}
+
+pub const MIXED_REFUND_PCT: u32 = 50;
+
+fn refund_share_pct(scenario: Scenario) -> u32 {
+    match scenario {
+        Scenario::AllJoin => 0,
+        Scenario::AllRefund => 100,
+        Scenario::Mixed => MIXED_REFUND_PCT,
+    }
+}
+
+fn add(total: i64, amount: i64) -> Result<i64, CashError> {
+    total.checked_add(amount).ok_or(CashError::Overflow)
+}
+
+fn vendor_totals(vendor_costs: &[VendorCost]) -> Result<(i64, i64), CashError> {
+    let mut recovered = 0;
+    let mut forfeited = 0;
+    for cost in vendor_costs {
+        if cost.amount < 0 {
+            return Err(CashError::NegativeAmount);
+        }
+        if cost.refundable {
+            recovered = add(recovered, cost.amount)?;
+        } else {
+            forfeited = add(forfeited, cost.amount)?;
+        }
+    }
+    Ok((recovered, forfeited))
+}
+
+fn route_cost(kind: TripOptionKind) -> Result<i64, CashError> {
+    match kind {
+        TripOptionKind::Reroute { extra_cost } if extra_cost < 0 => Err(CashError::NegativeAmount),
+        TripOptionKind::Reroute { extra_cost } => Ok(extra_cost),
+        _ => Ok(0),
+    }
+}
+
+pub fn simulate_scenario(
+    kind: TripOptionKind,
+    participants: &[Participant],
+    vendor_costs: &[VendorCost],
+    policy: &CancellationPolicy,
+    scenario: Scenario,
+) -> Result<CashScenario, CashError> {
+    let share = refund_share_pct(scenario);
+    let mut total_paid = 0;
+    let mut total_refund = 0;
+    let mut voucher_liability = 0;
+    let mut anyone_joins = false;
+
+    for participant in participants {
+        let refund = percent_of(refund_amount(participant.amount_paid, policy)?, share)?;
+        total_paid = add(total_paid, participant.amount_paid)?;
+        total_refund = add(total_refund, refund)?;
+        if share == 100 {
+            continue;
+        }
+        if can_join(kind, participant.return_date) {
+            anyone_joins = true;
+        } else {
+            let voucher = voucher_value(participant.amount_paid, policy)?;
+            voucher_liability = add(voucher_liability, percent_of(voucher, 100 - share)?)?;
+        }
+    }
+
+    let trip_runs = anyone_joins;
+    let vendor_applies = !trip_runs || matches!(kind, TripOptionKind::Postpone { .. });
+    let (vendor_recovered, vendor_forfeited) = if vendor_applies {
+        vendor_totals(vendor_costs)?
+    } else {
+        (0, 0)
+    };
+    let extra = route_cost(kind)?;
+
+    Ok(CashScenario {
+        held: total_paid - total_refund,
+        outflow: add(total_refund, if trip_runs { extra } else { 0 })?,
+        vendor_recovered,
+        vendor_forfeited,
+        voucher_liability,
+    })
+}
+
+#[derive(Debug, PartialEq)]
+pub struct CashSimulation {
+    pub all_join: CashScenario,
+    pub all_refund: CashScenario,
+    pub mixed: CashScenario,
+}
+
+pub fn simulate_cash(
+    kind: TripOptionKind,
+    participants: &[Participant],
+    vendor_costs: &[VendorCost],
+    policy: &CancellationPolicy,
+) -> Result<CashSimulation, CashError> {
+    let run = |scenario| simulate_scenario(kind, participants, vendor_costs, policy, scenario);
+    Ok(CashSimulation {
+        all_join: run(Scenario::AllJoin)?,
+        all_refund: run(Scenario::AllRefund)?,
+        mixed: run(Scenario::Mixed)?,
+    })
+}
