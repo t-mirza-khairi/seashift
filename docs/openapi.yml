@@ -47,6 +47,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /auth/login:
     post:
       tags: [auth]
@@ -63,6 +64,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /auth/logout:
     post:
       tags: [auth]
@@ -90,7 +92,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
+        '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /me:
     get:
       tags: [auth]
