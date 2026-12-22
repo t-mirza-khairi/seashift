@@ -24,9 +24,30 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://seashift:${POSTGRES_PASSWORD:-seashift}@db:5432/seashift
+      GARAGE_ENDPOINT: http://garage:3900
+      GARAGE_REGION: ${GARAGE_REGION:-garage}
+      GARAGE_BUCKET: ${GARAGE_BUCKET:-seashift-notices}
+      GARAGE_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:-}
+      GARAGE_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:-}
     depends_on:
       db:
         condition: service_healthy
+      garage:
+        condition: service_started
+
+  # Object storage S3-compatible untuk foto/PDF Maklumat Pelayaran. Setup bucket & key: docs/deploy.md.
+  garage:
+    image: dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    environment:
+      # Default hanya untuk lokal; port RPC tidak dibuka ke luar. Di VPS isi di .env.
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-0000000000000000000000000000000000000000000000000000000000000000}
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    ports:
+      - "127.0.0.1:${GARAGE_PORT:-3900}:3900"
 
   # Satu-satunya pintu masuk publik: menyajikan SPA dan meneruskan /api ke layanan api.
   web:
@@ -40,3 +61,5 @@ services:
 
 volumes:
   pgdata:
+  garage_meta:
+  garage_data:
