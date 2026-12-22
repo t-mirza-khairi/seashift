@@ -72,15 +72,23 @@ fn sql_state(error: &sqlx::Error) -> String {
     code.unwrap_or_default().into_owned()
 }
 
+/// Alasan penolakan database yang disebabkan input; `None` berarti kesalahan server.
 /// `missing_ref` dipakai saat foreign key menunjuk data yang tidak ada di Operator ini.
-fn write_error(error: sqlx::Error, missing_ref: &str) -> Response {
-    match sql_state(&error).as_str() {
-        "23503" => invalid_input(missing_ref),
+pub(crate) fn write_problem<'a>(error: &sqlx::Error, missing_ref: &'a str) -> Option<&'a str> {
+    match sql_state(error).as_str() {
+        "23503" => Some(missing_ref),
         // Kelas 22: nilai yang tidak muat di tipe kolom Postgres.
         code if code == "23514" || code.starts_with("22") => {
-            invalid_input("ada nilai di luar batas yang diizinkan")
+            Some("ada nilai di luar batas yang diizinkan")
         }
-        _ => internal(error),
+        _ => None,
+    }
+}
+
+fn write_error(error: sqlx::Error, missing_ref: &str) -> Response {
+    match write_problem(&error, missing_ref) {
+        Some(reason) => invalid_input(reason),
+        None => internal(error),
     }
 }
 
@@ -103,9 +111,14 @@ fn check(ok: bool, message: &str) -> ApiResult<()> {
     if ok { Ok(()) } else { Err(invalid_input(message)) }
 }
 
+const BAD_NAME: &str = "nama wajib diisi dan tidak boleh memuat karakter kontrol";
+
+fn name_ok(name: &str) -> bool {
+    !name.trim().is_empty() && !name.contains(char::is_control)
+}
+
 fn check_name(name: &str) -> ApiResult<()> {
-    let ok = !name.trim().is_empty() && !name.contains(char::is_control);
-    check(ok, "nama wajib diisi dan tidak boleh memuat karakter kontrol")
+    check(name_ok(name), BAD_NAME)
 }
 
 // ---------- Kapal ----------
@@ -476,6 +489,25 @@ pub async fn list_trips(
         .map_err(internal)
 }
 
+pub(crate) async fn insert_trip(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    route_id: Uuid,
+    vessel_id: Uuid,
+    departure_at: DateTime<Utc>,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
+         VALUES ($1, $2, $3, $4) RETURNING id",
+    )
+    .bind(operator_id)
+    .bind(route_id)
+    .bind(vessel_id)
+    .bind(departure_at)
+    .fetch_one(conn)
+    .await
+}
+
 pub async fn create_trip(
     State(state): State<AppState>,
     user: SessionUser,
@@ -483,15 +515,13 @@ pub async fn create_trip(
 ) -> ApiResult<Created<Trip>> {
     input.validate()?;
     let mut tx = state.pool.begin().await.map_err(internal)?;
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
-         VALUES ($1, $2, $3, $4) RETURNING id",
+    let id: Uuid = insert_trip(
+        &mut tx,
+        user.operator_id,
+        input.route_id,
+        input.vessel_id,
+        input.departure_at,
     )
-    .bind(user.operator_id)
-    .bind(input.route_id)
-    .bind(input.vessel_id)
-    .bind(input.departure_at)
-    .fetch_one(&mut *tx)
     .await
     .map_err(|e| write_error(e, UNKNOWN_ROUTE_OR_VESSEL))?;
     let costs = input.vendor_costs.unwrap_or_default();
@@ -553,10 +583,10 @@ const UNKNOWN_TRIP: &str = "Trip tidak ditemukan";
 
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
 pub struct ParticipantInput {
-    name: String,
-    whatsapp: String,
-    amount_paid: i64,
-    return_date: Option<NaiveDate>,
+    pub(crate) name: String,
+    pub(crate) whatsapp: String,
+    pub(crate) amount_paid: i64,
+    pub(crate) return_date: Option<NaiveDate>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -568,13 +598,20 @@ pub struct Participant {
 }
 
 impl ParticipantInput {
-    fn validate(&self) -> ApiResult<()> {
-        check_name(&self.name)?;
+    /// Alasan dikembalikan sebagai teks karena impor CSV melaporkannya per baris.
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
         let whatsapp_ok = self.whatsapp.strip_prefix("62").is_some_and(|rest| {
             (8..=13).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit())
         });
-        check(whatsapp_ok, "nomor WA harus diawali 62 lalu 8 sampai 13 angka")?;
-        check(self.amount_paid >= 0, "amount_paid tidak boleh negatif")
+        if !name_ok(&self.name) {
+            Err(BAD_NAME)
+        } else if !whatsapp_ok {
+            Err("nomor WA harus diawali 62 lalu 8 sampai 13 angka")
+        } else if self.amount_paid < 0 {
+            Err("amount_paid tidak boleh negatif")
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -606,31 +643,42 @@ pub async fn list_participants(
     .map_err(internal)
 }
 
+pub(crate) async fn insert_participant(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    trip_id: Uuid,
+    input: ParticipantInput,
+) -> Result<Participant, sqlx::Error> {
+    sqlx::query_as(
+        "INSERT INTO participants (operator_id, trip_id, name, whatsapp, amount_paid, return_date)
+         VALUES ($1, $2, trim($3), $4, $5, $6)
+         RETURNING id, trip_id, name, whatsapp, amount_paid, return_date",
+    )
+    .bind(operator_id)
+    .bind(trip_id)
+    .bind(input.name)
+    .bind(input.whatsapp)
+    .bind(input.amount_paid)
+    .bind(input.return_date)
+    .fetch_one(conn)
+    .await
+}
+
 pub async fn create_participant(
     State(state): State<AppState>,
     user: SessionUser,
     Id(trip_id): Id,
     Input(input): Input<ParticipantInput>,
 ) -> ApiResult<Created<Participant>> {
-    input.validate()?;
-    let saved = sqlx::query_as(
-        "INSERT INTO participants (operator_id, trip_id, name, whatsapp, amount_paid, return_date)
-         VALUES ($1, $2, trim($3), $4, $5, $6)
-         RETURNING id, trip_id, name, whatsapp, amount_paid, return_date",
-    )
-    .bind(user.operator_id)
-    .bind(trip_id)
-    .bind(input.name)
-    .bind(input.whatsapp)
-    .bind(input.amount_paid)
-    .bind(input.return_date)
-    .fetch_one(&state.pool)
-    .await
-    // Foreign key (operator_id, trip_id) gagal: Trip di path tidak ada di Operator ini.
-    .map_err(|e| match sql_state(&e).as_str() {
-        "23503" => not_found(),
-        _ => write_error(e, UNKNOWN_TRIP),
-    })?;
+    input.validate().map_err(invalid_input)?;
+    let mut conn = state.pool.acquire().await.map_err(internal)?;
+    let saved = insert_participant(&mut conn, user.operator_id, trip_id, input)
+        .await
+        // Foreign key (operator_id, trip_id) gagal: Trip di path tidak ada di Operator ini.
+        .map_err(|e| match sql_state(&e).as_str() {
+            "23503" => not_found(),
+            _ => write_error(e, UNKNOWN_TRIP),
+        })?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
 
@@ -640,7 +688,7 @@ pub async fn update_participant(
     Id(id): Id,
     Input(input): Input<ParticipantInput>,
 ) -> ApiResult<Json<Participant>> {
-    input.validate()?;
+    input.validate().map_err(invalid_input)?;
     sqlx::query_as(
         "UPDATE participants SET name = trim($3), whatsapp = $4, amount_paid = $5, return_date = $6
          WHERE operator_id = $1 AND id = $2

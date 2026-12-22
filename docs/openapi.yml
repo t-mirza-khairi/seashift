@@ -278,6 +278,12 @@ paths:
   /import/csv:
     post:
       tags: [master]
+      description: |
+        Kolom `trips`: route, vessel, departure_at. Kolom `participants`: route, vessel, departure_at,
+        name, whatsapp, amount_paid, return_date (nilainya boleh kosong). Route dan vessel berisi nama.
+        Pemisah koma atau titik koma, UTF-8, maksimal 2 MB. `row` adalah nomor baris di file; judul = baris 1.
+        Data yang sudah ada dilaporkan gagal, jadi file yang sama aman diunggah ulang.
+        Contoh file: /contoh-trip.csv dan /contoh-peserta.csv di web.
       requestBody:
         required: true
         content:
@@ -305,6 +311,7 @@ paths:
                         row: { type: integer }
                         reason: { type: string }
               example: { imported: 18, failed: [{ row: 7, reason: nomor WA tidak valid }] }
+        '422': { $ref: '#/components/responses/Error' }
   /cancellation-policy:
     get:
       tags: [master]

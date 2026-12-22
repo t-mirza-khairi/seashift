@@ -29,6 +29,10 @@ pub async fn call(pool: &PgPool, method: &str, path: &str, cookie: &str, body: V
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body.to_string()))
         .unwrap();
+    send(pool, req).await
+}
+
+pub async fn send(pool: &PgPool, req: Request<Body>) -> Reply {
     let res = seashift::app(pool.clone()).oneshot(req).await.unwrap();
     let status = res.status();
     let set_cookie = res

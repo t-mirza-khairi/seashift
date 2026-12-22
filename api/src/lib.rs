@@ -1,6 +1,7 @@
 pub mod affected;
 pub mod agent;
 pub mod auth;
+pub mod import;
 pub mod master;
 pub mod session;
 pub mod storage;
@@ -82,6 +83,7 @@ pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
             "/api/participants/{id}",
             put(master::update_participant).delete(master::delete_participant),
         )
+        .route("/api/import/csv", post(import::import_csv))
         .route("/api/cancellation-policy", get(master::get_policy).put(master::update_policy))
         .route("/api/cases/{id}/events", get(trace::case_events))
         .with_state(state)
