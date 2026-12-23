@@ -1,0 +1,50 @@
+/* Pertahankan urutan Tailwind saat komponen dimuat lebih dulu dari app.css. */
+@layer theme, base, components, utilities;
+
+/* Palet Mediterranean Coast untuk dashboard dan komponen yang dipakai terpisah. */
+@layer components {
+  :where(.ss-dashboard, .ss-button, .ss-badge, .ss-card) {
+    --ss-coastal: #123b4a;
+    --ss-ocean: #176b73;
+    --ss-aqua: #48a9a6;
+    --ss-mint: #d5e9e3;
+    --ss-warm: #faf9f4;
+    --ss-surface: #ffffff;
+    --ss-line: #dce5e8;
+    --ss-muted: #526977;
+
+    --ss-success: #27845a;
+    --ss-warning: #d99a26;
+    --ss-danger: #c94c4c;
+    --ss-info: #287a8c;
+    --ss-neutral: #64748b;
+
+    --ss-radius-control: 11px;
+    --ss-radius-card: 22px;
+    --ss-shadow-control: 0 2px 3px #123b4a08;
+    --ss-shadow-card: 0 2px 3px #123b4a06, 0 7px 15px -8px #123b4a21,
+      0 16px 35px -20px #123b4a1c;
+    --ss-motion: 200ms ease;
+
+    box-sizing: border-box;
+    font-family: var(--font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
+    line-height: 1.5;
+  }
+
+  .ss-dashboard {
+    color: var(--ss-coastal);
+    background: var(--ss-warm);
+  }
+
+  :is(.ss-button, .ss-card):focus-visible {
+    outline: 3px solid var(--ss-ocean);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 3px var(--ss-surface);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(.ss-dashboard, .ss-button, .ss-card) {
+      --ss-motion: 0s;
+    }
+  }
+}
