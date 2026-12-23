@@ -3,12 +3,18 @@
   let {
     onclick,
     label = "Masuk dengan Google",
-  }: { onclick?: () => void; label?: string } = $props();
+    disabled = false,
+  }: { 
+    onclick?: () => void; 
+    label?: string ;
+    disabled?: boolean;
+    } = $props();
 </script>
 
 <button
   type="button"
   {onclick}
+  {disabled}
   class="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-[#C8DDD7] bg-white px-4 py-2.5 text-sm font-semibold text-[#123B4A] shadow-[0_1px_2px_rgba(18,59,74,0.04)] transition duration-200 hover:border-[#48A9A6] hover:bg-[#D5E9E3]/45 active:scale-[0.99]"
 >
   <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">

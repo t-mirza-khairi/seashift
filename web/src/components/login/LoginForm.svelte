@@ -4,6 +4,7 @@
   import { ApiError } from "../../lib/api/client";
   import type { AuthSession } from "../../lib/api/auth";
   import { authStore } from "../../lib/stores/auth.svelte";
+  import starAuthGoogle from "../../lib/api/AuthGoogle";
 
   let {
     onSuccess,
@@ -137,8 +138,9 @@
   function handleGoogleLogin() {
     if (isLoading) return;
     errorMessage = "";
-    successMessage =
-      "Tombol Masuk dengan Google ditekan (belum dihubungkan ke OAuth).";
+    successMessage = "";
+    isLoading = true;
+    starAuthGoogle();
   }
 </script>
 
@@ -240,7 +242,7 @@
     <div class="h-px flex-1 bg-[#D5E9E3]"></div>
   </div>
 
-  <GoogleButton onclick={handleGoogleLogin} />
+  <GoogleButton onclick={handleGoogleLogin} disabled={isLoading} />
 </form>
 
 <style>

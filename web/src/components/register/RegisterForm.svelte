@@ -3,6 +3,7 @@
   import GoogleButton from "../login/GoogleButton.svelte";
   import { ApiError } from "../../lib/api/client";
   import { authStore } from "../../lib/stores/auth.svelte";
+  import starAuthGoogle from "../../lib/api/AuthGoogle";
 
   let {
     onSuccess,
@@ -130,8 +131,9 @@
   function handleGoogleRegister() {
     if (isLoading) return;
     errorMessage = "";
-    successMessage =
-      "Tombol Daftar dengan Google ditekan (belum dihubungkan ke OAuth).";
+    successMessage = "";
+    isLoading = true;
+    starAuthGoogle();
   }
 </script>
 
@@ -291,7 +293,7 @@
     <div class="h-px flex-1 bg-[#D5E9E3]"></div>
   </div>
 
-  <GoogleButton onclick={handleGoogleRegister} label="Daftar dengan Google" />
+  <GoogleButton onclick={handleGoogleRegister} disabled={isLoading} label="Daftar dengan Google" />
 </form>
 
 <style>
