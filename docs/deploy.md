@@ -118,7 +118,7 @@ Di VPS, `crontab -e`, isi URL ping dari masing-masing check:
 0 19 * * * HC_BACKUP_URL=https://hc-ping.com/UUID-BACKUP ~/seashift/scripts/backup.sh >> ~/seashift-backup.log 2>&1
 ```
 
-Port `8081` mengikuti `APP_PORT` di `.env`. `0 19` UTC sama dengan 02.00 WIB. Kode polling BMKG belum ada; saat dibuat, ia membaca env `HC_BMKG_URL` dan melakukan GET ke URL itu setelah tiap polling sukses. Teruskan `HC_BMKG_URL` dari `.env` ke service `api` di `docker-compose.yml` pada PR yang sama.
+Port `8081` mengikuti `APP_PORT` di `.env`. `0 19` UTC sama dengan 02.00 WIB. Polling BMKG (`api/src/triggers.rs`) membaca env `HC_BMKG_URL` (diteruskan di `docker-compose.yml`) dan melakukan GET ke URL itu setelah tiap polling sukses.
 
 ## Garage: berkas Maklumat Pelayaran
 

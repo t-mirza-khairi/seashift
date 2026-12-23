@@ -10,6 +10,7 @@ pub mod session;
 pub mod storage;
 pub mod tenant;
 pub mod trace;
+pub mod triggers;
 pub mod weather;
 
 use axum::{
@@ -111,6 +112,8 @@ pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
             "/api/cancellation-policy",
             get(master::get_policy).put(master::update_policy),
         )
+        .route("/api/weather/latest", get(triggers::latest_weather))
+        .route("/api/storm-simulations", post(triggers::simulate_storm))
         .route("/api/cases/{id}/events", get(trace::case_events))
         .with_state(state)
         .layer(session::layer(pool))
