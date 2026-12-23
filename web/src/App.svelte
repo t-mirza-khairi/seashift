@@ -11,6 +11,7 @@
 
   // State rute aktif berbasis History API agar "/" membuka LandingPage dan "/masuk" membuka LoginPage
   let currentPath = $state(normalizePath(window.location.pathname));
+  const isDashboard = $derived(currentPath === "/dashboard" || currentPath.startsWith("/dashboard/"));
 
   function normalizePath(path: string): string {
     const cleaned = path.replace(/\/+$/, "");
@@ -20,6 +21,9 @@
   function navigate(path: string, replace = false) {
     const target = normalizePath(path);
     if (target === currentPath) return;
+    if (isDashboard && !replace) {
+      window.history.replaceState({ ...window.history.state, scrollY: window.scrollY }, "");
+    }
     if (replace) {
       window.history.replaceState({}, "", target);
     } else {
@@ -41,8 +45,11 @@
   onMount(() => {
     void authStore.init();
 
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
       currentPath = normalizePath(window.location.pathname);
+      if (isDashboard) {
+        requestAnimationFrame(() => window.scrollTo(0, event.state?.scrollY ?? 0));
+      }
     };
 
     window.addEventListener("popstate", handlePopState);
@@ -53,7 +60,7 @@
   $effect(() => {
     if (!REQUIRE_AUTH_FOR_DASHBOARD || !authStore.initialized) return;
 
-    if (currentPath === "/dashboard" && !authStore.isAuthenticated) {
+    if (isDashboard && !authStore.isAuthenticated) {
       navigate("/masuk", true);
     } else if (
       (currentPath === "/masuk" ||
@@ -72,9 +79,7 @@
       document.title = "Masuk — Seashift";
     } else if (currentPath === "/daftar" || currentPath === "/register") {
       document.title = "Daftar — Seashift";
-    } else if (currentPath === "/dashboard") {
-      document.title = "Dashboard — Seashift";
-    } else {
+    } else if (!isDashboard) {
       document.title = "Seashift";
     }
   });
@@ -84,7 +89,7 @@
   <LoginPage onNavigate={navigate} />
 {:else if currentPath === "/daftar" || currentPath === "/register"}
   <RegisterPage onNavigate={navigate} />
-{:else if currentPath === "/dashboard"}
+{:else if isDashboard}
   {#if REQUIRE_AUTH_FOR_DASHBOARD && !authStore.initialized}
     <div
       class="flex min-h-dvh items-center justify-center bg-[#FAF9F4] text-sm font-medium text-[#4A6670]"
@@ -95,6 +100,7 @@
     </div>
   {:else if !REQUIRE_AUTH_FOR_DASHBOARD || authStore.isAuthenticated}
     <DashboardPage
+      path={currentPath}
       onNavigate={navigate}
       session={authStore.session}
       onLogout={handleLogout}
