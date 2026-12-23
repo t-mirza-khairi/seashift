@@ -96,6 +96,58 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /auth/google:
+    get:
+      tags: [auth]
+      summary: Mulai login atau daftar Owner dengan Google OAuth 2.0
+      description: Menyimpan `state` dan PKCE `code_verifier` di sesi, lalu mengarahkan browser ke halaman otorisasi Google.
+      security: []
+      responses:
+        '302':
+          description: Redirect ke Google OAuth beserta cookie sesi sementara
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+            Set-Cookie:
+              schema: { type: string }
+        '503': { $ref: '#/components/responses/Error' }
+  /auth/google/callback:
+    get:
+      tags: [auth]
+      summary: Callback Google OAuth 2.0
+      description: |
+        Memvalidasi `state` sekali pakai, menukar `code` dengan PKCE `code_verifier`,
+        memastikan `email_verified = true`, lalu menerbitkan cookie sesi `HttpOnly` yang sama
+        dengan `/auth/login` (memakai `cycle_id`). Pengguna baru dibuatkan Operator,
+        `cancellation_policies` default, dan akun ber-role `owner`.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string }
+        - name: error
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '302':
+          description: Login berhasil (Set-Cookie sesi baru) dan diarahkan ke `${APP_URL}/dashboard`
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+            Set-Cookie:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /me:
     get:
       tags: [auth]

@@ -3,6 +3,7 @@ pub mod agent;
 pub mod auth;
 pub mod cases;
 pub mod cash;
+pub mod google_auth;
 pub mod import;
 pub mod master;
 pub mod notice;
@@ -27,6 +28,7 @@ use sqlx::PgPool;
 pub struct AppState {
     pub pool: PgPool,
     pub trace_hub: trace::TraceHub,
+    pub google_oauth: Option<google_auth::GoogleOAuthConfig>,
 }
 
 pub fn api_error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -55,9 +57,25 @@ pub fn app(pool: PgPool) -> Router {
 }
 
 pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
+    app_with_hub_and_oauth(pool, trace_hub, google_auth::GoogleOAuthConfig::from_env())
+}
+
+pub fn app_with_google_oauth(
+    pool: PgPool,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+) -> Router {
+    app_with_hub_and_oauth(pool, trace::TraceHub::new(), google_oauth)
+}
+
+fn app_with_hub_and_oauth(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+) -> Router {
     let state = AppState {
         pool: pool.clone(),
         trace_hub,
+        google_oauth,
     };
     Router::new()
         .route("/health", get(health))
@@ -65,6 +83,8 @@ pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/join", post(auth::join))
+        .route("/api/auth/google", get(google_auth::start))
+        .route("/api/auth/google/callback", get(google_auth::callback))
         .route("/api/invitations", post(auth::invite))
         .route("/api/me", get(auth::me))
         .route(

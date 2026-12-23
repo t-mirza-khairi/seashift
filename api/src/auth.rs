@@ -92,7 +92,7 @@ pub async fn login(
 ) -> Result<Response, Response> {
     let Json(body) = body.map_err(|_| invalid_input("isi request tidak valid"))?;
     let email = valid_email(&body.email)?;
-    let found: Option<(Uuid, Uuid, Role, String)> =
+    let found: Option<(Uuid, Uuid, Role, Option<String>)> =
         sqlx::query_as("SELECT id, operator_id, role, password_hash FROM users WHERE email = $1")
             .bind(email)
             .fetch_optional(&state.pool)
@@ -106,7 +106,7 @@ pub async fn login(
             "email atau kata sandi salah",
         )
     };
-    let Some((user_id, operator_id, role, password_hash)) = found else {
+    let Some((user_id, operator_id, role, Some(password_hash))) = found else {
         // Tetap menghitung hash supaya lama respons tidak membocorkan email yang terdaftar.
         hash_password(body.password).await?;
         return Err(wrong());
@@ -208,7 +208,7 @@ async fn load_me(state: &AppState, user: SessionUser) -> Result<Json<Value>, Res
     })))
 }
 
-async fn sign_in(
+pub(crate) async fn sign_in(
     state: &AppState,
     session: &Session,
     user: SessionUser,
@@ -252,7 +252,7 @@ fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token))
 }
 
-fn valid_email(raw: &str) -> Result<String, Response> {
+pub(crate) fn valid_email(raw: &str) -> Result<String, Response> {
     let email = raw.trim().to_ascii_lowercase();
     let has_both_sides = email
         .split_once('@')
