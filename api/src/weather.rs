@@ -13,7 +13,7 @@ pub struct Warning {
     pub valid_until: DateTime<Utc>,
 }
 
-fn wave_max_m(category: &str) -> Option<f64> {
+pub fn wave_max_m(category: &str) -> Option<f64> {
     match category {
         "sedang" => Some(2.5),
         "tinggi" => Some(4.0),
@@ -130,7 +130,10 @@ pub async fn latest_snapshot(pool: &PgPool) -> Result<Option<Snapshot>, sqlx::Er
         .await
 }
 
-pub async fn poll(pool: &PgPool, source: &impl WeatherSource) -> Result<Option<Snapshot>, sqlx::Error> {
+pub async fn fetch_and_store(
+    pool: &PgPool,
+    source: &impl WeatherSource,
+) -> Result<Option<Uuid>, sqlx::Error> {
     let (ok, raw, warnings) = match source.fetch().await {
         Err(e) => (false, json!({"error": e}),
         Vec::new()),
@@ -164,5 +167,10 @@ pub async fn poll(pool: &PgPool, source: &impl WeatherSource) -> Result<Option<S
     }
     tx.commit().await?;
 
+    Ok(ok.then_some(snapshot_id))
+}
+
+pub async fn poll(pool: &PgPool, source: &impl WeatherSource) -> Result<Option<Snapshot>, sqlx::Error> {
+    fetch_and_store(pool, source).await?;
     latest_snapshot(pool).await
 }

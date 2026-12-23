@@ -9,6 +9,21 @@ use crate::{
     weather::Warning
 };
 
+pub const DAILY_CASE_LIMIT: i64 = 20;
+
+#[derive(Debug)]
+pub enum OpenCaseError {
+    SimulationRateLimited,
+    DailyLimitReached,
+    Db(sqlx::Error),
+}
+
+impl From<sqlx::Error> for OpenCaseError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Db(error)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenedCase {
     pub id: Uuid,
@@ -81,14 +96,53 @@ async fn open_case_for_operator(
     source: TriggerSource,
     warnings: &[Warning],
     now: DateTime<Utc>
-) -> Result<Option<OpenedCase>, sqlx::Error> {
+) -> Result<Option<OpenedCase>, OpenCaseError> {
     let trips = load_operator_trips(pool, operator_id, now).await?;
     let affected = affected::find_affected_trips(&trips, warnings, &[], now);
-    if affected.is_empty() {
+    if matches!(source, TriggerSource::BmkgWarning(_)) && affected.is_empty() {
         return Ok(None);
     }
 
     let mut tx = pool.begin().await?;
+    // Kunci baris Operator agar cek batas pemakaian aman dari request paralel.
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
+        .bind(operator_id)
+        .execute(&mut *tx)
+        .await?;
+
+    if matches!(source, TriggerSource::StormSimulation) {
+        let recently_simulated: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM triggers
+                WHERE operator_id = $1
+                  AND kind = 'storm_simulation'
+                  AND created_at > now() - interval '1 minute'
+            )",
+        )
+        .bind(operator_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if recently_simulated {
+            return Err(OpenCaseError::SimulationRateLimited);
+        }
+    }
+
+    let cases_today: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cases
+         WHERE operator_id = $1
+           AND created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta'",
+    )
+    .bind(operator_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if cases_today >= DAILY_CASE_LIMIT {
+        return Err(OpenCaseError::DailyLimitReached);
+    }
+
+    if affected.is_empty() {
+        return Ok(None);
+    }
+
     let trigger_id: Option<Uuid> = match source {
         TriggerSource::BmkgWarning(snapshot_id) => sqlx::query_scalar(
             "INSERT INTO triggers (operator_id, kind, snapshot_id)
@@ -168,10 +222,19 @@ pub async fn open_cases_for_snapshot(
 
     let mut opened = Vec::new();
     for operator_id in operator_ids {
-        if let Some(case) = open_case_for_operator(pool, operator_id, TriggerSource::BmkgWarning(snapshot_id),
-            &warnings, now).await? {
-                opened.push(case);
-         }
+        match open_case_for_operator(
+            pool,
+            operator_id,
+            TriggerSource::BmkgWarning(snapshot_id),
+            &warnings,
+            now,
+        )
+        .await
+        {
+            Ok(Some(case)) => opened.push(case),
+            Ok(None) | Err(OpenCaseError::DailyLimitReached | OpenCaseError::SimulationRateLimited) => {}
+            Err(OpenCaseError::Db(e)) => return Err(e),
+        }
     }
     Ok(opened)
 }
@@ -181,7 +244,7 @@ pub async fn open_case_for_simulation(
     operator_id: Uuid,
     warnings: &[Warning],
     now: DateTime<Utc>
-) -> Result<Option<OpenedCase>, sqlx::Error> {
+) -> Result<Option<OpenedCase>, OpenCaseError> {
     if warnings.is_empty() {
         return Ok(None)
     }

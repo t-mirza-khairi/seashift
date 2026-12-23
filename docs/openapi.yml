@@ -350,7 +350,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  fetched_at: { type: string, format: date-time }
+                  fetched_at: { type: [string, 'null'], format: date-time }
                   stale: { type: boolean }
                   warnings:
                     type: array
@@ -377,6 +377,8 @@ paths:
             example: { sea_area_code: P.A.04, category: sedang }
       responses:
         '202': { $ref: '#/components/responses/CaseStarted' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
   /sailing-notices:
     post:
