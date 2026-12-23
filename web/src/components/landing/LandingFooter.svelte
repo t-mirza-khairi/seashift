@@ -28,9 +28,13 @@
     >
       <!-- Identitas Seashift -->
       <div class="max-w-[400px]">
-        <button
-          type="button"
-          onclick={() => onSelectScene?.(0)}
+        <a
+          href="/"
+          onclick={(event) => {
+            handleRoute(event, "/");
+            onSelectScene?.(0);
+          }}
+          aria-label="Beranda Seashift"
           class="inline-flex cursor-pointer items-center gap-2.5 text-left transition-opacity hover:opacity-85"
         >
           <img
@@ -44,7 +48,7 @@
           <span class="text-[17px] font-bold tracking-tight text-[#FAF7F0]">
             Seashift
           </span>
-        </button>
+        </a>
 
         <p class="mt-4 text-[13.5px] leading-[1.68] text-[#A2B9C2]">
           Penjadwalan ulang trip bahari berbasis peringatan BMKG dan Maklumat

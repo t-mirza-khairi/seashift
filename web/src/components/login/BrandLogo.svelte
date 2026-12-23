@@ -1,17 +1,25 @@
-<!--
-  BrandLogo.svelte
-  Logo resmi Seashift beserta nama aplikasi untuk halaman Login dan area akun.
--->
 <script lang="ts">
   let {
     align = "center",
+    onNavigate,
   }: {
     align?: "center" | "left";
+    onNavigate?: (path: string) => void;
   } = $props();
+
+  function handleClick(event: MouseEvent) {
+    if (!onNavigate) return;
+    event.preventDefault();
+    onNavigate("/");
+  }
 </script>
 
-<div
-  class="flex items-center gap-3 {align === 'left'
+<a
+  href="/"
+  onclick={handleClick}
+  aria-label="Beranda Seashift"
+  class="inline-flex items-center gap-3 rounded-xl transition-opacity hover:opacity-85 {align ===
+  'left'
     ? 'justify-start'
     : 'justify-center'}"
 >
@@ -33,4 +41,4 @@
       SEA<span class="text-[#176B73]">SHIFT</span>
     </span>
   </div>
-</div>
+</a>

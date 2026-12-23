@@ -31,7 +31,7 @@
   >
     <div class="mx-auto w-full max-w-[392px]">
       <div class="enter-item enter-1 flex justify-center">
-        <BrandLogo align="center" />
+        <BrandLogo align="center" {onNavigate} />
       </div>
 
       <header class="enter-item enter-2 mt-2 text-center">
@@ -42,7 +42,7 @@
       </header>
 
       <div class="enter-item enter-3 mt-3.5">
-        <RegisterForm />
+        <RegisterForm onSuccess={() => onNavigate?.("/masuk")} />
       </div>
 
       <p class="enter-item enter-4 mt-3.5 text-center text-xs text-[#4A6670]">

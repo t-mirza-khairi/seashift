@@ -1,6 +1,15 @@
 <script lang="ts">
   import PasswordInput from "./PasswordInput.svelte";
   import GoogleButton from "./GoogleButton.svelte";
+  import { ApiError } from "../../lib/api/client";
+  import type { AuthSession } from "../../lib/api/auth";
+  import { authStore } from "../../lib/stores/auth.svelte";
+
+  let {
+    onSuccess,
+  }: {
+    onSuccess?: (session: AuthSession) => void;
+  } = $props();
 
   const MAX_EMAIL_LENGTH = 254;
   const MAX_LOCAL_PART_LENGTH = 64;
@@ -99,14 +108,30 @@
     }
 
     isLoading = true;
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    isLoading = false;
+    try {
+      const session = await authStore.signIn({
+        email: trimmedEmail,
+        password,
+      });
 
-    failedAttempts = 0;
-    lockedUntil = 0;
-    email = trimmedEmail;
-    password = "";
-    successMessage = `Berhasil simulasi masuk sebagai ${trimmedEmail}`;
+      failedAttempts = 0;
+      lockedUntil = 0;
+      email = trimmedEmail;
+      password = "";
+      onSuccess?.(session);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 401 || error.status === 422) {
+          recordFailedAttempt(error.message);
+        } else {
+          errorMessage = error.message;
+        }
+      } else {
+        errorMessage = "Terjadi kesalahan saat masuk. Silakan coba lagi.";
+      }
+    } finally {
+      isLoading = false;
+    }
   }
 
   function handleGoogleLogin() {

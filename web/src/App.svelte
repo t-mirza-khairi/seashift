@@ -3,6 +3,11 @@
   import LandingPage from "./pages/LandingPage.svelte";
   import LoginPage from "./pages/LoginPage.svelte";
   import RegisterPage from "./pages/RegisterPage.svelte";
+  import DashboardPage from "./pages/DashboardPage.svelte";
+  import { authStore } from "./lib/stores/auth.svelte";
+
+  // Sementara false selama pengembangan UI dashboard; ubah ke true saat proteksi login siap diaktifkan.
+  const REQUIRE_AUTH_FOR_DASHBOARD = false;
 
   // State rute aktif berbasis History API agar "/" membuka LandingPage dan "/masuk" membuka LoginPage
   let currentPath = $state(normalizePath(window.location.pathname));
@@ -12,15 +17,30 @@
     return cleaned === "" ? "/" : cleaned;
   }
 
-  function navigate(path: string) {
+  function navigate(path: string, replace = false) {
     const target = normalizePath(path);
     if (target === currentPath) return;
-    window.history.pushState({}, "", target);
+    if (replace) {
+      window.history.replaceState({}, "", target);
+    } else {
+      window.history.pushState({}, "", target);
+    }
     currentPath = target;
     window.scrollTo({ top: 0 });
   }
 
+  async function handleLogout() {
+    try {
+      await authStore.signOut();
+    } catch {
+      // State lokal tetap dibersihkan di authStore.signOut()
+    }
+    navigate("/masuk", true);
+  }
+
   onMount(() => {
+    void authStore.init();
+
     const handlePopState = () => {
       currentPath = normalizePath(window.location.pathname);
     };
@@ -29,12 +49,31 @@
     return () => window.removeEventListener("popstate", handlePopState);
   });
 
+  // Proteksi rute: /dashboard butuh sesi aktif jika REQUIRE_AUTH_FOR_DASHBOARD aktif
+  $effect(() => {
+    if (!REQUIRE_AUTH_FOR_DASHBOARD || !authStore.initialized) return;
+
+    if (currentPath === "/dashboard" && !authStore.isAuthenticated) {
+      navigate("/masuk", true);
+    } else if (
+      (currentPath === "/masuk" ||
+        currentPath === "/login" ||
+        currentPath === "/daftar" ||
+        currentPath === "/register") &&
+      authStore.isAuthenticated
+    ) {
+      navigate("/dashboard", true);
+    }
+  });
+
   // Perbarui judul tab browser sesuai halaman yang sedang dibuka
   $effect(() => {
     if (currentPath === "/masuk" || currentPath === "/login") {
       document.title = "Masuk — Seashift";
     } else if (currentPath === "/daftar" || currentPath === "/register") {
       document.title = "Daftar — Seashift";
+    } else if (currentPath === "/dashboard") {
+      document.title = "Dashboard — Seashift";
     } else {
       document.title = "Seashift";
     }
@@ -45,6 +84,22 @@
   <LoginPage onNavigate={navigate} />
 {:else if currentPath === "/daftar" || currentPath === "/register"}
   <RegisterPage onNavigate={navigate} />
+{:else if currentPath === "/dashboard"}
+  {#if REQUIRE_AUTH_FOR_DASHBOARD && !authStore.initialized}
+    <div
+      class="flex min-h-dvh items-center justify-center bg-[#FAF9F4] text-sm font-medium text-[#4A6670]"
+      role="status"
+      aria-live="polite"
+    >
+      Memeriksa sesi...
+    </div>
+  {:else if !REQUIRE_AUTH_FOR_DASHBOARD || authStore.isAuthenticated}
+    <DashboardPage
+      onNavigate={navigate}
+      session={authStore.session}
+      onLogout={handleLogout}
+    />
+  {/if}
 {:else}
   <LandingPage onNavigate={navigate} />
 {/if}
