@@ -2,6 +2,7 @@ pub mod affected;
 pub mod agent;
 pub mod auth;
 pub mod cases;
+pub mod cash;
 pub mod import;
 pub mod master;
 pub mod notice;
