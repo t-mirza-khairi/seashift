@@ -2,6 +2,7 @@
   import DashboardLayout from "../components/layout/DashboardLayout.svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
   import Overview from "../components/dashboard-v4/Overview.svelte";
+  import WeatherWarningList from "../components/dashboard-v4/WeatherWarningList.svelte";
   import { dashboardDemo } from "../lib/mocks/dashboardOverview";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
@@ -9,6 +10,7 @@
   import type { CaseSummary } from "../lib/types/dashboard";
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { activeRoute, dashboard, home, navigation, routes, settings, follow } from "../lib/config/navigation";
+  import { createWeatherResource } from "../lib/stores/weather.svelte";
 
   const { cases, trips, activities, weather } = dashboardDemo;
   // Pratinjau kondisi data hanya tersedia di server pengembangan.
@@ -22,6 +24,14 @@
     session?: AuthSession | null;
     onLogout?: () => void;
   } = $props();
+
+  // Mode live bila ada sesi Operator; tanpa sesi tetap memakai data simulasi berlabel.
+  const live = $derived(session !== null);
+  const liveWeather = createWeatherResource();
+  $effect(() => {
+    if (live) liveWeather.load();
+  });
+  const weatherPage = $derived(live && liveWeather.data ? liveWeather.data : weather);
 
   let demoRole = $state<UserRole>("owner");
   const role = $derived(session?.user.role ?? demoRole);
@@ -95,9 +105,15 @@
         </div>
       {/if}
 
-      <Overview data={dashboardDemo} {role} {loadState} onNavigate={go} />
+      {#if live}
+        <Overview data={dashboardDemo} {role} {loadState} onNavigate={go}
+          weather={liveWeather.data} weatherState={liveWeather.state} weatherError={liveWeather.error}
+          onWeatherRetry={() => liveWeather.load()} />
+      {:else}
+        <Overview data={dashboardDemo} {role} {loadState} onNavigate={go} />
+      {/if}
       <footer class="flex flex-wrap justify-between gap-2 text-xs text-[var(--ss-muted)]">
-        <span>Seashift · Simulasi · Waktu dalam WIB</span>
+        <span>Seashift · {live ? "Cuaca dari BMKG, data lain masih simulasi" : "Simulasi"} · Waktu dalam WIB</span>
         <a href="/" onclick={(event) => follow(event, go)}>Kembali ke beranda</a>
       </footer>
     </div>
@@ -154,11 +170,18 @@
         </Card>
       {:else if active === "cuaca-maklumat"}
         <Card>
-          <Badge tone="warning">{weather.statusLabel}</Badge>
-          <h2 class="mt-3 font-semibold">{weather.seaArea}</h2>
-          <p class="my-2">Tinggi gelombang {weather.waveHeight} · Angin {weather.windSpeed}</p>
-          <p class="text-sm text-[var(--ss-muted)]">{weather.source} · {weather.updatedAt}</p>
-          <p class="mt-4 text-sm">Data simulasi untuk evaluasi trip. Keputusan pelayaran ada pada otoritas berwenang.</p>
+          {#if live && liveWeather.data === null}
+            <p role={liveWeather.state === "error" ? "alert" : "status"}>
+              {liveWeather.state === "error" ? liveWeather.error : "Memuat data cuaca…"}
+            </p>
+            {#if liveWeather.state === "error"}
+              <Button class="mt-3" variant="secondary" onclick={() => liveWeather.load()}>Coba lagi</Button>
+            {/if}
+          {:else}
+            <h2 class="mb-3 font-semibold">{weatherPage.seaArea}</h2>
+            {#if !live}<Badge class="mb-3" tone="info">Data simulasi</Badge>{/if}
+            <WeatherWarningList data={weatherPage} />
+          {/if}
         </Card>
       {:else if active === "pengaturan"}
         <Card>

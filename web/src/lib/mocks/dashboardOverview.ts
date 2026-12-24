@@ -16,6 +16,7 @@ export const dashboardDemo: OverviewData = {
     ...WEATHER_SNAPSHOT,
     fetched_at: "2026-12-21T08:00:00+07:00",
     stale: false,
+    warnings: [{ sea_area_name: WEATHER_SNAPSHOT.seaArea, category: "sedang", wave_max_m: 2.5 }],
   },
   activities: [
     {

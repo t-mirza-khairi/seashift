@@ -4,29 +4,47 @@
   import type { WeatherCardData } from "../../lib/types/dashboard";
   import scene from "./sabang.svg";
 
-  let { weather, onDetail }: { weather: WeatherCardData; onDetail: () => void } = $props();
+  let { weather, state = "ready", error = null, onDetail, onRetry }: {
+    weather: WeatherCardData | null;
+    state?: "loading" | "ready" | "error";
+    error?: string | null;
+    onDetail: () => void;
+    onRetry?: () => void;
+  } = $props();
+  // Snapshot kosong (fetched_at null) bukan "data lama": belum ada data sama sekali.
+  const old = $derived(weather !== null && weather.stale && weather.fetched_at !== null);
   const wave = "M2 22Q13 20 22 13T41 14T61 10T84 6T104 12T130 8T154 10";
 </script>
 
-<section aria-labelledby="area">
+<section aria-labelledby="area" aria-busy={state === "loading"}>
   <img src={scene} alt="" />
   <div class="label"><Icon name="waves" size={19} />Pemantauan cuaca</div>
+  {#if state === "loading" || weather === null}
+    <h2 id="area">{state === "error" ? "Data cuaca belum dapat dimuat" : "Memuat data cuaca…"}</h2>
+    {#if state === "error"}
+      <p role="alert">{error ?? "Data cuaca gagal dimuat."}</p>
+      {#if onRetry}<button class="retry" onclick={onRetry}>Coba lagi</button>{/if}
+    {:else}
+      <p role="status">Mengambil snapshot BMKG terakhir dari server.</p>
+    {/if}
+  {:else}
   <h2 id="area">{weather.seaArea}</h2>
   <dl>
     <div>
       <dt><Icon name="waves" size={17} />Tinggi gelombang</dt>
       <dd>{weather.waveHeight}</dd>
     </div>
-    <div>
-      <dt><Icon name="wind" size={17} />Kecepatan angin</dt>
-      <dd>{weather.windSpeed}</dd>
-    </div>
+    {#if weather.windSpeed !== null}
+      <div>
+        <dt><Icon name="wind" size={17} />Kecepatan angin</dt>
+        <dd>{weather.windSpeed}</dd>
+      </div>
+    {/if}
   </dl>
   <p><Icon name="clock" size={14} />{weather.updatedAt} · {weather.source}</p>
   <div class="status">
-    <Badge tone={weather.stale ? "danger" : weather.statusTone === "normal" ? "info" : weather.statusTone}>
-      {weather.stale ? "Data lama" : weather.statusLabel}
-    </Badge>
+    <Badge tone={weather.statusTone === "normal" ? "info" : weather.statusTone}>{weather.statusLabel}</Badge>
+    {#if old}<Badge tone="danger">Data lama</Badge>{/if}
   </div>
   <button onclick={onDetail}>
     <svg viewBox="0 0 156 32" preserveAspectRatio="none" aria-hidden="true">
@@ -35,6 +53,7 @@
     </svg>
     Detail cuaca <Icon name="chevron-right" size={14} />
   </button>
+  {/if}
 </section>
 
 <style>
@@ -57,7 +76,8 @@
   dt, p { color: #d8eeee; font-size: 12px; }
   dt :global(svg) { color: #9ee1d7; }
   dd { font-size: 21px; font-weight: 700; letter-spacing: -.6px; }
-  .status { position: absolute; top: 20px; right: 22px; }
+  .status { position: absolute; top: 20px; right: 22px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .retry { position: static; width: fit-content; margin-top: 12px; }
   button {
     position: absolute; right: 20px; bottom: 18px; border-radius: 11px;
     background: #103c4bd9; font-size: 12px; font-weight: 600; cursor: pointer;

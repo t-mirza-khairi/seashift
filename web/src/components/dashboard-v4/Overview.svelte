@@ -1,20 +1,29 @@
 <script lang="ts">
   import type { UserRole } from "../../lib/api/auth";
-  import type { OverviewData, TripFilter } from "../../lib/types/dashboard";
+  import type { OverviewData, TripFilter, WeatherCardData } from "../../lib/types/dashboard";
   import { home, routes } from "../../lib/config/navigation";
   import Card from "../ui/Card.svelte";
   import WeatherCard from "./WeatherCard.svelte";
+  import WeatherDetailDialog from "./WeatherDetailDialog.svelte";
   import StatisticsCards from "./StatisticsCards.svelte";
   import RecentCases from "./RecentCases.svelte";
   import AgentActivity from "./AgentActivity.svelte";
   import UpcomingTrips from "./UpcomingTrips.svelte";
 
-  let { data, role, onNavigate, loadState = "ready" }: {
+  let { data, role, onNavigate, loadState = "ready", weather = data.weather, weatherState = "ready",
+    weatherError = null, onWeatherRetry }: {
     data: OverviewData;
     role: UserRole;
     onNavigate: (url: string) => void;
     loadState?: "ready" | "loading" | "empty" | "error";
+    /** Mode live mengganti cuaca demo; null berarti belum ada data. */
+    weather?: WeatherCardData | null;
+    weatherState?: "loading" | "ready" | "error";
+    weatherError?: string | null;
+    onWeatherRetry?: () => void;
   } = $props();
+
+  let weatherDetailOpen = $state(false);
 
   let filter = $state<TripFilter>("Semua Trip");
   let list = $state<HTMLElement>();
@@ -41,7 +50,12 @@
       <a class="mt-3 inline-block font-semibold underline" href={home}>{loadState === "error" ? "Coba lagi" : "Kembali ke simulasi"}</a>
     </Card>
   {:else}
-    <WeatherCard weather={data.weather} onDetail={() => onNavigate(routes["cuaca-maklumat"])} />
+    <WeatherCard {weather} state={weatherState} error={weatherError} onRetry={onWeatherRetry}
+      onDetail={() => (weatherDetailOpen = true)} />
+    {#if weather}
+      <WeatherDetailDialog data={weather} open={weatherDetailOpen} onClose={() => (weatherDetailOpen = false)}
+        onOpenPage={() => onNavigate(routes["cuaca-maklumat"])} />
+    {/if}
     <StatisticsCards {data} {role} onSelect={selectMetric} />
     <div class="panels">
       <RecentCases cases={data.cases}

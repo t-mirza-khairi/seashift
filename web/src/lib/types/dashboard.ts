@@ -1,4 +1,5 @@
 import type { CaseItem, WeatherSnapshot } from "../../components/dashboard/dashboardData";
+import type { WeatherWarning } from "../api/weather";
 
 // Model tampilan. Kolom pelengkap (mis. foto, nama kapal) berasal dari data terkait.
 export type TripRow = {
@@ -24,9 +25,12 @@ export type TraceRow = {
   result_summary: string;
 };
 
-export type WeatherCardData = WeatherSnapshot & {
+// windSpeed null bila sumber tidak memberi data angin (backend saat ini belum mengirimnya).
+export type WeatherCardData = Omit<WeatherSnapshot, "windSpeed"> & {
+  windSpeed: string | null;
   fetched_at: string | null;
   stale: boolean;
+  warnings: WeatherWarning[];
 };
 
 export type TripFilter = "Semua Trip" | "Terdampak" | "Terjadwal";
