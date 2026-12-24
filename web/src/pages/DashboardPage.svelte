@@ -3,6 +3,8 @@
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
   import Overview from "../components/dashboard-v4/Overview.svelte";
   import WeatherWarningList from "../components/dashboard-v4/WeatherWarningList.svelte";
+  import StormSimulationDialog from "../components/dashboard-v4/StormSimulationDialog.svelte";
+  import { isUuid } from "../lib/caseLabels";
   import { dashboardDemo } from "../lib/mocks/dashboardOverview";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
@@ -45,15 +47,27 @@
     settings,
   ]);
   const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
+  // Kasus asli dari backend (UUID). Detailnya menunggu GET /api/cases/{id}.
+  const liveCaseId = $derived.by(() => {
+    const prefix = routes["pusat-ai"] + "/";
+    const id = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+    return live && isUuid(id) ? id : null;
+  });
   const caseItem = $derived(cases.find(item => path === routes["pusat-ai"] + "/" + item.id));
   const trip = $derived(trips.find(item => path === routes["daftar-trip"] + "/" + item.id));
-  const parent = $derived(caseItem || trip ? routes[active] : home);
+  const parent = $derived(caseItem || trip || liveCaseId ? routes[active] : home);
   const quickLinks = [
     { label: "Lihat daftar Trip", path: routes["daftar-trip"] },
     { label: "Cek cuaca & maklumat", path: routes["cuaca-maklumat"] },
     { label: "Buka Outbox", path: routes.outbox },
   ];
   let notice = $state("");
+  let stormOpen = $state(false);
+
+  function stormStarted({ caseId }: { caseId: string | null }) {
+    // Mode demo tidak memanggil API; tampilkan Kasus contoh.
+    go(routes["pusat-ai"] + "/" + (caseId ?? cases[0].id));
+  }
 
   function selectCase(item: CaseSummary) {
     go(routes["pusat-ai"] + "/" + item.id);
@@ -72,6 +86,9 @@
 
 <DashboardLayout {session} {active} {title} {groups} {role} {onLogout}
   onRole={(next) => (demoRole = next)} onNavigate={go}>
+  <!-- Di dalam layout agar token warna .ss-dashboard berlaku untuk dialog. -->
+  <StormSimulationDialog open={stormOpen} mode={live ? "live" : "demo"}
+    onClose={() => (stormOpen = false)} onStarted={stormStarted} />
   {#if path === home}
     <div class="grid grid-cols-1 gap-5">
       <div class="flex flex-wrap items-center justify-between gap-4">
@@ -90,7 +107,7 @@
               <a href={link.path} onclick={(event) => follow(event, go)}>{link.label}</a>
             {/each}
           </div>
-          <Button onclick={() => (notice = "Simulasi Badai akan tersedia pada tahap interaksi dashboard.")}>
+          <Button onclick={() => (stormOpen = true)}>
             <DashboardIcon name="storm" size={17} />Simulasi Badai
           </Button>
         </div>
@@ -124,12 +141,20 @@
         <DashboardIcon name="chevron-right" class="rotate-180" size={15} />
         Kembali ke {parent === home ? "Dashboard" : title}
       </a>
-      <h1 class="text-2xl font-bold">{caseItem?.title ?? trip?.name ?? title}</h1>
+      <h1 class="text-2xl font-bold">{caseItem?.title ?? trip?.name ?? (liveCaseId ? "Kasus Simulasi Badai" : title)}</h1>
 
       {#if caseItem}
         <Card>
           <Badge tone={caseItem.statusTone}>{caseItem.statusLabel}</Badge>
           <p class="mt-4">{caseItem.id} · {caseItem.tripCount} Trip · {caseItem.dateLabel}</p>
+        </Card>
+      {:else if liveCaseId}
+        <Card>
+          <Badge tone="warning">Simulasi Badai</Badge>
+          <p class="mt-4">Kasus dibuka oleh backend dengan ID <code class="wrap-anywhere">{liveCaseId}</code>.</p>
+          <p class="mt-2 text-sm text-[var(--ss-muted)]">
+            Detail Kasus, Trip Terdampak dan Opsi Trip akan tampil setelah endpoint daftar dan detail Kasus tersedia di backend.
+          </p>
         </Card>
       {:else if trip}
         <Card>{trip.id} · {trip.vessel} · {trip.date} WIB · {trip.passengers} peserta</Card>
