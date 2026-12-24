@@ -1,6 +1,63 @@
+import type { CaseStatus, TriggerKind, TripOptionKind } from "./types/cases";
+import { routes } from "./config/navigation";
+
+type Tone = "neutral" | "info" | "success" | "warning" | "danger";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** ID Kasus dari backend selalu UUID; ID contoh (KAS-042, demo-…) tidak boleh dikirim ke API. */
 export function isUuid(id: string): boolean {
   return UUID.test(id);
+}
+
+const STATUS: Record<CaseStatus, { label: string; tone: Tone }> = {
+  draft: { label: "Draf", tone: "neutral" },
+  submitted: { label: "Diajukan", tone: "warning" },
+  approved: { label: "Disetujui", tone: "info" },
+  awaiting_responses: { label: "Menunggu Jawaban", tone: "info" },
+  done: { label: "Selesai", tone: "success" },
+  rejected: { label: "Ditolak", tone: "neutral" },
+  needs_manual_handling: { label: "Perlu Penanganan Manual", tone: "danger" },
+};
+
+export function caseStatusLabel(status: CaseStatus): string {
+  return STATUS[status].label;
+}
+
+export function caseStatusTone(status: CaseStatus): Tone {
+  return STATUS[status].tone;
+}
+
+const OPTION_KIND: Record<TripOptionKind, string> = {
+  postpone: "Tunda",
+  swap_vessel: "Ganti Kapal",
+  reroute: "Alih Rute",
+  cancel: "Batal",
+};
+
+export function tripOptionKindLabel(kind: TripOptionKind): string {
+  return OPTION_KIND[kind];
+}
+
+const TRIGGER: Record<TriggerKind, string> = {
+  bmkg_warning: "Peringatan Gelombang BMKG",
+  sailing_notice: "Maklumat Pelayaran",
+  storm_simulation: "Simulasi Badai",
+};
+
+export function triggerKindLabel(kind: TriggerKind): string {
+  return TRIGGER[kind];
+}
+
+const CASE_PREFIX = routes["pusat-ai"] + "/";
+
+/** ID Kasus dari path /dashboard/kasus/{id}; URL rusak dikembalikan apa adanya, bukan error. */
+export function caseIdFromPath(path: string): string | null {
+  if (!path.startsWith(CASE_PREFIX)) return null;
+  const raw = path.slice(CASE_PREFIX.length);
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }

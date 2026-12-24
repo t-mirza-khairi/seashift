@@ -4,12 +4,14 @@
   import Overview from "../components/dashboard-v4/Overview.svelte";
   import WeatherWarningList from "../components/dashboard-v4/WeatherWarningList.svelte";
   import StormSimulationDialog from "../components/dashboard-v4/StormSimulationDialog.svelte";
-  import { isUuid } from "../lib/caseLabels";
+  import CaseListPage from "./cases/CaseListPage.svelte";
+  import CaseDetailPage from "./cases/CaseDetailPage.svelte";
+  import { findDemoCase } from "../lib/mocks/cases";
+  import { caseIdFromPath, triggerKindLabel } from "../lib/caseLabels";
   import { dashboardDemo } from "../lib/mocks/dashboardOverview";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Card from "../components/ui/Card.svelte";
-  import type { CaseSummary } from "../lib/types/dashboard";
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { activeRoute, dashboard, home, navigation, routes, settings, follow } from "../lib/config/navigation";
   import { createWeatherResource } from "../lib/stores/weather.svelte";
@@ -47,15 +49,11 @@
     settings,
   ]);
   const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
-  // Kasus asli dari backend (UUID). Detailnya menunggu GET /api/cases/{id}.
-  const liveCaseId = $derived.by(() => {
-    const prefix = routes["pusat-ai"] + "/";
-    const id = path.startsWith(prefix) ? path.slice(prefix.length) : "";
-    return live && isUuid(id) ? id : null;
-  });
-  const caseItem = $derived(cases.find(item => path === routes["pusat-ai"] + "/" + item.id));
+  // Segmen setelah /dashboard/kasus/. CaseDetailPage memutuskan demo, live (UUID) atau tidak ditemukan.
+  const caseId = $derived(caseIdFromPath(path));
+  const demoCase = $derived(caseId && !live ? findDemoCase(caseId) : undefined);
   const trip = $derived(trips.find(item => path === routes["daftar-trip"] + "/" + item.id));
-  const parent = $derived(caseItem || trip || liveCaseId ? routes[active] : home);
+  const parent = $derived(caseId || trip ? routes[active] : home);
   const quickLinks = [
     { label: "Lihat daftar Trip", path: routes["daftar-trip"] },
     { label: "Cek cuaca & maklumat", path: routes["cuaca-maklumat"] },
@@ -69,10 +67,6 @@
     go(routes["pusat-ai"] + "/" + (caseId ?? cases[0].id));
   }
 
-  function selectCase(item: CaseSummary) {
-    go(routes["pusat-ai"] + "/" + item.id);
-  }
-
   function go(target: string) {
     notice = "";
     onNavigate(target);
@@ -81,7 +75,7 @@
 </script>
 
 <svelte:head>
-  <title>{caseItem?.title ?? trip?.name ?? title} — Seashift</title>
+  <title>{demoCase ? triggerKindLabel(demoCase.item.trigger_kind) : caseId ? "Kasus" : trip?.name ?? title} — Seashift</title>
 </svelte:head>
 
 <DashboardLayout {session} {active} {title} {groups} {role} {onLogout}
@@ -141,36 +135,21 @@
         <DashboardIcon name="chevron-right" class="rotate-180" size={15} />
         Kembali ke {parent === home ? "Dashboard" : title}
       </a>
-      <h1 class="text-2xl font-bold">{caseItem?.title ?? trip?.name ?? (liveCaseId ? "Kasus Simulasi Badai" : title)}</h1>
+      {#if !caseId}
+        <h1 class="text-2xl font-bold">{trip?.name ?? title}</h1>
+      {/if}
 
-      {#if caseItem}
-        <Card>
-          <Badge tone={caseItem.statusTone}>{caseItem.statusLabel}</Badge>
-          <p class="mt-4">{caseItem.id} · {caseItem.tripCount} Trip · {caseItem.dateLabel}</p>
-        </Card>
-      {:else if liveCaseId}
-        <Card>
-          <Badge tone="warning">Simulasi Badai</Badge>
-          <p class="mt-4">Kasus dibuka oleh backend dengan ID <code class="wrap-anywhere">{liveCaseId}</code>.</p>
-          <p class="mt-2 text-sm text-[var(--ss-muted)]">
-            Detail Kasus, Trip Terdampak dan Opsi Trip akan tampil setelah endpoint daftar dan detail Kasus tersedia di backend.
-          </p>
-        </Card>
+      {#if caseId}
+        {#key caseId}
+          <CaseDetailPage {caseId} mode={live ? "live" : "demo"} onNavigate={go} />
+        {/key}
       {:else if trip}
         <Card>{trip.id} · {trip.vessel} · {trip.date} WIB · {trip.passengers} peserta</Card>
       {:else if !active || path !== routes[active]}
         <Card>Halaman atau data simulasi ini tidak ditemukan.</Card>
       {:else if active === "pusat-ai" || active === "persetujuan"}
-        <Card class="divide-y divide-[var(--ss-line)]">
-          {#each cases.filter(item => active === "pusat-ai" || item.status === "submitted" || item.status === "needs_manual_handling") as item (item.id)}
-            <button class="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 py-4 text-left"
-              onclick={() => selectCase(item)}>
-              <span class="font-semibold">{item.title}<small class="block font-normal">{item.id} · {item.tripCount} Trip</small></span>
-              <Badge tone={item.statusTone}>{item.statusLabel}</Badge>
-            </button>
-          {/each}
-        </Card>
-        {#if active === "pusat-ai"}
+        <CaseListPage mode={live ? "live" : "demo"} filter={active === "pusat-ai" ? "all" : "approval"} onNavigate={go} />
+        {#if active === "pusat-ai" && !live}
           <Card>
             <h2 class="font-semibold">Riwayat aktivitas agen</h2>
             <ol class="mt-3 grid gap-3 text-sm">
