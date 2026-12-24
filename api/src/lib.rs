@@ -10,6 +10,7 @@ pub mod notice;
 pub mod session;
 pub mod storage;
 pub mod tenant;
+pub mod tools;
 pub mod trace;
 pub mod triggers;
 pub mod weather;
