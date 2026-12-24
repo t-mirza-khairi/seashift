@@ -4,6 +4,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends musl-tools && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+# Dibaca sqlx::migrate! saat kompilasi.
+COPY migrations ./migrations
 # Binary statis (musl): tidak butuh glibc, jadi runtime cukup distroless/static.
 RUN rustup target add "$(uname -m)-unknown-linux-musl" \
  && cargo build --release --target "$(uname -m)-unknown-linux-musl" \

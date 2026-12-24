@@ -41,15 +41,3 @@
   class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#091E2B]/25 to-transparent"
   aria-hidden="true"
 ></div>
-
-<!-- Badge suasana senja di pojok kanan bawah -->
-<div
-  class="pointer-events-none absolute right-5 bottom-5 z-10 hidden sm:right-8 sm:bottom-6 sm:flex lg:right-12"
->
-  <div
-    class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#102A3A]/75 px-4 py-2 text-xs font-medium text-[#F6F2E9] shadow-lg backdrop-blur-md"
-  >
-    <span class="h-1.5 w-1.5 rounded-full bg-[#E89B54]" aria-hidden="true"></span>
-    <span>Senja di perairan Indonesia</span>
-  </div>
-</div>

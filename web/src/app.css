@@ -10,24 +10,24 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-    color: #102a3a;
-    background-color: #faf7f0;
+    color: #123b4a;
+    background-color: #faf9f4;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   ::selection {
-    background-color: #cfe6ea;
-    color: #102a3a;
+    background-color: #d5e9e3;
+    color: #123b4a;
   }
 
   input,
   textarea {
-    caret-color: #16515d;
+    caret-color: #176b73;
   }
 
   :focus-visible {
-    outline: 2px solid #16515d;
+    outline: 2px solid #176b73;
     outline-offset: 2px;
   }
 }

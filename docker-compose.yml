@@ -24,11 +24,16 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://seashift:${POSTGRES_PASSWORD:-seashift}@db:5432/seashift
+      APP_URL: ${APP_URL:-http://localhost:8080}
       GARAGE_ENDPOINT: http://garage:3900
       GARAGE_REGION: ${GARAGE_REGION:-garage}
       GARAGE_BUCKET: ${GARAGE_BUCKET:-seashift-notices}
       GARAGE_ACCESS_KEY_ID: ${GARAGE_ACCESS_KEY_ID:-}
       GARAGE_SECRET_ACCESS_KEY: ${GARAGE_SECRET_ACCESS_KEY:-}
+      HC_BMKG_URL: ${HC_BMKG_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
     depends_on:
       db:
         condition: service_healthy

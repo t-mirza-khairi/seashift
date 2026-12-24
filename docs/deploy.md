@@ -46,8 +46,10 @@ Di VPS yang sudah terpasang Docker, sebagai user yang dipakai deploy:
 
 ```bash
 git clone https://github.com/t-mirza-khairi/seashift.git ~/seashift && cd ~/seashift
-printf 'POSTGRES_PASSWORD=%s\nAPP_PORT=8081\n' "$(openssl rand -hex 16)" > .env
+printf 'POSTGRES_PASSWORD=%s\nAPP_PORT=8081\nAPP_URL=http://HOST:8081\n' "$(openssl rand -hex 16)" > .env
 ```
+
+`APP_URL` adalah alamat yang dibuka pengguna di browser; ganti `HOST` dengan IP atau domain VPS. Tanpa itu, tautan undangan Admin Ops mengarah ke `localhost`.
 
 Buat kunci SSH khusus deploy di laptop, lalu pasang kunci publiknya di VPS:
 
@@ -116,7 +118,7 @@ Di VPS, `crontab -e`, isi URL ping dari masing-masing check:
 0 19 * * * HC_BACKUP_URL=https://hc-ping.com/UUID-BACKUP ~/seashift/scripts/backup.sh >> ~/seashift-backup.log 2>&1
 ```
 
-Port `8081` mengikuti `APP_PORT` di `.env`. `0 19` UTC sama dengan 02.00 WIB. Kode polling BMKG belum ada; saat dibuat, ia membaca env `HC_BMKG_URL` dan melakukan GET ke URL itu setelah tiap polling sukses. Teruskan `HC_BMKG_URL` dari `.env` ke service `api` di `docker-compose.yml` pada PR yang sama.
+Port `8081` mengikuti `APP_PORT` di `.env`. `0 19` UTC sama dengan 02.00 WIB. Polling BMKG (`api/src/triggers.rs`) membaca env `HC_BMKG_URL` (diteruskan di `docker-compose.yml`) dan melakukan GET ke URL itu setelah tiap polling sukses.
 
 ## Garage: berkas Maklumat Pelayaran
 

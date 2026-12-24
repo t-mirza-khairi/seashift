@@ -1,27 +1,44 @@
-<!--
-  BrandLogo.svelte
-  Logo resmi Seashift beserta nama aplikasi untuk halaman Login dan area akun.
--->
-<div class="flex items-center justify-center gap-3">
-  <!-- Gambar Logo Resmi Seashift (transparan) -->
-  <img
-    src="/images/logo-seashift.png"
-    alt="Logo Seashift"
-    width="48"
-    height="48"
-    decoding="async"
-    class="h-12 w-12 shrink-0 object-contain"
-  />
+<script lang="ts">
+  let {
+    align = "center",
+    onNavigate,
+  }: {
+    align?: "center" | "left";
+    onNavigate?: (path: string) => void;
+  } = $props();
 
-  <!-- Nama Aplikasi & Tagline Bahari -->
+  function handleClick(event: MouseEvent) {
+    if (!onNavigate) return;
+    event.preventDefault();
+    onNavigate("/");
+  }
+</script>
+
+<a
+  href="/"
+  onclick={handleClick}
+  aria-label="Beranda Seashift"
+  class="inline-flex items-center gap-3 rounded-xl transition-opacity hover:opacity-85 {align ===
+  'left'
+    ? 'justify-start'
+    : 'justify-center'}"
+>
+  <div
+    class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#D5E9E3]/70 p-1.5 ring-1 ring-[#48A9A6]/25"
+  >
+    <img
+      src="/images/logo-seashift.png"
+      alt="Logo Seashift"
+      width="40"
+      height="40"
+      decoding="async"
+      class="h-full w-full object-contain"
+    />
+  </div>
+
   <div class="text-left leading-none">
-    <span class="block text-xl font-extrabold tracking-tight text-[#15284B]">
-      SEA<span class="text-[#0284C7]">SHIFT</span>
-    </span>
-    <span
-      class="mt-1 block text-[10px] font-semibold tracking-[0.2em] text-slate-500 uppercase"
-    >
-      Wisata Bahari
+    <span class="block text-xl font-extrabold tracking-tight text-[#123B4A]">
+      SEA<span class="text-[#176B73]">SHIFT</span>
     </span>
   </div>
-</div>
+</a>

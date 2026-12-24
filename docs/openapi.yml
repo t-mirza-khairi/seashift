@@ -47,6 +47,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /auth/login:
     post:
       tags: [auth]
@@ -63,6 +64,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /auth/logout:
     post:
       tags: [auth]
@@ -84,13 +86,68 @@ paths:
                   required: [token]
                   properties:
                     token: { type: string }
+                    password: { type: string, minLength: 8 }
       responses:
         '201':
           description: Bergabung sebagai admin_ops (Set-Cookie)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
+        '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /auth/google:
+    get:
+      tags: [auth]
+      summary: Mulai login atau daftar Owner dengan Google OAuth 2.0
+      description: Menyimpan `state` dan PKCE `code_verifier` di sesi, lalu mengarahkan browser ke halaman otorisasi Google.
+      security: []
+      responses:
+        '302':
+          description: Redirect ke Google OAuth beserta cookie sesi sementara
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+            Set-Cookie:
+              schema: { type: string }
+        '503': { $ref: '#/components/responses/Error' }
+  /auth/google/callback:
+    get:
+      tags: [auth]
+      summary: Callback Google OAuth 2.0
+      description: |
+        Memvalidasi `state` sekali pakai, menukar `code` dengan PKCE `code_verifier`,
+        memastikan `email_verified = true`, lalu menerbitkan cookie sesi `HttpOnly` yang sama
+        dengan `/auth/login` (memakai `cycle_id`). Pengguna baru dibuatkan Operator,
+        `cancellation_policies` default, dan akun ber-role `owner`.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string }
+        - name: error
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '302':
+          description: Login berhasil (Set-Cookie sesi baru) dan diarahkan ke `${APP_URL}/dashboard`
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+            Set-Cookie:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /me:
     get:
       tags: [auth]
@@ -141,11 +198,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Vessel' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /destinations:
     get:
       tags: [master]
@@ -169,11 +228,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Destination' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /routes:
     get:
       tags: [master]
@@ -197,11 +258,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Route' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /trips:
     get:
       tags: [master]
@@ -225,11 +288,13 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Trip' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
         '204': { description: Dihapus }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Masih dipakai data lain (in_use), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /trips/{id}/participants:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -240,11 +305,13 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Participant' } }
+        '404': { $ref: '#/components/responses/Error' }
     post:
       tags: [master]
       requestBody: { $ref: '#/components/requestBodies/Participant' }
       responses:
         '201': { $ref: '#/components/responses/Participant' }
+        '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /participants/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -254,6 +321,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Participant' }
         '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
       responses:
@@ -262,6 +330,12 @@ paths:
   /import/csv:
     post:
       tags: [master]
+      description: |
+        Kolom `trips`: route, vessel, departure_at. Kolom `participants`: route, vessel, departure_at,
+        name, whatsapp, amount_paid, return_date (nilainya boleh kosong). Route dan vessel berisi nama.
+        Pemisah koma atau titik koma, UTF-8, maksimal 2 MB. `row` adalah nomor baris di file; judul = baris 1.
+        Data yang sudah ada dilaporkan gagal, jadi file yang sama aman diunggah ulang.
+        Contoh file: /contoh-trip.csv dan /contoh-peserta.csv di web.
       requestBody:
         required: true
         content:
@@ -289,6 +363,7 @@ paths:
                         row: { type: integer }
                         reason: { type: string }
               example: { imported: 18, failed: [{ row: 7, reason: nomor WA tidak valid }] }
+        '422': { $ref: '#/components/responses/Error' }
   /cancellation-policy:
     get:
       tags: [master]
@@ -313,6 +388,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CancellationPolicy' }
         '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
 
   # ---------- Pemicu ----------
   /weather/latest:
@@ -326,7 +402,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  fetched_at: { type: string, format: date-time }
+                  fetched_at: { type: [string, 'null'], format: date-time }
                   stale: { type: boolean }
                   warnings:
                     type: array
@@ -353,6 +429,8 @@ paths:
             example: { sea_area_code: P.A.04, category: sedang }
       responses:
         '202': { $ref: '#/components/responses/CaseStarted' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
   /sailing-notices:
     post:
@@ -724,9 +802,9 @@ components:
       required: [name, vessel_type, capacity, max_wave_m]
       properties:
         name: { type: string }
-        vessel_type: { type: string, example: open_deck }
+        vessel_type: { type: string, enum: [open_deck, cabin, speedboat], example: open_deck }
         capacity: { type: integer, minimum: 1 }
-        max_wave_m: { type: number, minimum: 0 }
+        max_wave_m: { type: number, minimum: 0, maximum: 99.99 }
     Vessel:
       allOf:
         - { $ref: '#/components/schemas/VesselInput' }
@@ -777,6 +855,7 @@ components:
         departure_at: { type: string, format: date-time }
         vendor_costs:
           type: array
+          description: Bila tidak dikirim saat PUT, Biaya Vendor tersimpan tidak berubah
           items: { $ref: '#/components/schemas/VendorCost' }
     Trip:
       allOf:

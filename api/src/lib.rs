@@ -1,18 +1,26 @@
 pub mod affected;
 pub mod agent;
+pub mod auth;
+pub mod cases;
+pub mod cash;
+pub mod google_auth;
+pub mod import;
+pub mod master;
+pub mod notice;
 pub mod session;
 pub mod storage;
 pub mod tenant;
+pub mod tools;
 pub mod trace;
+pub mod triggers;
 pub mod weather;
-pub mod notice;
 
 use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post, put},
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -21,6 +29,7 @@ use sqlx::PgPool;
 pub struct AppState {
     pub pool: PgPool,
     pub trace_hub: trace::TraceHub,
+    pub google_oauth: Option<google_auth::GoogleOAuthConfig>,
 }
 
 pub fn api_error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -31,17 +40,101 @@ pub fn api_error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
+pub(crate) fn invalid_input(message: &str) -> Response {
+    api_error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input", message)
+}
+
+pub(crate) fn internal(error: impl std::fmt::Display) -> Response {
+    eprintln!("api: {error}");
+    api_error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal_error",
+        "terjadi kesalahan di server",
+    )
+}
+
 pub fn app(pool: PgPool) -> Router {
     app_with_hub(pool, trace::TraceHub::new())
 }
 
 pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
+    app_with_hub_and_oauth(pool, trace_hub, google_auth::GoogleOAuthConfig::from_env())
+}
+
+pub fn app_with_google_oauth(
+    pool: PgPool,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+) -> Router {
+    app_with_hub_and_oauth(pool, trace::TraceHub::new(), google_oauth)
+}
+
+fn app_with_hub_and_oauth(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+) -> Router {
     let state = AppState {
         pool: pool.clone(),
         trace_hub,
+        google_oauth,
     };
     Router::new()
         .route("/health", get(health))
+        .route("/api/auth/register", post(auth::register))
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/join", post(auth::join))
+        .route("/api/auth/google", get(google_auth::start))
+        .route("/api/auth/google/callback", get(google_auth::callback))
+        .route("/api/invitations", post(auth::invite))
+        .route("/api/me", get(auth::me))
+        .route(
+            "/api/vessels",
+            get(master::list_vessels).post(master::create_vessel),
+        )
+        .route(
+            "/api/vessels/{id}",
+            put(master::update_vessel).delete(master::delete_vessel),
+        )
+        .route(
+            "/api/destinations",
+            get(master::list_destinations).post(master::create_destination),
+        )
+        .route(
+            "/api/destinations/{id}",
+            put(master::update_destination).delete(master::delete_destination),
+        )
+        .route(
+            "/api/routes",
+            get(master::list_routes).post(master::create_route),
+        )
+        .route(
+            "/api/routes/{id}",
+            put(master::update_route).delete(master::delete_route),
+        )
+        .route(
+            "/api/trips",
+            get(master::list_trips).post(master::create_trip),
+        )
+        .route(
+            "/api/trips/{id}",
+            put(master::update_trip).delete(master::delete_trip),
+        )
+        .route(
+            "/api/trips/{id}/participants",
+            get(master::list_participants).post(master::create_participant),
+        )
+        .route(
+            "/api/participants/{id}",
+            put(master::update_participant).delete(master::delete_participant),
+        )
+        .route("/api/import/csv", post(import::import_csv))
+        .route(
+            "/api/cancellation-policy",
+            get(master::get_policy).put(master::update_policy),
+        )
+        .route("/api/weather/latest", get(triggers::latest_weather))
+        .route("/api/storm-simulations", post(triggers::simulate_storm))
         .route("/api/cases/{id}/events", get(trace::case_events))
         .with_state(state)
         .layer(session::layer(pool))
