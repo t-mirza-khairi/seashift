@@ -1,23 +1,20 @@
 <script lang="ts">
   import DashboardLayout from "../components/layout/DashboardLayout.svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
-  import WeatherMonitorCard from "../components/dashboard/WeatherMonitorCard.svelte";
-  import MetricSummaryRow from "../components/dashboard/MetricSummaryRow.svelte";
-  import RecentCasesCard from "../components/dashboard/RecentCasesCard.svelte";
-  import AgentActivityCard from "../components/dashboard/AgentActivityCard.svelte";
+  import Overview from "../components/dashboard-v4/Overview.svelte";
+  import { dashboardDemo } from "../lib/mocks/dashboardOverview";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Card from "../components/ui/Card.svelte";
-  import {
-    AGENT_ACTIVITIES,
-    DASHBOARD_METRICS,
-    RECENT_CASES,
-    WEATHER_SNAPSHOT,
-    type CaseItem,
-  } from "../components/dashboard/dashboardData";
+  import type { CaseSummary } from "../lib/types/dashboard";
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { activeRoute, dashboard, home, navigation, routes, settings, follow } from "../lib/config/navigation";
-  import { dashboardTrips } from "../lib/mocks/dashboardTrips";
+
+  const { cases, trips, activities, weather } = dashboardDemo;
+  // Pratinjau kondisi data hanya tersedia di server pengembangan.
+  const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get("preview") : null;
+  const loadState = preview === "empty" || preview === "loading" || preview === "error" ? preview : "ready";
+  const clock = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" });
 
   let { path, onNavigate, session = null, onLogout }: {
     path: string;
@@ -38,23 +35,17 @@
     settings,
   ]);
   const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
-  const caseItem = $derived(RECENT_CASES.find(item => path === routes["pusat-ai"] + "/" + item.id));
-  const trip = $derived(dashboardTrips.find(item => path === routes["daftar-trip"] + "/" + item.id));
+  const caseItem = $derived(cases.find(item => path === routes["pusat-ai"] + "/" + item.id));
+  const trip = $derived(trips.find(item => path === routes["daftar-trip"] + "/" + item.id));
   const parent = $derived(caseItem || trip ? routes[active] : home);
   const quickLinks = [
     { label: "Lihat daftar Trip", path: routes["daftar-trip"] },
     { label: "Cek cuaca & maklumat", path: routes["cuaca-maklumat"] },
     { label: "Buka Outbox", path: routes.outbox },
   ];
-  const metricRoutes: Record<string, string> = {
-    "trip-mendatang": routes["daftar-trip"],
-    "trip-terdampak": routes["pusat-ai"],
-    "peserta-terdampak": routes["daftar-peserta"],
-    "perlu-keputusan": routes.persetujuan,
-  };
   let notice = $state("");
 
-  function selectCase(item: CaseItem) {
+  function selectCase(item: CaseSummary) {
     go(routes["pusat-ai"] + "/" + item.id);
   }
 
@@ -80,7 +71,7 @@
           </h1>
           <p class="mt-1 text-[13px] text-[var(--ss-muted)]">{operatorName} · Senin, 21 Desember 2026</p>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs">
           <Button variant="secondary" popovertarget="quick-links">
             <DashboardIcon name="plus" size={17} />Tindakan cepat
           </Button>
@@ -104,18 +95,9 @@
         </div>
       {/if}
 
-      <WeatherMonitorCard weather={WEATHER_SNAPSHOT} onOpenDetail={() => go(routes["cuaca-maklumat"])} />
-      <MetricSummaryRow metrics={DASHBOARD_METRICS} onSelectMetric={(id) => go(metricRoutes[id])} />
-      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div class="lg:col-span-7">
-          <RecentCasesCard cases={RECENT_CASES} onSelectCase={selectCase} onViewAll={() => go(routes["pusat-ai"])} />
-        </div>
-        <div class="lg:col-span-5">
-          <AgentActivityCard activities={AGENT_ACTIVITIES} onViewHistory={() => go(routes["pusat-ai"])} />
-        </div>
-      </div>
-      <footer class="flex justify-between text-xs text-[var(--ss-muted)]">
-        <span>Seashift · Mode Simulasi</span>
+      <Overview data={dashboardDemo} {role} {loadState} onNavigate={go} />
+      <footer class="flex flex-wrap justify-between gap-2 text-xs text-[var(--ss-muted)]">
+        <span>Seashift · Simulasi · Waktu dalam WIB</span>
         <a href="/" onclick={(event) => follow(event, go)}>Kembali ke beranda</a>
       </footer>
     </div>
@@ -134,12 +116,12 @@
           <p class="mt-4">{caseItem.id} · {caseItem.tripCount} Trip · {caseItem.dateLabel}</p>
         </Card>
       {:else if trip}
-        <Card>{trip.id} · {trip.vessel} · {trip.date} WIB</Card>
+        <Card>{trip.id} · {trip.vessel} · {trip.date} WIB · {trip.passengers} peserta</Card>
       {:else if !active || path !== routes[active]}
         <Card>Halaman atau data simulasi ini tidak ditemukan.</Card>
       {:else if active === "pusat-ai" || active === "persetujuan"}
         <Card class="divide-y divide-[var(--ss-line)]">
-          {#each RECENT_CASES.filter(item => active === "pusat-ai" || item.statusLabel === "Menunggu persetujuan") as item (item.id)}
+          {#each cases.filter(item => active === "pusat-ai" || item.status === "submitted" || item.status === "needs_manual_handling") as item (item.id)}
             <button class="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 py-4 text-left"
               onclick={() => selectCase(item)}>
               <span class="font-semibold">{item.title}<small class="block font-normal">{item.id} · {item.tripCount} Trip</small></span>
@@ -151,10 +133,10 @@
           <Card>
             <h2 class="font-semibold">Riwayat aktivitas agen</h2>
             <ol class="mt-3 grid gap-3 text-sm">
-              {#each AGENT_ACTIVITIES as activity (activity.id)}
+              {#each activities as activity (activity.seq)}
                 <li>
-                  <strong>{activity.time} · {activity.title}</strong>
-                  <p>{activity.detail}</p>
+                  <strong>{clock.format(new Date(activity.at))} · {activity.title}</strong>
+                  <p>{activity.result_summary}</p>
                 </li>
               {/each}
             </ol>
@@ -162,7 +144,7 @@
         {/if}
       {:else if active === "daftar-trip" || active === "jadwal"}
         <Card class="divide-y divide-[var(--ss-line)]">
-          {#each dashboardTrips as item (item.id)}
+          {#each trips as item (item.id)}
             <a href={routes["daftar-trip"] + "/" + item.id} onclick={(event) => follow(event, go)}
               class="flex flex-wrap justify-between gap-2 py-4">
               <span class="font-semibold">{item.name}<small class="block font-normal">{item.vessel}</small></span>
@@ -172,10 +154,10 @@
         </Card>
       {:else if active === "cuaca-maklumat"}
         <Card>
-          <Badge tone="warning">{WEATHER_SNAPSHOT.statusLabel}</Badge>
-          <h2 class="mt-3 font-semibold">{WEATHER_SNAPSHOT.seaArea}</h2>
-          <p class="my-2">Tinggi gelombang {WEATHER_SNAPSHOT.waveHeight} · Angin {WEATHER_SNAPSHOT.windSpeed}</p>
-          <p class="text-sm text-[var(--ss-muted)]">{WEATHER_SNAPSHOT.source} · {WEATHER_SNAPSHOT.updatedAt}</p>
+          <Badge tone="warning">{weather.statusLabel}</Badge>
+          <h2 class="mt-3 font-semibold">{weather.seaArea}</h2>
+          <p class="my-2">Tinggi gelombang {weather.waveHeight} · Angin {weather.windSpeed}</p>
+          <p class="text-sm text-[var(--ss-muted)]">{weather.source} · {weather.updatedAt}</p>
           <p class="mt-4 text-sm">Data simulasi untuk evaluasi trip. Keputusan pelayaran ada pada otoritas berwenang.</p>
         </Card>
       {:else if active === "pengaturan"}
