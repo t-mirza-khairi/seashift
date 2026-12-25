@@ -71,69 +71,6 @@ export interface ConfirmNoticeResponse {
   case_id: string;
 }
 
-// --- Fallback data mock sesuai kontrak docs/openapi.yml sampai #28 terpasang di router ---
-
-const MOCK_DESTINATIONS: DestinationOption[] = [
-  {
-    id: "d1000000-0000-4000-8000-000000000001",
-    name: "Pulau Rubiah",
-    sea_area_code: "ID-SABANG-01",
-  },
-  {
-    id: "d1000000-0000-4000-8000-000000000002",
-    name: "Pantai Iboih",
-    sea_area_code: "ID-SABANG-01",
-  },
-  {
-    id: "d1000000-0000-4000-8000-000000000003",
-    name: "Pulau Rondo",
-    sea_area_code: "ID-SABANG-01",
-  },
-  {
-    id: "d1000000-0000-4000-8000-000000000004",
-    name: "Pelabuhan Balohan",
-    sea_area_code: "ID-SABANG-01",
-  },
-];
-
-function shouldFallbackToMock(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false;
-  return (
-    error.status === 404 ||
-    error.status === 405 ||
-    error.status === 501 ||
-    error.status === 401 ||
-    error.code === "network_error"
-  );
-}
-
-function buildMockDraft(
-  file: File,
-  destinations: DestinationOption[],
-): SailingNoticeDraft {
-  const now = new Date();
-  const validFrom = new Date(now.getTime() + 2 * 60 * 60 * 1000);
-  const validUntil = new Date(now.getTime() + 38 * 60 * 60 * 1000);
-  const fallbackDestinations =
-    destinations.length > 0 ? destinations : MOCK_DESTINATIONS;
-  const closedDest = fallbackDestinations.slice(0, 1).map((item) => item.id);
-  const lowerName = file.name.toLowerCase();
-  const confidence: NoticeConfidence =
-    lowerName.includes("buram") || lowerName.includes("blur") ? "low" : "high";
-
-  return {
-    id: `mock-notice-${Date.now()}`,
-    status: "read",
-    parsed: {
-      closed_destination_ids: closedDest,
-      closed_vessel_types: ["open_deck"],
-      valid_from: validFrom.toISOString(),
-      valid_until: validUntil.toISOString(),
-      confidence,
-    },
-  };
-}
-
 export function validateNoticeFile(file: File): string | null {
   const mime = file.type.toLowerCase();
   if (
@@ -179,26 +116,16 @@ export function formatFileSize(bytes: number): string {
 export async function listDestinations(
   signal?: AbortSignal,
 ): Promise<DataResult<DestinationOption[]>> {
-  try {
-    const data = await apiRequest<DestinationOption[]>("/api/destinations", {
-      method: "GET",
-      signal,
-    });
-    return { data, source: "api" };
-  } catch (error) {
-    if (shouldFallbackToMock(error)) {
-      return {
-        data: structuredClone(MOCK_DESTINATIONS),
-        source: "mock",
-      };
-    }
-    throw error;
-  }
+  const data = await apiRequest<DestinationOption[]>("/api/destinations", {
+    method: "GET",
+    signal,
+  });
+  return { data, source: "api" };
 }
 
 export async function uploadSailingNotice(
   file: File,
-  destinations: DestinationOption[] = [],
+  _destinations: DestinationOption[] = [],
   signal?: AbortSignal,
 ): Promise<DataResult<SailingNoticeDraft>> {
   const fileError = validateNoticeFile(file);
@@ -209,29 +136,18 @@ export async function uploadSailingNotice(
   const formData = new FormData();
   formData.append("file", file);
 
-  try {
-    const data = await apiRequest<SailingNoticeDraft>("/api/sailing-notices", {
-      method: "POST",
-      body: formData,
-      timeoutMs: 60_000,
-      signal,
-    });
-    return { data, source: "api" };
-  } catch (error) {
-    if (shouldFallbackToMock(error)) {
-      return {
-        data: buildMockDraft(file, destinations),
-        source: "mock",
-      };
-    }
-    throw error;
-  }
+  const data = await apiRequest<SailingNoticeDraft>("/api/sailing-notices", {
+    method: "POST",
+    body: formData,
+    timeoutMs: 60_000,
+    signal,
+  });
+  return { data, source: "api" };
 }
 
 export async function confirmSailingNotice(
   id: string,
   correction: NoticeCorrection,
-  options: { preferMock?: boolean } = {},
 ): Promise<DataResult<ConfirmNoticeResponse>> {
   const validationError = validateNoticeCorrection(correction);
   if (validationError) {
@@ -245,29 +161,12 @@ export async function confirmSailingNotice(
     valid_until: correction.valid_until,
   };
 
-  if (options.preferMock) {
-    return {
-      data: { case_id: "c41a1b80-7e44-4d1a-9b10-000000000041" },
-      source: "mock",
-    };
-  }
-
-  try {
-    const data = await apiRequest<ConfirmNoticeResponse>(
-      `/api/sailing-notices/${encodeURIComponent(id)}/confirm`,
-      {
-        method: "POST",
-        body: strictBody,
-      },
-    );
-    return { data, source: "api" };
-  } catch (error) {
-    if (shouldFallbackToMock(error)) {
-      return {
-        data: { case_id: "c41a1b80-7e44-4d1a-9b10-000000000041" },
-        source: "mock",
-      };
-    }
-    throw error;
-  }
+  const data = await apiRequest<ConfirmNoticeResponse>(
+    `/api/sailing-notices/${encodeURIComponent(id)}/confirm`,
+    {
+      method: "POST",
+      body: strictBody,
+    },
+  );
+  return { data, source: "api" };
 }

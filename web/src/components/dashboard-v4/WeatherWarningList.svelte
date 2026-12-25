@@ -5,6 +5,17 @@
 
   let { data }: { data: WeatherCardData } = $props();
   const old = $derived(data.stale && data.fetched_at !== null);
+  // Gabungkan peringatan duplikat dari beberapa wilayah BMKG, ambil gelombang tertinggi per Perairan.
+  const uniqueWarnings = $derived.by(() => {
+    const byArea = new Map<string, (typeof data.warnings)[number]>();
+    for (const w of data.warnings) {
+      const prev = byArea.get(w.sea_area_name);
+      if (!prev || w.wave_max_m > prev.wave_max_m) {
+        byArea.set(w.sea_area_name, w);
+      }
+    }
+    return Array.from(byArea.values());
+  });
 </script>
 
 <div class="weather-list">
@@ -25,7 +36,7 @@
           <tr><th scope="col">Perairan</th><th scope="col">Kategori</th><th scope="col">Gelombang</th></tr>
         </thead>
         <tbody>
-          {#each data.warnings as warning, i (warning.sea_area_name + warning.category + i)}
+          {#each uniqueWarnings as warning (warning.sea_area_name)}
             <tr class={{ current: warning.sea_area_name === data.seaArea }}>
               <th scope="row">{warning.sea_area_name}</th>
               <td>{warningLabel(warning.category)}</td>

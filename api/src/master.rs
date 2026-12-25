@@ -221,7 +221,54 @@ pub async fn delete_vessel(
 
 // ---------- Destinasi ----------
 
-const UNKNOWN_SEA_AREA: &str = "sea_area_code tidak dikenal";
+const UNKNOWN_SEA_AREA: &str = "Perairan BMKG tidak dikenal";
+
+async fn resolve_sea_area_code(pool: &PgPool, raw: &str) -> ApiResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(invalid_input(UNKNOWN_SEA_AREA));
+    }
+
+    if let Some(code) = sqlx::query_scalar::<_, String>(
+        "SELECT code FROM sea_areas WHERE code = $1 OR name = $1 LIMIT 1",
+    )
+    .bind(trimmed)
+    .fetch_optional(pool)
+    .await
+    .map_err(internal)?
+    {
+        return Ok(code);
+    }
+
+    let bmkg_name: Option<String> = sqlx::query_scalar(
+        "SELECT sea_area_name FROM weather_warnings WHERE sea_area_name = $1 LIMIT 1",
+    )
+    .bind(trimmed)
+    .fetch_optional(pool)
+    .await
+    .map_err(internal)?;
+
+    if let Some(name) = bmkg_name {
+        sqlx::query("INSERT INTO sea_areas (code, name) VALUES ($1, $1) ON CONFLICT DO NOTHING")
+            .bind(&name)
+            .execute(pool)
+            .await
+            .map_err(internal)?;
+
+        if let Some(code) = sqlx::query_scalar::<_, String>(
+            "SELECT code FROM sea_areas WHERE code = $1 OR name = $1 LIMIT 1",
+        )
+        .bind(&name)
+        .fetch_optional(pool)
+        .await
+        .map_err(internal)?
+        {
+            return Ok(code);
+        }
+    }
+
+    Err(invalid_input(UNKNOWN_SEA_AREA))
+}
 
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
 pub struct DestinationInput {
@@ -249,13 +296,14 @@ pub async fn create_destination(
     Input(input): Input<DestinationInput>,
 ) -> ApiResult<Created<Saved<DestinationInput>>> {
     check_name(&input.name)?;
+    let sea_area_code = resolve_sea_area_code(&state.pool, &input.sea_area_code).await?;
     let saved = sqlx::query_as(
         "INSERT INTO destinations (operator_id, name, sea_area_code)
          VALUES ($1, trim($2), $3) RETURNING id, name, sea_area_code",
     )
     .bind(user.operator_id)
     .bind(input.name)
-    .bind(input.sea_area_code)
+    .bind(sea_area_code)
     .fetch_one(&state.pool)
     .await
     .map_err(|e| write_error(e, UNKNOWN_SEA_AREA))?;
@@ -269,6 +317,7 @@ pub async fn update_destination(
     Input(input): Input<DestinationInput>,
 ) -> ApiResult<Json<Saved<DestinationInput>>> {
     check_name(&input.name)?;
+    let sea_area_code = resolve_sea_area_code(&state.pool, &input.sea_area_code).await?;
     sqlx::query_as(
         "UPDATE destinations SET name = trim($3), sea_area_code = $4
          WHERE operator_id = $1 AND id = $2 RETURNING id, name, sea_area_code",
@@ -276,7 +325,7 @@ pub async fn update_destination(
     .bind(user.operator_id)
     .bind(id)
     .bind(input.name)
-    .bind(input.sea_area_code)
+    .bind(sea_area_code)
     .fetch_optional(&state.pool)
     .await
     .map_err(|e| write_error(e, UNKNOWN_SEA_AREA))?

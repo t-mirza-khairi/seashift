@@ -120,6 +120,31 @@ pub async fn latest_weather(
     }))
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+pub struct SeaAreaOut {
+    pub code: String,
+    pub name: String,
+}
+
+pub async fn list_sea_areas(
+    State(state): State<AppState>,
+    _user: SessionUser,
+) -> Result<Json<Vec<SeaAreaOut>>, Response> {
+    let areas: Vec<SeaAreaOut> = sqlx::query_as(
+        "SELECT code, name FROM sea_areas
+         UNION
+         SELECT DISTINCT w.sea_area_name AS code, w.sea_area_name AS name
+         FROM weather_warnings w
+         WHERE NOT EXISTS (SELECT 1 FROM sea_areas s WHERE s.name = w.sea_area_name)
+         ORDER BY name",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    Ok(Json(areas))
+}
+
 #[derive(Deserialize)]
 pub struct StormSimulationInput {
     sea_area_code: String,
@@ -136,15 +161,19 @@ pub async fn simulate_storm(
     let Some(wave_max_m) = weather::wave_max_m(category) else {
         return Err(invalid_input("kategori gelombang tidak valid"));
     };
-    let sea_area_code = body.sea_area_code.trim();
-    let Some(sea_area_name): Option<String> =
-        sqlx::query_scalar("SELECT name FROM sea_areas WHERE code = $1")
-            .bind(sea_area_code)
-            .fetch_optional(&state.pool)
-            .await
-            .map_err(internal)?
+    let sea_area_input = body.sea_area_code.trim();
+    let Some(sea_area_name): Option<String> = sqlx::query_scalar(
+        "SELECT name FROM sea_areas WHERE code = $1 OR name = $1
+         UNION
+         SELECT sea_area_name FROM weather_warnings WHERE sea_area_name = $1
+         LIMIT 1",
+    )
+    .bind(sea_area_input)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal)?
     else {
-        return Err(invalid_input("kode Perairan tidak dikenal"));
+        return Err(invalid_input("Perairan BMKG tidak dikenal"));
     };
 
     let now = Utc::now();

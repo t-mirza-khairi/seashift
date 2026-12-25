@@ -2,20 +2,33 @@
   import { onMount, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { AuthSession, UserRole } from "../../lib/api/auth";
+  import type { NotificationItem, SearchEntry } from "../../lib/types/dashboard";
   import "../../styles/dashboard.css";
   import DashboardSidebar from "./DashboardSidebar.svelte";
   import DashboardTopbar from "./DashboardTopbar.svelte";
   import MobileNavigation from "./MobileNavigation.svelte";
   import type { NavGroup } from "../dashboard/dashboardData";
 
-  let { children, session, active, title, groups, role, onRole, onNavigate, onLogout }: {
+  let {
+    children,
+    session,
+    active,
+    title,
+    groups,
+    role,
+    searchEntries = [],
+    notifications = [],
+    onNavigate,
+    onLogout,
+  }: {
     children: Snippet;
     session: AuthSession | null;
     active: string;
     title: string;
     groups: NavGroup[];
     role: UserRole;
-    onRole: (role: UserRole) => void;
+    searchEntries?: SearchEntry[];
+    notifications?: NotificationItem[];
     onNavigate: (path: string) => void;
     onLogout?: () => void;
   } = $props();
@@ -25,7 +38,7 @@
   let collapsed = $state(false);
   let drawer = $state<HTMLDialogElement>();
   let main: HTMLElement;
-  const operator = $derived(session?.operator.name ?? "Sabang Explorer");
+  const operator = $derived(session?.operator.name ?? "Operator");
 
   onMount(() => {
     try {
@@ -68,7 +81,16 @@
     </dialog>
     <MobileNavigation {active} onNavigate={navigate} onOpen={toggle} />
   {/if}
-  <DashboardTopbar {title} {session} {role} {onRole} {onLogout} onToggle={toggle} onNavigate={navigate} />
+  <DashboardTopbar
+    {title}
+    {session}
+    {role}
+    {searchEntries}
+    {notifications}
+    {onLogout}
+    onToggle={toggle}
+    onNavigate={navigate}
+  />
   <main bind:this={main} tabindex="-1">
     {@render children()}
   </main>

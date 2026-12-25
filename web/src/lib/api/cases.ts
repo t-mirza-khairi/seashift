@@ -100,7 +100,7 @@ export interface DataResult<T> {
 export const DEFAULT_MESSAGE_TEMPLATE =
   "Halo {nama}, terkait peringatan cuaca di perairan tujuan, Trip Anda telah kami jadwalkan ulang sesuai Keputusan Trip. Silakan pilih opsi Anda (ikut, voucher, atau refund) melalui Tautan Opsi sebelum tenggat waktu.";
 
-// --- Fallback data mock sesuai kontrak docs/openapi.yml sampai #24 terpasang ---
+// --- Fallback data mock sesuai kontrak docs/openapi.yml (issue #5) sampai #24 terpasang ---
 
 interface MockCaseRecord {
   summary: CaseSummary;
@@ -332,8 +332,8 @@ function shouldFallbackToMock(error: unknown): boolean {
   return (
     error.status === 404 ||
     error.status === 405 ||
-    error.status === 501 ||
     error.status === 401 ||
+    error.status >= 500 ||
     error.code === "network_error"
   );
 }

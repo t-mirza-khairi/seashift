@@ -4,14 +4,11 @@
   import Button from "../components/ui/Button.svelte";
   import { ApiError } from "../lib/api/client";
   import { fetchOptionLink, submitChoice } from "../lib/api/optionLink";
-  import { CHOICE_LABEL, demoOptionLink, optionErrorMessage, toOptionLinkModel } from "../lib/optionLink";
+  import { CHOICE_LABEL, optionErrorMessage, toOptionLinkModel } from "../lib/optionLink";
   import type { Choice, OptionLinkView } from "../lib/types/followup";
 
   // Halaman publik untuk Peserta: tanpa login, tanpa layout dashboard.
   let { token }: { token: string } = $props();
-
-  // Token contoh tidak pernah dikirim ke API.
-  const demo = $derived(token.startsWith("demo-"));
 
   let view = $state<OptionLinkView | null>(null);
   let status = $state<"loading" | "ready" | "error">("loading");
@@ -30,13 +27,6 @@
   });
 
   async function load(signal?: AbortSignal) {
-    if (demo) {
-      const found = demoOptionLink(token);
-      view = found ?? null;
-      status = found ? "ready" : "error";
-      loadError = found ? "" : "Tautan tidak ditemukan atau sudah tidak berlaku.";
-      return;
-    }
     try {
       view = await fetchOptionLink(token, signal);
       now = new Date();
@@ -63,12 +53,8 @@
     notice = "";
     submitError = "";
     try {
-      if (demo) {
-        view = { ...view, current_choice: choice };
-      } else {
-        await submitChoice(token, choice);
-        await load();
-      }
+      await submitChoice(token, choice);
+      await load();
       notice = `Pilihan tersimpan: ${CHOICE_LABEL[choice]}.`;
     } catch (e) {
       submitError = e instanceof ApiError ? optionErrorMessage(e) : "Pilihan gagal disimpan. Coba lagi.";
@@ -89,7 +75,6 @@
   <div class="wrap">
     <header class="brand">
       <img src="/images/logo-seashift.png" alt="Seashift" width="120" height="32" />
-      {#if demo}<Badge tone="info">Simulasi</Badge>{/if}
     </header>
 
     {#if status === "loading"}
@@ -138,7 +123,7 @@
           {#if notice}<p class="ok" role="status">{notice}</p>{/if}
           {#if submitError}
             <p class="err" role="alert">{submitError}</p>
-            {#if !demo}<Button class="mt-2" variant="secondary" size="sm" onclick={() => load()}>Muat ulang</Button>{/if}
+            <Button class="mt-2" variant="secondary" size="sm" onclick={() => load()}>Muat ulang</Button>
           {/if}
         </section>
       {/if}

@@ -135,6 +135,7 @@ fn app_with_hub_and_oauth(
             get(master::get_policy).put(master::update_policy),
         )
         .route("/api/weather/latest", get(triggers::latest_weather))
+        .route("/api/sea-areas", get(triggers::list_sea_areas))
         .route("/api/storm-simulations", post(triggers::simulate_storm))
         .route(
             "/api/sailing-notices/{id}/confirm",

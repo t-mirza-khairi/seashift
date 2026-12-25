@@ -7,6 +7,7 @@ export const DEFAULT_SEA_AREA = "Perairan Sabang Banda Aceh";
 
 export type WeatherResource = {
   readonly state: "loading" | "ready" | "error";
+  readonly raw: LatestWeatherResponse | null;
   readonly data: WeatherCardData | null;
   readonly error: string | null;
   load(): Promise<void>;
@@ -21,6 +22,7 @@ export function createWeatherResource(
   seaArea: string = DEFAULT_SEA_AREA,
 ): WeatherResource {
   let state = $state<WeatherResource["state"]>("loading");
+  let raw = $state<LatestWeatherResponse | null>(null);
   let data = $state<WeatherCardData | null>(null);
   let error = $state<string | null>(null);
 
@@ -28,9 +30,12 @@ export function createWeatherResource(
     state = "loading";
     error = null;
     try {
-      data = toWeatherCardData(await fetcher(), seaArea);
+      const res = await fetcher();
+      raw = res;
+      data = toWeatherCardData(res, seaArea);
       state = "ready";
     } catch (e) {
+      raw = null;
       data = null;
       error = e instanceof ApiError ? e.message : "Data cuaca gagal dimuat.";
       state = "error";
@@ -39,6 +44,7 @@ export function createWeatherResource(
 
   return {
     get state() { return state; },
+    get raw() { return raw; },
     get data() { return data; },
     get error() { return error; },
     load,

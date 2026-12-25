@@ -9,21 +9,20 @@
   import ApprovalPage from "./ApprovalPage.svelte";
   import SailingNoticePage from "./SailingNoticePage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
-  import { findDemoCase } from "../lib/mocks/cases";
-  import { caseIdFromPath, triggerKindLabel } from "../lib/caseLabels";
-  import { dashboardDemo } from "../lib/mocks/dashboardOverview";
+  import VesselsPage from "./master/VesselsPage.svelte";
+  import DestinationsPage from "./master/DestinationsPage.svelte";
+  import RoutesPage from "./master/RoutesPage.svelte";
+  import TripsPage from "./master/TripsPage.svelte";
+  import ParticipantsPage from "./master/ParticipantsPage.svelte";
+  import { caseIdFromPath } from "../lib/caseLabels";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Card from "../components/ui/Card.svelte";
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { activeRoute, dashboard, home, navigation, routes, settings, follow } from "../lib/config/navigation";
   import { createWeatherResource } from "../lib/stores/weather.svelte";
-
-  const { cases, trips, activities, weather } = dashboardDemo;
-  // Pratinjau kondisi data hanya tersedia di server pengembangan.
-  const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get("preview") : null;
-  const loadState = preview === "empty" || preview === "loading" || preview === "error" ? preview : "ready";
-  const clock = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" });
+  import { createDashboardResource } from "../lib/stores/dashboard.svelte";
+  import type { OverviewData, WeatherCardData } from "../lib/types/dashboard";
 
   let { path, onNavigate, session = null, onLogout }: {
     path: string;
@@ -32,19 +31,94 @@
     onLogout?: () => void;
   } = $props();
 
-  // Mode live bila ada sesi Operator; tanpa sesi tetap memakai data simulasi berlabel.
   const live = $derived(session !== null);
   const liveWeather = createWeatherResource();
-  $effect(() => {
-    if (live) liveWeather.load();
-  });
-  const weatherPage = $derived(live && liveWeather.data ? liveWeather.data : weather);
+  const dashboardStore = createDashboardResource();
 
-  let demoRole = $state<UserRole>("owner");
-  const role = $derived(session?.user.role ?? demoRole);
-  const operatorName = $derived(session?.operator.name ?? "Sabang Explorer");
-  const displayName = $derived(session?.user.email.split("@")[0] ?? "Mirza");
-  const groups = $derived(navigation(role));
+  function refreshAll() {
+    if (!live) return;
+    void liveWeather.load();
+    void dashboardStore.load();
+  }
+
+  $effect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    void liveWeather.load();
+    void dashboardStore.load(controller.signal);
+    return () => controller.abort();
+  });
+
+  // Sapaan dan tanggal mengikuti waktu WIB saat ini.
+  function wibGreeting(now: Date): string {
+    const hour = Number(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        hour12: false,
+      }).format(now),
+    );
+    if (hour >= 4 && hour < 11) return "Selamat pagi";
+    if (hour >= 11 && hour < 15) return "Selamat siang";
+    if (hour >= 15 && hour < 18) return "Selamat sore";
+    return "Selamat malam";
+  }
+
+  const now = new Date();
+  const greeting = wibGreeting(now);
+  const todayLabel = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(now);
+
+  const role = $derived<UserRole>(session?.user.role ?? "owner");
+  const operatorName = $derived(session?.operator.name ?? "Operator");
+  const displayName = $derived(session?.user.email.split("@")[0] ?? "Pengguna");
+
+  const weatherSlides = $derived(dashboardStore.buildWeatherSlides(liveWeather.raw));
+  const tripRows = $derived(dashboardStore.buildTripRows(liveWeather.raw));
+  const caseRows = $derived(dashboardStore.buildCaseRows());
+  const seaAreaOptions = $derived(dashboardStore.buildSeaAreaOptions(liveWeather.raw));
+  const searchEntries = $derived(dashboardStore.buildSearchEntries(liveWeather.raw));
+  const notifications = $derived(dashboardStore.buildNotifications(liveWeather.raw));
+
+  const emptyWeather: WeatherCardData = {
+    seaArea: "Pemantauan Cuaca BMKG",
+    statusLabel: "Belum ada data BMKG",
+    statusTone: "normal",
+    waveHeight: "—",
+    windSpeed: null,
+    updatedAt: "Menunggu data",
+    source: "BMKG",
+    fetched_at: null,
+    stale: true,
+    warnings: [],
+  };
+
+  const overviewData = $derived<OverviewData>({
+    trips: tripRows,
+    cases: caseRows,
+    activities: dashboardStore.activities,
+    weather: weatherSlides[0] ?? liveWeather.data ?? emptyWeather,
+  });
+
+  const pendingApprovals = $derived(
+    caseRows.filter((item) =>
+      role === "owner"
+        ? item.status === "submitted" || item.status === "needs_manual_handling"
+        : item.status === "draft",
+    ).length,
+  );
+
+  const groups = $derived(
+    navigation(role, {
+      cases: caseRows.length,
+      approvals: pendingApprovals,
+    }),
+  );
   const active = $derived(activeRoute(path));
   const pages = $derived([
     dashboard,
@@ -52,11 +126,9 @@
     settings,
   ]);
   const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
-  // Segmen setelah /dashboard/kasus/. CaseDetailPage memutuskan demo, live (UUID) atau tidak ditemukan.
   const caseId = $derived(caseIdFromPath(path));
-  const demoCase = $derived(caseId && !live ? findDemoCase(caseId) : undefined);
-  const trip = $derived(trips.find(item => path === routes["daftar-trip"] + "/" + item.id));
-  const parent = $derived(caseId || trip ? routes[active] : home);
+  const selectedTrip = $derived(tripRows.find(item => path === routes["daftar-trip"] + "/" + item.id));
+  const parent = $derived(caseId || selectedTrip ? routes[active] : home);
   const quickLinks = [
     { label: "Lihat daftar Trip", path: routes["daftar-trip"] },
     { label: "Cek cuaca & maklumat", path: routes["cuaca-maklumat"] },
@@ -65,15 +137,26 @@
   let notice = $state("");
   let stormOpen = $state(false);
   let approvalCaseId = $state<string | null>(null);
+  let selectedParticipantTripId = $state<string | null>(null);
 
-  function stormStarted({ caseId }: { caseId: string | null }) {
-    // Mode demo tidak memanggil API; tampilkan Kasus contoh.
-    go(routes["pusat-ai"] + "/" + (caseId ?? cases[0].id));
+  const weatherPage = $derived<WeatherCardData | null>(weatherSlides[0] ?? liveWeather.data);
+
+  function stormStarted({ caseId: nextCaseId }: { caseId: string }) {
+    dashboardStore.recordOpenedCase(nextCaseId, "storm_simulation");
+    void dashboardStore.load();
+    go(routes["pusat-ai"] + "/" + nextCaseId);
   }
 
   function handleOpenCaseFromNotice(nextCaseId: string) {
+    dashboardStore.recordOpenedCase(nextCaseId, "sailing_notice");
+    void dashboardStore.load();
     approvalCaseId = nextCaseId;
     go(routes.persetujuan);
+  }
+
+  function handleOpenParticipants(tripId: string) {
+    selectedParticipantTripId = tripId;
+    go(routes["daftar-peserta"]);
   }
 
   function go(target: string) {
@@ -81,27 +164,45 @@
     if (target !== routes.persetujuan) {
       approvalCaseId = null;
     }
+    if (target !== routes["daftar-peserta"]) {
+      selectedParticipantTripId = null;
+    }
     onNavigate(target);
   }
 </script>
 
 <svelte:head>
-  <title>{demoCase ? triggerKindLabel(demoCase.item.trigger_kind) : caseId ? "Kasus" : trip?.name ?? title} — Seashift</title>
+  <title>{caseId ? "Kasus" : selectedTrip?.name ?? title} — Seashift</title>
 </svelte:head>
 
-<DashboardLayout {session} {active} {title} {groups} {role} {onLogout}
-  onRole={(next) => (demoRole = next)} onNavigate={go}>
+<DashboardLayout
+  {session}
+  {active}
+  {title}
+  {groups}
+  {role}
+  {searchEntries}
+  {notifications}
+  {onLogout}
+  onNavigate={go}
+>
   <!-- Di dalam layout agar token warna .ss-dashboard berlaku untuk dialog. -->
-  <StormSimulationDialog open={stormOpen} mode={live ? "live" : "demo"}
-    onClose={() => (stormOpen = false)} onStarted={stormStarted} />
+  <StormSimulationDialog
+    open={stormOpen}
+    authenticated={live}
+    seaAreas={seaAreaOptions}
+    onClose={() => (stormOpen = false)}
+    onStarted={stormStarted}
+  />
+
   {#if path === home}
     <div class="grid grid-cols-1 gap-5">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div class="min-w-0">
           <h1 class="text-[clamp(24px,2.15vw,34px)] font-bold tracking-tight wrap-anywhere">
-            Selamat pagi, <span class="text-[var(--ss-ocean)]">{displayName}!</span>
+            {greeting}, <span class="text-[var(--ss-ocean)]">{displayName}!</span>
           </h1>
-          <p class="mt-1 text-[13px] text-[var(--ss-muted)]">{operatorName} · Senin, 21 Desember 2026</p>
+          <p class="mt-1 text-[13px] text-[var(--ss-muted)]">{operatorName} · {todayLabel}</p>
         </div>
         <div class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs">
           <Button variant="secondary" popovertarget="quick-links">
@@ -112,7 +213,7 @@
               <a href={link.path} onclick={(event) => follow(event, go)}>{link.label}</a>
             {/each}
           </div>
-          <Button onclick={() => (stormOpen = true)}>
+          <Button onclick={() => (stormOpen = true)} disabled={!live}>
             <DashboardIcon name="storm" size={17} />Simulasi Badai
           </Button>
         </div>
@@ -127,15 +228,30 @@
         </div>
       {/if}
 
-      {#if live}
-        <Overview data={dashboardDemo} {role} {loadState} onNavigate={go}
-          weather={liveWeather.data} weatherState={liveWeather.state} weatherError={liveWeather.error}
-          onWeatherRetry={() => liveWeather.load()} />
+      {#if !live}
+        <Card class="text-center">
+          <p class="text-sm text-[var(--ss-muted)]">
+            Masuk dengan akun Operator untuk memuat data cuaca BMKG dan operasional Trip secara langsung.
+          </p>
+          <Button class="mt-3" onclick={() => go("/masuk")}>Masuk sekarang</Button>
+        </Card>
       {:else}
-        <Overview data={dashboardDemo} {role} {loadState} onNavigate={go} />
+        <Overview
+          data={overviewData}
+          {role}
+          loadState={dashboardStore.state}
+          loadError={dashboardStore.error}
+          onRetry={refreshAll}
+          onNavigate={go}
+          {weatherSlides}
+          weatherState={liveWeather.state}
+          weatherError={liveWeather.error}
+          onWeatherRetry={() => liveWeather.load()}
+        />
       {/if}
+
       <footer class="flex flex-wrap justify-between gap-2 text-xs text-[var(--ss-muted)]">
-        <span>Seashift · {live ? "Cuaca dari BMKG, data lain masih simulasi" : "Simulasi"} · Waktu dalam WIB</span>
+        <span>Seashift · Data operasional & BMKG · Waktu dalam WIB</span>
         <a href="/" onclick={(event) => follow(event, go)}>Kembali ke beranda</a>
       </footer>
     </div>
@@ -147,49 +263,58 @@
         Kembali ke {parent === home ? "Dashboard" : title}
       </a>
       {#if !caseId}
-        <h1 class="text-2xl font-bold">{trip?.name ?? title}</h1>
+        <h1 class="text-2xl font-bold">{selectedTrip?.name ?? title}</h1>
       {/if}
 
       {#if caseId}
         {#key caseId}
-          <CaseDetailPage {caseId} mode={live ? "live" : "demo"} onNavigate={go} />
+          <CaseDetailPage {caseId} onNavigate={go} />
         {/key}
-      {:else if trip}
-        <Card>{trip.id} · {trip.vessel} · {trip.date} WIB · {trip.passengers} peserta</Card>
+      {:else if selectedTrip}
+        <Card>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p class="font-semibold">{selectedTrip.name}</p>
+              <p class="mt-1 text-sm text-[var(--ss-muted)]">
+                {selectedTrip.vessel} · {selectedTrip.date} · {selectedTrip.passengers} peserta
+              </p>
+            </div>
+            <Badge tone={selectedTrip.affected ? "danger" : "info"}>
+              {selectedTrip.affected ? "Terdampak" : "Terjadwal"}
+            </Badge>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onclick={() => handleOpenParticipants(selectedTrip.id)}>
+              Lihat daftar peserta
+            </Button>
+            <Button variant="ghost" size="sm" onclick={() => go(routes["daftar-trip"])}>
+              Kelola di Daftar Trip
+            </Button>
+          </div>
+        </Card>
       {:else if !active || path !== routes[active]}
-        <Card>Halaman atau data simulasi ini tidak ditemukan.</Card>
+        <Card>Halaman tidak ditemukan.</Card>
       {:else if active === "pusat-ai"}
-        <CaseListPage mode={live ? "live" : "demo"} filter="all" onNavigate={go} />
-        {#if !live}
-          <Card>
-            <h2 class="font-semibold">Riwayat aktivitas agen</h2>
-            <ol class="mt-3 grid gap-3 text-sm">
-              {#each activities as activity (activity.seq)}
-                <li>
-                  <strong>{clock.format(new Date(activity.at))} · {activity.title}</strong>
-                  <p>{activity.result_summary}</p>
-                </li>
-              {/each}
-            </ol>
-          </Card>
-        {/if}
+        <CaseListPage filter="all" extraCases={caseRows} onNavigate={go} />
       {:else if active === "persetujuan"}
         <ApprovalPage {session} {role} initialCaseId={approvalCaseId} />
+      {:else if active === "kapal"}
+        <VesselsPage {live} onNavigate={go} />
+      {:else if active === "destinasi"}
+        <DestinationsPage {live} onNavigate={go} />
+      {:else if active === "rute"}
+        <RoutesPage {live} onNavigate={go} />
       {:else if active === "daftar-trip" || active === "jadwal"}
-        <Card class="divide-y divide-[var(--ss-line)]">
-          {#each trips as item (item.id)}
-            <a href={routes["daftar-trip"] + "/" + item.id} onclick={(event) => follow(event, go)}
-              class="flex flex-wrap justify-between gap-2 py-4">
-              <span class="font-semibold">{item.name}<small class="block font-normal">{item.vessel}</small></span>
-              <span>{item.date} WIB</span>
-            </a>
-          {/each}
-        </Card>
+        <TripsPage {live} onNavigate={go} onOpenParticipants={handleOpenParticipants} />
+      {:else if active === "daftar-peserta"}
+        <ParticipantsPage {live} initialTripId={selectedParticipantTripId} onNavigate={go} />
       {:else if active === "cuaca-maklumat"}
         <Card>
-          {#if live && liveWeather.data === null}
+          {#if !live}
+            <p class="text-sm text-[var(--ss-muted)]">Masuk untuk melihat data peringatan gelombang BMKG.</p>
+          {:else if weatherPage === null}
             <p role={liveWeather.state === "error" ? "alert" : "status"}>
-              {liveWeather.state === "error" ? liveWeather.error : "Memuat data cuaca…"}
+              {liveWeather.state === "error" ? liveWeather.error : "Memuat data cuaca BMKG…"}
             </p>
             {#if liveWeather.state === "error"}
               <Button class="mt-3" variant="secondary" onclick={() => liveWeather.load()}>Coba lagi</Button>
@@ -197,7 +322,7 @@
           {:else}
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 class="font-semibold">{weatherPage.seaArea}</h2>
-              {#if !live}<Badge tone="info">Data simulasi</Badge>{/if}
+              <Button size="sm" variant="secondary" onclick={() => liveWeather.load()}>Muat ulang BMKG</Button>
             </div>
             <WeatherWarningList data={weatherPage} />
           {/if}
@@ -207,8 +332,8 @@
         <SettingsPage {session} {role} />
       {:else}
         <Card>
-          <Badge tone="info">Pratinjau navigasi</Badge>
-          <p class="mt-3">Halaman {title} sudah terhubung. Isi dan tindakan operasional menyusul pada fase berikutnya.</p>
+          <Badge tone="info">Segera tersedia</Badge>
+          <p class="mt-3 text-sm text-[var(--ss-muted)]">Halaman {title} belum memiliki endpoint backend.</p>
         </Card>
       {/if}
     </div>

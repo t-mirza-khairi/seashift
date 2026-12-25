@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api/client";
-import { demoOptionLink, optionErrorMessage, toOptionLinkModel } from "./optionLink";
+import { optionErrorMessage, toOptionLinkModel } from "./optionLink";
 import type { OptionLinkView } from "./types/followup";
 
 const NOW = new Date("2026-12-25T03:00:00Z");
@@ -64,15 +64,5 @@ describe("optionErrorMessage", () => {
     expect(optionErrorMessage(new ApiError(410, "deadline_passed", "x"))).toBe("Tenggat Jawaban sudah lewat. Pilihan tidak bisa diubah lagi.");
     expect(optionErrorMessage(new ApiError(422, "invalid_choice", "x"))).toBe("Pilihan ini tidak tersedia untuk Anda.");
     expect(optionErrorMessage(new ApiError(500, "x", "Terjadi kesalahan di server."))).toBe("Terjadi kesalahan di server.");
-  });
-});
-
-describe("demoOptionLink", () => {
-  it("token contoh hanya berawalan demo- dan tenggatnya relatif terhadap sekarang", () => {
-    expect(demoOptionLink("bukan-demo", NOW)).toBeUndefined();
-    const open = demoOptionLink("demo-ganti-kapal", NOW)!;
-    expect(new Date(open.deadline).getTime()).toBeGreaterThan(NOW.getTime());
-    const past = demoOptionLink("demo-lewat-tenggat", NOW)!;
-    expect(new Date(past.deadline).getTime()).toBeLessThan(NOW.getTime());
   });
 });

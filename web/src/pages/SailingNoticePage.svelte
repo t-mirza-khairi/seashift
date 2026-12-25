@@ -12,7 +12,6 @@
   import NoticeUploadDropzone from "../components/notices/NoticeUploadDropzone.svelte";
   import NoticeReviewForm from "../components/notices/NoticeReviewForm.svelte";
   import type { AuthSession } from "../lib/api/auth";
-  import type { DataSource } from "../lib/api/cases";
   import { ApiError } from "../lib/api/client";
   import {
     confirmSailingNotice,
@@ -32,15 +31,13 @@
     onOpenCase?: (caseId: string) => void;
   } = $props();
 
-  const operatorName = $derived(session?.operator.name ?? "Sabang Explorer");
+  const operatorName = $derived(session?.operator.name ?? "Operator");
 
   let destinations = $state<DestinationOption[]>([]);
   let loadingDestinations = $state(true);
 
   let selectedFile = $state<File | null>(null);
   let draft = $state<SailingNoticeDraft | null>(null);
-  let draftSource = $state<DataSource>("api");
-  let destinationsSource = $state<DataSource>("api");
 
   let selectedDestinationIds = $state<string[]>([]);
   let selectedVesselTypes = $state<VesselType[]>([]);
@@ -54,9 +51,6 @@
 
   const activeStep = $derived(
     confirmedCaseId ? 3 : draft ? 2 : 1,
-  );
-  const usingMockData = $derived(
-    draft !== null ? draftSource === "mock" : destinationsSource === "mock",
   );
   const stepperItems = $derived(
     [
@@ -115,7 +109,6 @@
     try {
       const result = await uploadSailingNotice(selectedFile, destinations);
       draft = result.data;
-      draftSource = result.source;
       hydrateFormFromDraft(result.data);
     } catch (error) {
       errorMessage =
@@ -139,9 +132,7 @@
     errorMessage = null;
 
     try {
-      const result = await confirmSailingNotice(draft.id, correction, {
-        preferMock: draftSource === "mock",
-      });
+      const result = await confirmSailingNotice(draft.id, correction);
       confirmedCaseId = result.data.case_id;
       draft = {
         ...draft,
@@ -167,7 +158,6 @@
       try {
         const result = await listDestinations(controller.signal);
         destinations = result.data;
-        destinationsSource = result.source;
       } catch (error) {
         if (error instanceof ApiError && error.code === "aborted") return;
         errorMessage =
@@ -194,10 +184,6 @@
         {operatorName} · Unggah surat penutupan KSOP/Syahbandar, koreksi hasil bacaan, lalu konfirmasi menjadi Pemicu.
       </p>
     </div>
-
-    {#if usingMockData}
-      <Badge tone="info">Mode simulasi</Badge>
-    {/if}
   </div>
 
   <!-- Stepper -->

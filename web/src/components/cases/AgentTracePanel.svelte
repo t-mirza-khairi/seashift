@@ -6,10 +6,9 @@
   import { applyStep, toolLabel } from "../../lib/caseTrace";
   import { caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { formatWib } from "../../lib/format";
-  import { demoTrace } from "../../lib/mocks/cases";
   import type { CaseStatusEvent, TraceStep } from "../../lib/types/cases";
 
-  let { caseId, mode }: { caseId: string; mode: "live" | "demo" } = $props();
+  let { caseId }: { caseId: string } = $props();
 
   let rows = $state<TraceStep[]>([]);
   let connection = $state<CaseEventsConnection>("connecting");
@@ -29,17 +28,6 @@
     rows = [];
     status = null;
 
-    if (mode === "demo") {
-      // Putar ulang langkah contoh satu per detik.
-      const steps = demoTrace[id] ?? [];
-      let next = 0;
-      const timer = setInterval(() => {
-        if (next >= steps.length) return clearInterval(timer);
-        rows = applyStep(rows, steps[next++]);
-      }, 1000);
-      return () => clearInterval(timer);
-    }
-
     // Koneksi ditutup saat komponen dilepas atau pindah Kasus.
     return subscribeCaseEvents(id, {
       onStep: step => (rows = applyStep(rows, step)),
@@ -47,18 +35,12 @@
       onConnection: state => (connection = state),
     });
   });
-
-  const replayDone = $derived(mode === "demo" && rows.length === (demoTrace[caseId]?.length ?? 0));
 </script>
 
 <Card>
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 class="font-semibold">Aktivitas agen</h2>
-    {#if mode === "live"}
-      <Badge tone={CONNECTION[connection].tone} aria-live="polite">{CONNECTION[connection].label}</Badge>
-    {:else}
-      <Badge tone="info">Simulasi</Badge>
-    {/if}
+    <Badge tone={CONNECTION[connection].tone} aria-live="polite">{CONNECTION[connection].label}</Badge>
   </div>
 
   {#if status}
@@ -74,7 +56,7 @@
     {/if}
   {/if}
 
-  {#if mode === "live" && connection === "closed"}
+  {#if connection === "closed"}
     <div class="mt-3" role="alert">
       <p>Aktivitas agen tidak dapat dimuat. Sesi mungkin berakhir atau Kasus tidak tersedia.</p>
       <Button class="mt-2" variant="secondary" size="sm" onclick={() => attempt++}>Sambungkan ulang</Button>
@@ -99,9 +81,7 @@
   </ol>
 
   {#if rows.length === 0 && connection !== "closed"}
-    <p class="text-sm text-[var(--ss-muted)]">
-      {mode === "demo" && replayDone ? "Tidak ada langkah agen dalam data simulasi ini." : "Menunggu langkah agen…"}
-    </p>
+    <p class="text-sm text-[var(--ss-muted)]">Menunggu langkah agen…</p>
   {/if}
 </Card>
 

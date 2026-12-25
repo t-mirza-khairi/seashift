@@ -4,7 +4,15 @@ import { ApiError, apiRequest } from "./client";
 export const STORM_CATEGORIES = ["sedang", "tinggi", "sangat_tinggi", "ekstrem"] as const;
 export type StormCategory = (typeof STORM_CATEGORIES)[number];
 
-export const STORM_SEA_AREAS = [{ code: "P.A.04", name: "Perairan Sabang Banda Aceh" }] as const;
+export type StormSeaAreaOption = {
+  code: string;
+  name: string;
+  tripCount?: number;
+};
+
+export const STORM_SEA_AREAS: readonly StormSeaAreaOption[] = [
+  { code: "P.A.04", name: "Perairan Sabang Banda Aceh" },
+];
 
 export type StormSimulationInput = { sea_area_code: string; category: StormCategory };
 

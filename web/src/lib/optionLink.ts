@@ -3,8 +3,6 @@ import { formatRupiah, formatWib } from "./format";
 import type { Choice, OptionLinkView } from "./types/followup";
 import type { TripOptionKind } from "./types/cases";
 
-export { demoOptionLink } from "./mocks/followup";
-
 /** Model tampilan halaman Tautan Opsi untuk Peserta. */
 export type OptionLinkModel = {
   firstName: string;

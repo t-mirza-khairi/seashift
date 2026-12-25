@@ -22,18 +22,34 @@ export const routes: Record<string, string> = {
 export const dashboard: NavItem = { id: "dashboard", label: "Dashboard", icon: "dashboard" };
 export const settings: NavItem = { id: "pengaturan", label: "Pengaturan", icon: "settings" };
 
-// Salin item yang perlu dilengkapi agar konfigurasi asli tetap utuh.
-export function navigation(role: UserRole) {
+export type NavBadges = {
+  cases?: number;
+  approvals?: number;
+  outbox?: number;
+};
+
+// Salin item yang perlu dilengkapi agar konfigurasi asli tetap utuh; badge hanya dari data asli.
+export function navigation(role: UserRole, badges: NavBadges = {}) {
   return SIDEBAR_GROUPS.map(group => ({
     ...group,
     items: group.items.map((item): NavItem => {
+      if (item.id === "pusat-ai") {
+        return { ...item, badge: badges.cases && badges.cases > 0 ? badges.cases : undefined };
+      }
+      if (item.id === "persetujuan") {
+        return {
+          ...item,
+          label: role === "admin_ops" ? "Status pengajuan" : item.label,
+          badge: badges.approvals && badges.approvals > 0 ? badges.approvals : undefined,
+        };
+      }
+      if (item.id === "outbox") {
+        return { ...item, badge: badges.outbox && badges.outbox > 0 ? badges.outbox : undefined };
+      }
       if (item.id === "kelola-trip") {
         return { ...item, children: [...(item.children ?? []), { id: "jadwal", label: "Jadwal" }] };
       }
-      if (item.id === "persetujuan" && role === "admin_ops") {
-        return { ...item, label: "Status pengajuan", badge: undefined };
-      }
-      return item;
+      return { ...item, badge: undefined };
     }),
   }));
 }

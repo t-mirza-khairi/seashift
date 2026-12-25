@@ -2,48 +2,51 @@
   import { tick } from "svelte";
   import type { AuthSession, UserRole } from "../../lib/api/auth";
   import { routes } from "../../lib/config/navigation";
-  import { dashboardTrips } from "../../lib/mocks/dashboardTrips";
-  import { RECENT_CASES } from "../dashboard/dashboardData";
+  import type { NotificationItem, SearchEntry } from "../../lib/types/dashboard";
   import DashboardIcon from "../icons/DashboardIcon.svelte";
 
-  let { title, session, role, onRole, onToggle, onNavigate, onLogout }: {
+  let {
+    title,
+    session,
+    role,
+    searchEntries = [],
+    notifications = [],
+    onToggle,
+    onNavigate,
+    onLogout,
+  }: {
     title: string;
     session: AuthSession | null;
     role: UserRole;
-    onRole: (role: UserRole) => void;
+    searchEntries?: SearchEntry[];
+    notifications?: NotificationItem[];
     onToggle: () => void;
     onNavigate: (path: string) => void;
     onLogout?: () => void;
   } = $props();
 
-  const name = $derived(session?.user.email ?? "Mirza Khairi");
-  const initials = $derived(session ? name.slice(0, 2).toUpperCase() : "MK");
+  const name = $derived(session?.user.email ?? "Belum masuk");
+  const initials = $derived(session ? name.slice(0, 2).toUpperCase() : "SS");
   const roleLabel = $derived(role === "owner" ? "Owner" : "Admin Ops");
-  const entries = [
-    ...RECENT_CASES.map(item => ({
-      label: item.title, detail: item.id + " · " + item.statusLabel,
-      path: routes["pusat-ai"] + "/" + item.id,
-    })),
-    ...dashboardTrips.map(item => ({
-      label: item.name, detail: item.id + " · " + item.vessel,
-      path: routes["daftar-trip"] + "/" + item.id,
-    })),
-  ];
 
   let panel = $state<"search" | "profile" | "alerts" | null>(null);
-  let unread = $state(true);
+  let dismissedCount = $state(0);
   let query = $state("");
   let header: HTMLElement;
   let input = $state<HTMLInputElement>();
   let trigger: HTMLButtonElement;
-  let results = $derived(entries.filter(item =>
-    (item.label + " " + item.detail).toLowerCase().includes(query.toLowerCase().trim())
-  ));
+
+  const hasUnread = $derived(notifications.length > dismissedCount);
+  const results = $derived(
+    searchEntries.filter(item =>
+      (item.label + " " + item.detail).toLowerCase().includes(query.toLowerCase().trim()),
+    ),
+  );
 
   async function toggle(next: NonNullable<typeof panel>, button: HTMLButtonElement) {
     trigger = button;
     panel = panel === next ? null : next;
-    if (panel === "alerts") unread = false;
+    if (panel === "alerts") dismissedCount = notifications.length;
     if (panel === "search") {
       query = "";
       await tick();
@@ -97,22 +100,29 @@
       {#each results as item (item.path)}
         <button onclick={() => visit(item.path)}>{item.label}<small>{item.detail}</small></button>
       {:else}
-        <p class="p-3">Tidak ada Trip atau Kasus yang cocok.</p>
+        <p class="p-3 text-[var(--ss-muted)]">
+          {searchEntries.length === 0 ? "Belum ada Trip atau Kasus." : "Tidak ada Trip atau Kasus yang cocok."}
+        </p>
       {/each}
     </div>
   {/if}
 
   <div class="actions">
-    <button class={["icon", { unread }]} aria-label="Notifikasi" aria-expanded={panel === "alerts"}
+    <button class={["icon", { unread: hasUnread }]} aria-label="Notifikasi" aria-expanded={panel === "alerts"}
       onclick={(e) => toggle("alerts", e.currentTarget)}>
       <DashboardIcon name="bell" size={20} />
     </button>
     {#if panel === "alerts"}
       <div class="popover">
-        <strong>Notifikasi simulasi</strong>
-        <button onclick={() => visit(routes["cuaca-maklumat"])}>Gelombang sedang di Sabang</button>
-        <button onclick={() => visit(entries[0].path)}>{entries[0].detail}</button>
-        <button onclick={() => visit(routes.outbox)}>Pengingat Peserta di Outbox</button>
+        <strong>Notifikasi</strong>
+        {#each notifications as item (item.id)}
+          <button onclick={() => visit(item.path)}>
+            {item.label}
+            <small>{item.detail}</small>
+          </button>
+        {:else}
+          <p class="px-3 py-2 text-[var(--ss-muted)]">Belum ada notifikasi aktif.</p>
+        {/each}
       </div>
     {/if}
     <button class="profile" aria-label="Profil dan peran" aria-expanded={panel === "profile"}
@@ -123,18 +133,12 @@
     </button>
     {#if panel === "profile"}
       <div class="popover">
-        <strong>{name}<small>{session?.operator.name ?? "Sabang Explorer"} · {roleLabel}</small></strong>
-        {#if !session}
-          <small class="px-3">Pilih peran simulasi</small>
-          {#each (["owner", "admin_ops"] as const) as value}
-            <button aria-pressed={role === value} onclick={() => { onRole(value); panel = null; trigger.focus(); }}>
-              {value === "owner" ? "Owner" : "Admin Ops"}
-            </button>
-          {/each}
-        {/if}
+        <strong>{name}<small>{session?.operator.name ?? "Belum masuk"} · {roleLabel}</small></strong>
         <button onclick={() => visit(routes.pengaturan)}>Pengaturan</button>
-        {#if onLogout}
+        {#if onLogout && session}
           <button onclick={() => { panel = null; onLogout?.(); }}>Keluar</button>
+        {:else}
+          <button onclick={() => visit("/masuk")}>Masuk</button>
         {/if}
       </div>
     {/if}
@@ -168,7 +172,7 @@
   }
   .icon, .avatar { flex: none; display: grid; place-items: center; width: 38px; height: 38px; }
   .icon { position: relative; border-radius: 10px; }
-  .icon:hover, .popover button:hover, [aria-pressed="true"] { background: #eff7f4; }
+  .icon:hover, .popover button:hover { background: #eff7f4; }
   .unread::after {
     content: ""; position: absolute; top: 6px; right: 7px;
     width: 10px; height: 10px; background: var(--ss-danger);

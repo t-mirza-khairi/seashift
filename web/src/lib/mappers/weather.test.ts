@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LatestWeatherResponse } from "../api/weather";
-import { toWeatherCardData, warningLabel } from "./weather";
+import { buildTripWeatherSlides, toWeatherCardData, warningLabel } from "./weather";
 
 describe("warningLabel", () => {
   it("memakai label yang sama dengan kartu cuaca", () => {
@@ -76,5 +76,49 @@ describe("toWeatherCardData", () => {
     for (const input of cases) {
       expect(JSON.stringify(toWeatherCardData(input, AREA, now)).toLowerCase()).not.toMatch(/\baman\b/);
     }
+  });
+});
+
+describe("buildTripWeatherSlides", () => {
+  it("membuat satu slide per Trip aktif dan menandai Trip yang melewati batas kapal", () => {
+    const slides = buildTripWeatherSlides({
+      weather: snapshot([{ sea_area_name: "Perairan Sabang - Banda Aceh", category: "sedang", wave_max_m: 2.5 }]),
+      destinations: [{ id: "d1", name: "Pulau Rubiah", sea_area_code: "P.A.04" }],
+      routes: [
+        { id: "r1", name: "Rute Rubiah Pagi", destination_ids: ["d1"], extra_cost: 0 },
+        { id: "r2", name: "Rute Rubiah Siang", destination_ids: ["d1"], extra_cost: 0 },
+      ],
+      vessels: [
+        { id: "v1", name: "KM Kecil", vessel_type: "open_deck", capacity: 10, max_wave_m: 1.5 },
+        { id: "v2", name: "KM Besar", vessel_type: "cabin", capacity: 20, max_wave_m: 3.0 },
+      ],
+      trips: [
+        { id: "t2", route_id: "r2", vessel_id: "v2", departure_at: "2026-12-25T05:00:00Z", status: "scheduled", vendor_costs: [] },
+        { id: "t1", route_id: "r1", vessel_id: "v1", departure_at: "2026-12-25T01:00:00Z", status: "scheduled", vendor_costs: [] },
+      ],
+      now,
+    });
+
+    expect(slides).toHaveLength(2);
+    expect(slides[0].tripName).toBe("Rute Rubiah Pagi");
+    expect(slides[0].affectedByWave).toBe(true);
+    expect(slides[0].waveHeight).toBe("Maks. 2,5 m");
+    expect(slides[1].tripName).toBe("Rute Rubiah Siang");
+    expect(slides[1].affectedByWave).toBe(false);
+    expect(JSON.stringify(slides).toLowerCase()).not.toMatch(/\baman\b/);
+  });
+
+  it("tanpa Trip memakai perairan Destinasi Operator atau ringkasan BMKG", () => {
+    const slides = buildTripWeatherSlides({
+      weather: snapshot([]),
+      destinations: [],
+      routes: [],
+      vessels: [],
+      trips: [],
+      now,
+    });
+    expect(slides).toHaveLength(1);
+    expect(slides[0].seaArea).toBe("Pemantauan Cuaca BMKG");
+    expect(slides[0].statusLabel).toBe("Tidak ada peringatan menurut data");
   });
 });

@@ -33,6 +33,32 @@ export type WeatherCardData = Omit<WeatherSnapshot, "windSpeed"> & {
   warnings: WeatherWarning[];
 };
 
+export type WeatherSlide = WeatherCardData & {
+  id: string;
+  tripId?: string;
+  tripName?: string;
+  vesselName?: string;
+  vesselMaxWaveM?: number;
+  departureAt?: string;
+  departureLabel?: string;
+  seaAreaCode?: string;
+  affectedByWave?: boolean;
+};
+
+export type SearchEntry = {
+  label: string;
+  detail: string;
+  path: string;
+};
+
+export type NotificationItem = {
+  id: string;
+  label: string;
+  detail: string;
+  path: string;
+  tone: "info" | "warning" | "danger";
+};
+
 export type TripFilter = "Semua Trip" | "Terdampak" | "Terjadwal";
 export type OverviewData = {
   cases: CaseSummary[];

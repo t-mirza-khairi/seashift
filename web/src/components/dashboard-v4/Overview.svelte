@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { UserRole } from "../../lib/api/auth";
-  import type { OverviewData, TripFilter, WeatherCardData } from "../../lib/types/dashboard";
-  import { home, routes } from "../../lib/config/navigation";
+  import type { OverviewData, TripFilter, WeatherSlide } from "../../lib/types/dashboard";
+  import { routes } from "../../lib/config/navigation";
   import Card from "../ui/Card.svelte";
+  import Button from "../ui/Button.svelte";
   import WeatherCard from "./WeatherCard.svelte";
   import WeatherDetailDialog from "./WeatherDetailDialog.svelte";
   import StatisticsCards from "./StatisticsCards.svelte";
@@ -10,23 +11,36 @@
   import AgentActivity from "./AgentActivity.svelte";
   import UpcomingTrips from "./UpcomingTrips.svelte";
 
-  let { data, role, onNavigate, loadState = "ready", weather = data.weather, weatherState = "ready",
-    weatherError = null, onWeatherRetry }: {
+  let {
+    data,
+    role,
+    onNavigate,
+    loadState = "ready",
+    loadError = null,
+    onRetry,
+    weatherSlides = [],
+    weatherState = "ready",
+    weatherError = null,
+    onWeatherRetry,
+  }: {
     data: OverviewData;
     role: UserRole;
     onNavigate: (url: string) => void;
     loadState?: "ready" | "loading" | "empty" | "error";
-    /** Mode live mengganti cuaca demo; null berarti belum ada data. */
-    weather?: WeatherCardData | null;
+    loadError?: string | null;
+    onRetry?: () => void;
+    weatherSlides?: WeatherSlide[];
     weatherState?: "loading" | "ready" | "error";
     weatherError?: string | null;
     onWeatherRetry?: () => void;
   } = $props();
 
   let weatherDetailOpen = $state(false);
+  let detailSlide = $state<WeatherSlide | null>(null);
 
   let filter = $state<TripFilter>("Semua Trip");
   let list = $state<HTMLElement>();
+
   function selectMetric(id: string) {
     if (id === "trip-mendatang" || id === "trip-terdampak") {
       filter = id === "trip-mendatang" ? "Semua Trip" : "Terdampak";
@@ -36,6 +50,11 @@
       onNavigate(id === "peserta-terdampak" ? routes["daftar-peserta"] : routes.persetujuan);
     }
   }
+
+  function openWeatherDetail(slide: WeatherSlide) {
+    detailSlide = slide;
+    weatherDetailOpen = true;
+  }
 </script>
 
 <div class="overview">
@@ -44,23 +63,36 @@
       <span class="sr-only">Memuat dashboard…</span>
       <div></div><div></div><div></div>
     </div>
-  {:else if loadState === "error" || loadState === "empty"}
+  {:else if loadState === "error"}
     <Card class="text-center">
-      <p role="status">{loadState === "error" ? "Dashboard gagal dimuat. Periksa koneksi lalu coba lagi." : "Belum ada data untuk ditampilkan."}</p>
-      <a class="mt-3 inline-block font-semibold underline" href={home}>{loadState === "error" ? "Coba lagi" : "Kembali ke simulasi"}</a>
+      <p role="alert">{loadError ?? "Dashboard gagal dimuat. Periksa koneksi lalu coba lagi."}</p>
+      {#if onRetry}
+        <Button class="mt-3" variant="secondary" onclick={onRetry}>Coba lagi</Button>
+      {/if}
     </Card>
   {:else}
-    <WeatherCard {weather} state={weatherState} error={weatherError} onRetry={onWeatherRetry}
-      onDetail={() => (weatherDetailOpen = true)} />
-    {#if weather}
-      <WeatherDetailDialog data={weather} open={weatherDetailOpen} onClose={() => (weatherDetailOpen = false)}
-        onOpenPage={() => onNavigate(routes["cuaca-maklumat"])} />
+    <WeatherCard
+      slides={weatherSlides}
+      state={weatherState}
+      error={weatherError}
+      onRetry={onWeatherRetry}
+      onDetail={openWeatherDetail}
+    />
+    {#if detailSlide}
+      <WeatherDetailDialog
+        data={detailSlide}
+        open={weatherDetailOpen}
+        onClose={() => (weatherDetailOpen = false)}
+        onOpenPage={() => onNavigate(routes["cuaca-maklumat"])}
+      />
     {/if}
     <StatisticsCards {data} {role} onSelect={selectMetric} />
     <div class="panels">
-      <RecentCases cases={data.cases}
+      <RecentCases
+        cases={data.cases}
         onSelect={item => onNavigate(routes["pusat-ai"] + "/" + item.id)}
-        onAll={() => onNavigate(routes["pusat-ai"])} />
+        onAll={() => onNavigate(routes["pusat-ai"])}
+      />
       <AgentActivity activities={data.activities} onHistory={() => onNavigate(routes["pusat-ai"])} />
     </div>
     <section bind:this={list} tabindex="-1" aria-label="Daftar trip">
