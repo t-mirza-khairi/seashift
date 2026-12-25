@@ -63,7 +63,7 @@ pub struct SpareVessel {
     pub capacity: i32,
 }
 
-fn wib_date(at: DateTime<Utc>) -> NaiveDate {
+pub(crate) fn wib_date(at: DateTime<Utc>) -> NaiveDate {
     (at + TimeDelta::hours(WIB_OFFSET_HOURS)).date_naive()
 }
 
