@@ -11,6 +11,8 @@
   import MetricSummaryRow from "../components/dashboard/MetricSummaryRow.svelte";
   import RecentCasesCard from "../components/dashboard/RecentCasesCard.svelte";
   import AgentActivityCard from "../components/dashboard/AgentActivityCard.svelte";
+  import SettingsPage from "./SettingsPage.svelte";
+  import ApprovalPage from "./ApprovalPage.svelte";
   import {
     AGENT_ACTIVITIES,
     DASHBOARD_METRICS,
@@ -63,16 +65,22 @@
   }
 
   function handleSelectNav(id: string) {
-    activeNav = id;
-    if (id === "dashboard") {
+    const resolvedId = id === "perlu-keputusan" ? "persetujuan" : id;
+    activeNav = resolvedId;
+    if (
+      resolvedId === "dashboard" ||
+      resolvedId === "pengaturan" ||
+      resolvedId === "persetujuan"
+    ) {
       noticeMessage = null;
       return;
     }
-    noticeMessage = `Menu "${id}" dipilih. Halaman lanjutan dapat dihubungkan di rute masing-masing.`;
+    noticeMessage = `Menu "${resolvedId}" dipilih. Halaman lanjutan dapat dihubungkan di rute masing-masing.`;
   }
 
-  function handleSelectCase(item: CaseItem) {
-    noticeMessage = `Membuka ${item.id} — ${item.title} (${item.statusLabel}).`;
+  function handleSelectCase(_item: CaseItem) {
+    activeNav = "persetujuan";
+    noticeMessage = null;
   }
 
   function handleStormSimulation() {
@@ -98,7 +106,11 @@
 
   <div class="flex min-w-0 flex-1 flex-col bg-white">
     <DashboardTopbar
-      pageTitle="Dashboard"
+      pageTitle={activeNav === "pengaturan"
+        ? "Pengaturan"
+        : activeNav === "persetujuan"
+          ? "Persetujuan"
+          : "Dashboard"}
       bind:searchQuery
       {session}
       onToggleSidebar={handleToggleSidebar}
@@ -107,6 +119,11 @@
 
     <main class="flex-1 bg-white px-4 py-6 sm:px-6 lg:px-8">
       <div class="mx-auto max-w-[1200px] space-y-6">
+        {#if activeNav === "pengaturan"}
+          <SettingsPage {session} />
+        {:else if activeNav === "persetujuan"}
+          <ApprovalPage {session} />
+        {:else}
         <!-- Page Header -->
         <div
           class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
@@ -189,6 +206,7 @@
             />
           </div>
         </div>
+        {/if}
 
         <!-- Subtle footer link back to landing if needed -->
         {#if onNavigate}
