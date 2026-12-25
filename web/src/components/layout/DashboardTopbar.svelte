@@ -5,7 +5,6 @@
   import { dashboardTrips } from "../../lib/mocks/dashboardTrips";
   import { RECENT_CASES } from "../dashboard/dashboardData";
   import DashboardIcon from "../icons/DashboardIcon.svelte";
-  import Badge from "../ui/Badge.svelte";
 
   let { title, session, role, onRole, onToggle, onNavigate, onLogout }: {
     title: string;
@@ -104,7 +103,6 @@
   {/if}
 
   <div class="actions">
-    <Badge tone="info" class="whitespace-nowrap max-sm:px-2 max-sm:text-[10px]">Simulasi</Badge>
     <button class={["icon", { unread }]} aria-label="Notifikasi" aria-expanded={panel === "alerts"}
       onclick={(e) => toggle("alerts", e.currentTarget)}>
       <DashboardIcon name="bell" size={20} />

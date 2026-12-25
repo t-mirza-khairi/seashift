@@ -43,10 +43,14 @@
 
 <aside class={{ collapsed }} aria-label="Menu dashboard">
   <div class="brand">
-    <svg viewBox="0 0 44 44" width="36" height="36" aria-hidden="true">
-      <path fill="#76d2bf" d="M22 1Q19 16 4 27q12-5 18-2zM5 37q9-4 17 0t17 0q-5 8-18 4T5 37"/>
-      <path fill="white" d="M25 5l14 24-14-5zM1 31q8-6 20-1t22-1q-6 10-21 5T1 31"/>
-    </svg>
+    <img
+      src="/images/logo-seashift.png"
+      alt="Logo Seashift"
+      width="36"
+      height="36"
+      decoding="async"
+      class="brand-logo"
+    />
     <span class={{ "sr-only": collapsed }}>Seashift</span>
     {#if onClose}
       <button class="close" onclick={onClose} aria-label="Tutup menu"><DashboardIcon name="close" /></button>
@@ -118,6 +122,16 @@
     font-weight: 700;
     font-size: 24px;
     letter-spacing: -1px;
+  }
+
+  .brand-logo {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    object-fit: contain;
+    padding: 4px;
+    border-radius: 10px;
+    background: #faf9f4;
   }
 
   a, button {

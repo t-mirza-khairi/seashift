@@ -6,6 +6,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
+  import Card from "../components/ui/Card.svelte";
+  import Badge from "../components/ui/Badge.svelte";
+  import Button from "../components/ui/Button.svelte";
   import NoticeUploadDropzone from "../components/notices/NoticeUploadDropzone.svelte";
   import NoticeReviewForm from "../components/notices/NoticeReviewForm.svelte";
   import type { AuthSession } from "../lib/api/auth";
@@ -180,47 +183,42 @@
   });
 </script>
 
-<div class="space-y-6">
-  <!-- Header -->
+<div class="grid grid-cols-1 gap-5">
+  <!-- Header seksi Maklumat Pelayaran -->
   <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
     <div>
-      <h1 class="text-2xl font-bold tracking-tight text-[#0F172A]">
+      <h2 class="text-lg font-bold tracking-tight text-[var(--ss-coastal)]">
         Unggah Maklumat Pelayaran
-      </h1>
-      <p class="mt-1 text-sm text-[#64748B]">
+      </h2>
+      <p class="mt-1 text-sm text-[var(--ss-muted)]">
         {operatorName} · Unggah surat penutupan KSOP/Syahbandar, koreksi hasil bacaan, lalu konfirmasi menjadi Pemicu.
       </p>
     </div>
 
     {#if usingMockData}
-      <span
-        class="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1 text-xs font-medium text-[#475569]"
-      >
-        <span class="h-1.5 w-1.5 rounded-full bg-[#176B73]"></span>
-        Mode simulasi (kontrak OpenAPI)
-      </span>
+      <Badge tone="info">Mode simulasi</Badge>
     {/if}
   </div>
 
   <!-- Stepper -->
   <ol
     aria-label="Tahapan unggah Maklumat Pelayaran"
-    class="grid grid-cols-1 gap-2 sm:grid-cols-3"
+    class="grid grid-cols-1 gap-3 sm:grid-cols-3"
   >
     {#each stepperItems as item (item.step)}
       <li
-        class="flex items-center gap-3 rounded-xl border px-4 py-3 {item.done
-          ? 'border-[#A7F3D0] bg-[#ECFDF5]/60'
+        class="flex items-center gap-3 rounded-[16px] border px-4 py-3.5 transition-colors {item.done
+          ? 'border-[#b9e2cb] bg-[#e7f5ec]'
           : item.current
-            ? 'border-[#176B73] bg-[#F0F7F7]/60'
-            : 'border-[#E5E7EB] bg-white'}"
+            ? 'border-[var(--ss-ocean)] bg-[#eef7f5]'
+            : 'border-[var(--ss-line)] bg-[var(--ss-surface)]'}"
       >
         <span
           class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold {item.done
-            ? 'bg-[#059669] text-white'
+            ? 'bg-[var(--ss-success)] text-white'
             : item.current
-              ? 'bg-[#176B73] text-white'
-              : 'border border-[#CBD5E1] bg-white text-[#64748B]'}"
+              ? 'bg-[var(--ss-ocean)] text-white'
+              : 'border border-[var(--ss-line)] bg-white text-[var(--ss-muted)]'}"
         >
           {#if item.done}
             <DashboardIcon name="check" size={14} />
@@ -229,10 +227,10 @@
           {/if}
         </span>
         <div class="min-w-0">
-          <p class="truncate text-xs font-semibold text-[#0F172A]">
+          <p class="truncate text-xs font-bold text-[var(--ss-coastal)]">
             {item.title}
           </p>
-          <p class="truncate text-[11px] text-[#64748B]">{item.desc}</p>
+          <p class="truncate text-[11px] text-[var(--ss-muted)]">{item.desc}</p>
         </div>
       </li>
     {/each}
@@ -241,66 +239,55 @@
   {#if errorMessage}
     <div
       role="alert"
-      class="flex items-start justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#B91C1C]"
+      class="flex items-start justify-between gap-3 rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-[#ffeded] px-4 py-3 text-xs font-medium text-[#a63737]"
     >
       <div class="flex items-start gap-2">
         <DashboardIcon name="alert" size={16} class="mt-0.5 shrink-0" />
         <span>{errorMessage}</span>
       </div>
-      <button
-        type="button"
+      <Button
+        size="sm"
+        variant="ghost"
         aria-label="Tutup pesan error"
         onclick={() => (errorMessage = null)}
-        class="rounded p-0.5 text-[#B91C1C] hover:bg-white/60"
       >
         <DashboardIcon name="close" size={14} />
-      </button>
+      </Button>
     </div>
   {/if}
 
   {#if confirmedCaseId}
-    <section
-      aria-label="Maklumat Pelayaran dikonfirmasi"
-      class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-5"
-    >
+    <Card class="!border-[#b9e2cb] !bg-[#e7f5ec]">
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex items-start gap-3">
           <div
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#059669] text-white"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--ss-radius-control)] bg-[var(--ss-success)] text-white"
           >
             <DashboardIcon name="check" size={18} />
           </div>
           <div>
-            <h2 class="text-sm font-semibold text-[#065F46]">
+            <h3 class="text-sm font-bold text-[#216843]">
               Maklumat Pelayaran dikonfirmasi &amp; Kasus dibuka
-            </h2>
-            <p class="mt-1 text-xs text-[#047857]">
+            </h3>
+            <p class="mt-1 text-xs text-[#216843]/90">
               Kasus <span class="font-mono font-semibold">{confirmedCaseId}</span> telah dibuat. Agen mulai menyusun Opsi Trip dan Simulasi Kas untuk Trip Terdampak.
             </p>
           </div>
         </div>
 
         <div class="flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onclick={handleClearFile}
-            class="rounded-lg border border-[#A7F3D0] bg-white px-3.5 py-2 text-xs font-medium text-[#065F46] transition-colors hover:bg-[#F0FDF4]"
-          >
+          <Button size="sm" variant="secondary" onclick={handleClearFile}>
             Unggah Maklumat lain
-          </button>
+          </Button>
           {#if onOpenCase}
-            <button
-              type="button"
-              onclick={() => onOpenCase(confirmedCaseId!)}
-              class="inline-flex items-center gap-1.5 rounded-lg bg-[#176B73] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#12565D]"
-            >
+            <Button size="sm" onclick={() => onOpenCase(confirmedCaseId!)}>
               <span>Buka Kasus di Persetujuan</span>
               <DashboardIcon name="arrow-up-right" size={15} />
-            </button>
+            </Button>
           {/if}
         </div>
       </div>
-    </section>
+    </Card>
   {/if}
 
   <!-- Langkah 1: Unggah -->
@@ -316,12 +303,11 @@
   <!-- Langkah 2: Koreksi & Konfirmasi -->
   {#if draft}
     {#if loadingDestinations}
-      <div
-        role="status"
-        class="rounded-xl border border-[#E5E7EB] bg-white p-5 text-xs text-[#64748B]"
-      >
-        Memuat daftar Destinasi Operator...
-      </div>
+      <Card>
+        <p role="status" class="text-xs text-[var(--ss-muted)]">
+          Memuat daftar Destinasi Operator...
+        </p>
+      </Card>
     {:else}
       <NoticeReviewForm
         noticeId={draft.id}

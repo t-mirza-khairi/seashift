@@ -4,6 +4,9 @@
 -->
 <script lang="ts">
   import DashboardIcon from "../icons/DashboardIcon.svelte";
+  import Card from "../ui/Card.svelte";
+  import Badge from "../ui/Badge.svelte";
+  import Button from "../ui/Button.svelte";
   import {
     VESSEL_TYPE_OPTIONS,
     validateNoticeCorrection,
@@ -95,41 +98,28 @@
   }
 </script>
 
-<section
-  aria-label="Koreksi Hasil Bacaan Maklumat"
-  class="rounded-xl border border-[#E5E7EB] bg-white p-5"
->
+<Card>
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div>
-      <h2 class="text-sm font-semibold text-[#0F172A]">
+      <h3 class="text-sm font-bold text-[var(--ss-coastal)]">
         2. Periksa &amp; Koreksi Hasil Bacaan
-      </h2>
-      <p class="mt-0.5 text-xs text-[#64748B]">
-        ID Draf: <span class="font-mono text-[#334155]">{noticeId}</span>. Ubah field yang kurang tepat sebelum konfirmasi.
+      </h3>
+      <p class="mt-0.5 text-xs text-[var(--ss-muted)]">
+        ID Draf: <span class="font-mono text-[var(--ss-coastal)]">{noticeId}</span>. Ubah field yang kurang tepat sebelum konfirmasi.
       </p>
     </div>
 
     {#if confidence === "low"}
-      <span
-        class="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#92400E]"
-      >
-        <DashboardIcon name="alert" size={14} />
-        <span>Keyakinan rendah — periksa teliti</span>
-      </span>
+      <Badge tone="warning">Keyakinan rendah — periksa teliti</Badge>
     {:else if confidence === "high"}
-      <span
-        class="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]"
-      >
-        <DashboardIcon name="check" size={14} />
-        <span>Keyakinan tinggi</span>
-      </span>
+      <Badge tone="success">Keyakinan tinggi</Badge>
     {/if}
   </div>
 
   {#if confidence === "low"}
     <div
       role="status"
-      class="mt-4 flex items-start gap-2.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E]"
+      class="mt-4 flex items-start gap-2.5 rounded-[var(--ss-radius-control)] border border-[#f5dfa6] bg-[#fff4da] px-4 py-3 text-xs text-[#885311]"
     >
       <DashboardIcon name="alert" size={16} class="mt-0.5 shrink-0" />
       <p>
@@ -141,24 +131,24 @@
   <form onsubmit={handleSubmit} class="mt-5 space-y-6">
     <!-- Destinasi yang ditutup -->
     <fieldset disabled={confirming || confirmed}>
-      <legend class="text-xs font-semibold text-[#334155]">
+      <legend class="text-xs font-semibold text-[var(--ss-coastal)]">
         Destinasi yang ditutup
       </legend>
-      <p class="mt-0.5 text-[11px] text-[#64748B]">
+      <p class="mt-0.5 text-[11px] text-[var(--ss-muted)]">
         Centang Destinasi Operator yang terdampak penutupan pada Maklumat Pelayaran.
       </p>
 
       {#if destinations.length === 0}
-        <p class="mt-2 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#64748B]">
+        <p class="mt-2 rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-[var(--ss-warm)] px-3.5 py-2.5 text-xs text-[var(--ss-muted)]">
           Belum ada Destinasi terdaftar untuk Operator ini.
         </p>
       {:else}
-        <div class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div class="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {#each destinationItems as { dest, checked } (dest.id)}
             <label
-              class="flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors {checked
-                ? 'border-[#176B73] bg-[#F0F7F7]/60'
-                : 'border-[#E5E7EB] bg-white hover:border-[#CBD5E1]'} {confirming ||
+              class="flex cursor-pointer items-start gap-2.5 rounded-[var(--ss-radius-control)] border p-3 transition-colors {checked
+                ? 'border-[var(--ss-ocean)] bg-[#eef7f5]'
+                : 'border-[var(--ss-line)] bg-white hover:border-[var(--ss-aqua)]'} {confirming ||
               confirmed
                 ? 'cursor-not-allowed opacity-70'
                 : ''}"
@@ -167,13 +157,13 @@
                 type="checkbox"
                 {checked}
                 onchange={() => toggleDestination(dest.id)}
-                class="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] accent-[#176B73]"
+                class="mt-0.5 h-4 w-4 rounded border-[var(--ss-line)] accent-[var(--ss-ocean)]"
               />
               <span class="min-w-0">
-                <span class="block text-sm font-medium text-[#0F172A]">
+                <span class="block text-sm font-semibold text-[var(--ss-coastal)]">
                   {dest.name}
                 </span>
-                <span class="block text-[11px] text-[#64748B]">
+                <span class="block text-[11px] text-[var(--ss-muted)]">
                   Kode Perairan: {dest.sea_area_code}
                 </span>
               </span>
@@ -185,19 +175,19 @@
 
     <!-- Jenis Kapal yang ditutup -->
     <fieldset disabled={confirming || confirmed}>
-      <legend class="text-xs font-semibold text-[#334155]">
+      <legend class="text-xs font-semibold text-[var(--ss-coastal)]">
         Jenis Kapal yang dilarang berlayar
       </legend>
-      <p class="mt-0.5 text-[11px] text-[#64748B]">
+      <p class="mt-0.5 text-[11px] text-[var(--ss-muted)]">
         Kosongkan bila larangan berlaku untuk semua Kapal yang menuju Destinasi terpilih, atau pilih jenis Kapal tertentu.
       </p>
 
-      <div class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div class="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {#each vesselTypeItems as { option, checked } (option.value)}
           <label
-            class="flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors {checked
-              ? 'border-[#176B73] bg-[#F0F7F7]/60'
-              : 'border-[#E5E7EB] bg-white hover:border-[#CBD5E1]'} {confirming ||
+            class="flex cursor-pointer items-start gap-2.5 rounded-[var(--ss-radius-control)] border p-3 transition-colors {checked
+              ? 'border-[var(--ss-ocean)] bg-[#eef7f5]'
+              : 'border-[var(--ss-line)] bg-white hover:border-[var(--ss-aqua)]'} {confirming ||
             confirmed
               ? 'cursor-not-allowed opacity-70'
               : ''}"
@@ -206,13 +196,13 @@
               type="checkbox"
               {checked}
               onchange={() => toggleVesselType(option.value)}
-              class="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] accent-[#176B73]"
+              class="mt-0.5 h-4 w-4 rounded border-[var(--ss-line)] accent-[var(--ss-ocean)]"
             />
             <span class="min-w-0">
-              <span class="block text-sm font-medium text-[#0F172A]">
+              <span class="block text-sm font-semibold text-[var(--ss-coastal)]">
                 {option.label}
               </span>
-              <span class="block text-[11px] text-[#64748B]">
+              <span class="block text-[11px] text-[var(--ss-muted)]">
                 {option.description}
               </span>
             </span>
@@ -226,7 +216,7 @@
       <div>
         <label
           for="notice-valid-from"
-          class="block text-xs font-semibold text-[#334155]"
+          class="block text-xs font-semibold text-[var(--ss-coastal)]"
         >
           Berlaku mulai
         </label>
@@ -236,14 +226,14 @@
           bind:value={validFromLocal}
           disabled={confirming || confirmed}
           required
-          class="mt-1.5 h-10 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm text-[#0F172A] focus:border-[#176B73] focus:outline-none disabled:bg-[#F8FAFC]"
+          class="mt-1.5 h-10 w-full rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3 text-sm text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none disabled:bg-[var(--ss-warm)]"
         />
       </div>
 
       <div>
         <label
           for="notice-valid-until"
-          class="block text-xs font-semibold text-[#334155]"
+          class="block text-xs font-semibold text-[var(--ss-coastal)]"
         >
           Berlaku sampai
         </label>
@@ -253,7 +243,7 @@
           bind:value={validUntilLocal}
           disabled={confirming || confirmed}
           required
-          class="mt-1.5 h-10 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 text-sm text-[#0F172A] focus:border-[#176B73] focus:outline-none disabled:bg-[#F8FAFC]"
+          class="mt-1.5 h-10 w-full rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3 text-sm text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none disabled:bg-[var(--ss-warm)]"
         />
       </div>
     </div>
@@ -261,7 +251,7 @@
     {#if validationError && !confirmed}
       <div
         role="alert"
-        class="flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#B91C1C]"
+        class="flex items-center gap-2 rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-[#ffeded] px-3.5 py-2.5 text-xs font-medium text-[#a63737]"
       >
         <DashboardIcon name="alert" size={15} class="shrink-0" />
         <span>{validationError}</span>
@@ -270,32 +260,33 @@
 
     <!-- Ringkasan & tombol konfirmasi -->
     <div
-      class="flex flex-col gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center sm:justify-between"
+      class="flex flex-col gap-3 rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-[var(--ss-warm)] p-4 sm:flex-row sm:items-center sm:justify-between"
     >
-      <p class="text-xs text-[#475569]">
-        Setelah dikonfirmasi, Maklumat Pelayaran resmi menjadi <strong class="text-[#0F172A]">Pemicu</strong> dan sistem akan mencari Trip Terdampak untuk membuka Kasus.
+      <p class="text-xs text-[var(--ss-muted)]">
+        Setelah dikonfirmasi, Maklumat Pelayaran resmi menjadi <strong class="text-[var(--ss-coastal)]">Pemicu</strong> dan sistem akan mencari Trip Terdampak untuk membuka Kasus.
       </p>
 
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         {#if !confirmed}
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             onclick={onResetToParsed}
             disabled={confirming}
-            class="rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-medium text-[#334155] transition-colors hover:bg-[#F1F5F9] disabled:opacity-50"
           >
             Reset ke hasil bacaan
-          </button>
-          <button
+          </Button>
+          <Button
+            size="sm"
             type="submit"
+            loading={confirming}
             disabled={!canConfirm}
-            class="inline-flex items-center gap-1.5 rounded-lg bg-[#176B73] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#12565D] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <DashboardIcon name="check" size={15} />
             <span>{confirming ? "Mengonfirmasi..." : "Konfirmasi & Buka Kasus"}</span>
-          </button>
+          </Button>
         {/if}
       </div>
     </div>
   </form>
-</section>
+</Card>

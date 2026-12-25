@@ -5,6 +5,9 @@
 -->
 <script lang="ts">
   import DashboardIcon from "../icons/DashboardIcon.svelte";
+  import Card from "../ui/Card.svelte";
+  import Badge from "../ui/Badge.svelte";
+  import Button from "../ui/Button.svelte";
   import {
     formatFileSize,
     NOTICE_FILE_ACCEPT,
@@ -90,24 +93,17 @@
   }
 </script>
 
-<section
-  aria-label="Unggah Maklumat Pelayaran"
-  class="rounded-xl border border-[#E5E7EB] bg-white p-5"
->
+<Card>
   <div class="flex flex-wrap items-start justify-between gap-2">
     <div>
-      <h2 class="text-sm font-semibold text-[#0F172A]">
+      <h3 class="text-sm font-bold text-[var(--ss-coastal)]">
         1. Unggah Berkas Maklumat Pelayaran
-      </h2>
-      <p class="mt-0.5 text-xs text-[#64748B]">
+      </h3>
+      <p class="mt-0.5 text-xs text-[var(--ss-muted)]">
         Foto atau PDF surat KSOP/Syahbandar akan dibaca sistem sebelum Anda mengonfirmasinya menjadi Pemicu.
       </p>
     </div>
-    <span
-      class="inline-flex items-center rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#475569]"
-    >
-      JPG · PNG · WebP · PDF (maks. 10 MB)
-    </span>
+    <Badge tone="neutral">JPG · PNG · WebP · PDF (maks. 10 MB)</Badge>
   </div>
 
   <input
@@ -133,28 +129,28 @@
       ondrop={handleDrop}
       ondragover={handleDragOver}
       ondragleave={handleDragLeave}
-      class="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors {dragActive
-        ? 'border-[#176B73] bg-[#F0F7F7]'
-        : 'border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#176B73] hover:bg-[#F0F7F7]/50'} {disabled ||
+      class="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-[16px] border-2 border-dashed px-6 py-10 text-center transition-colors {dragActive
+        ? 'border-[var(--ss-ocean)] bg-[#eef7f5]'
+        : 'border-[var(--ss-line)] bg-[var(--ss-warm)] hover:border-[var(--ss-aqua)] hover:bg-[#eef7f5]/60'} {disabled ||
       uploading
         ? 'pointer-events-none opacity-60'
         : ''}"
     >
       <div
-        class="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#176B73]"
+        class="flex h-12 w-12 items-center justify-center rounded-[var(--ss-radius-control)] bg-[var(--ss-mint)] text-[var(--ss-ocean)]"
       >
         <DashboardIcon name="document" size={22} />
       </div>
-      <p class="mt-3 text-sm font-semibold text-[#0F172A]">
+      <p class="mt-3 text-sm font-semibold text-[var(--ss-coastal)]">
         Tarik berkas ke sini atau klik untuk memilih
       </p>
-      <p class="mt-1 text-xs text-[#64748B]">
+      <p class="mt-1 text-xs text-[var(--ss-muted)]">
         Pastikan tulisan lokasi penutupan, jenis Kapal, dan tanggal berlaku terbaca jelas.
       </p>
     </div>
   {:else}
     <div
-      class="mt-4 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4"
+      class="mt-4 rounded-[16px] border border-[var(--ss-line)] bg-[var(--ss-warm)] p-4"
     >
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex min-w-0 items-center gap-3">
@@ -162,21 +158,21 @@
             <img
               src={previewUrl}
               alt="Pratinjau Maklumat Pelayaran"
-              class="h-16 w-16 shrink-0 rounded-lg border border-[#E2E8F0] bg-white object-cover"
+              class="h-16 w-16 shrink-0 rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white object-cover"
             />
           {:else}
             <div
-              class="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#176B73]"
+              class="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--ss-radius-control)] bg-[var(--ss-mint)] text-[var(--ss-ocean)]"
             >
               <DashboardIcon name="document" size={26} />
             </div>
           {/if}
 
           <div class="min-w-0">
-            <p class="truncate text-sm font-semibold text-[#0F172A]">
+            <p class="truncate text-sm font-semibold text-[var(--ss-coastal)]">
               {selectedFile.name}
             </p>
-            <p class="mt-0.5 text-xs text-[#64748B]">
+            <p class="mt-0.5 text-xs text-[var(--ss-muted)]">
               {selectedFile.type === "application/pdf" ? "Dokumen PDF" : "Gambar Maklumat"} · {formatFileSize(
                 selectedFile.size,
               )}
@@ -185,39 +181,39 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             onclick={openFilePicker}
             disabled={uploading || disabled}
-            class="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:bg-[#F1F5F9] disabled:opacity-50"
           >
             Ganti berkas
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
             onclick={() => {
               localError = null;
               onClear();
             }}
             disabled={uploading || disabled}
-            class="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#64748B] transition-colors hover:text-[#B91C1C] disabled:opacity-50"
           >
             Hapus
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            size="sm"
+            loading={uploading}
+            disabled={disabled}
             onclick={onUpload}
-            disabled={uploading || disabled}
-            class="inline-flex items-center gap-1.5 rounded-lg bg-[#176B73] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#12565D] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <DashboardIcon name="agent" size={15} />
             <span>{uploading ? "Membaca Maklumat..." : "Baca Maklumat"}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
       {#if isImage && previewUrl}
-        <div class="mt-4 overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
+        <div class="mt-4 overflow-hidden rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white">
           <img
             src={previewUrl}
             alt="Pratinjau lengkap Maklumat Pelayaran"
@@ -231,10 +227,10 @@
   {#if localError}
     <div
       role="alert"
-      class="mt-3 flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#B91C1C]"
+      class="mt-3 flex items-center gap-2 rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-[#ffeded] px-3.5 py-2.5 text-xs font-medium text-[#a63737]"
     >
       <DashboardIcon name="alert" size={15} class="shrink-0" />
       <span>{localError}</span>
     </div>
   {/if}
-</section>
+</Card>

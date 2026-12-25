@@ -5,6 +5,8 @@
 -->
 <script lang="ts">
   import DashboardIcon from "../icons/DashboardIcon.svelte";
+  import Card from "../ui/Card.svelte";
+  import Badge from "../ui/Badge.svelte";
   import {
     formatDateTimeId,
     formatRupiah,
@@ -29,64 +31,57 @@
 
   const shortTripCode = $derived(trip.trip_id.slice(0, 8).toUpperCase());
 
-  function optionBadgeClass(kind: TripOptionKind): string {
+  function optionBadgeTone(kind: TripOptionKind): "success" | "info" | "warning" | "danger" {
     switch (kind) {
       case "swap_vessel":
-        return "border-[#CCFBF1] bg-[#F0FDFA] text-[#115E59]";
+        return "success";
       case "reroute":
-        return "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]";
+        return "info";
       case "postpone":
-        return "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]";
+        return "warning";
       case "cancel":
-        return "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]";
+        return "danger";
     }
   }
 </script>
 
-<section
-  aria-label="Trip Terdampak {index + 1}"
-  class="rounded-xl border border-[#E5E7EB] bg-white"
->
+<Card class="!p-0 overflow-hidden">
   <div
-    class="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-5 py-4"
+    class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ss-line)] px-5 py-4"
   >
     <div class="flex items-center gap-3">
       <div
-        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] text-[#176B73]"
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--ss-radius-control)] bg-[var(--ss-mint)] text-[var(--ss-ocean)]"
       >
         <DashboardIcon name="ship" size={18} />
       </div>
       <div>
-        <h3 class="text-sm font-semibold text-[#0F172A]">
+        <h3 class="text-sm font-bold text-[var(--ss-coastal)]">
           Trip Terdampak #{index + 1}
-          <span class="ml-1 font-mono text-xs font-normal text-[#64748B]">
+          <span class="ml-1 font-mono text-xs font-normal text-[var(--ss-muted)]">
             ({shortTripCode})
           </span>
         </h3>
-        <p class="mt-0.5 text-xs text-[#64748B] tabular-nums">
+        <p class="mt-0.5 text-xs text-[var(--ss-muted)] tabular-nums">
           Keberangkatan awal: {formatDateTimeId(trip.departure_at)}
         </p>
       </div>
     </div>
 
-    <span
-      class="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#475569]"
-    >
-      Nominal terkunci (read-only)
-    </span>
+    <Badge tone="neutral">Nominal terkunci (read-only)</Badge>
   </div>
 
   {#if trip.options.length === 0}
-    <div class="px-5 py-6 text-xs text-[#64748B]">
+    <div class="px-5 py-6 text-xs text-[var(--ss-muted)]">
       Belum ada Opsi Trip yang dihasilkan agen untuk Trip ini.
     </div>
   {:else}
     <div class="space-y-3 p-5" role="radiogroup" aria-label="Pilihan Opsi Trip">
       {#each trip.options as option (option.id)}
         <div
-          class="rounded-xl border p-4 transition-colors {selectedOptionId === option.id
-            ? 'border-[#176B73] bg-[#F0F7F7]/50 ring-1 ring-[#176B73]/20'
-            : 'border-[#E5E7EB] bg-white'}"
+          class="rounded-[16px] border p-4 transition-colors {selectedOptionId === option.id
+            ? 'border-[var(--ss-ocean)] bg-[#eef7f5] ring-1 ring-[var(--ss-ocean)]/20'
+            : 'border-[var(--ss-line)] bg-white'}"
         >
           <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div class="flex items-start gap-3">
@@ -97,11 +92,11 @@
                   id="option-{option.id}"
                   checked={selectedOptionId === option.id}
                   onchange={() => onSelectOption?.(trip.trip_id, option.id)}
-                  class="mt-1 h-4 w-4 cursor-pointer accent-[#176B73]"
+                  class="mt-1 h-4 w-4 cursor-pointer accent-[var(--ss-ocean)]"
                 />
               {:else if selectedOptionId === option.id}
                 <span
-                  class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#176B73] text-white"
+                  class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--ss-ocean)] text-white"
                   title="Keputusan Trip terpilih"
                 >
                   <DashboardIcon name="check" size={12} />
@@ -110,16 +105,12 @@
 
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span
-                    class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold {optionBadgeClass(
-                      option.kind,
-                    )}"
-                  >
+                  <Badge tone={optionBadgeTone(option.kind)}>
                     {optionKindLabel(option.kind)}
-                  </span>
+                  </Badge>
 
                   {#if selectedOptionId === option.id}
-                    <span class="text-[11px] font-semibold text-[#176B73]">
+                    <span class="text-[11px] font-semibold text-[var(--ss-ocean)]">
                       {trip.decision === option.id
                         ? "Keputusan Trip disahkan"
                         : "Dipilih Owner"}
@@ -130,18 +121,18 @@
                 {#if canSelect}
                   <label
                     for="option-{option.id}"
-                    class="mt-1.5 block cursor-pointer text-sm font-medium text-[#0F172A]"
+                    class="mt-1.5 block cursor-pointer text-sm font-semibold text-[var(--ss-coastal)]"
                   >
                     {option.summary}
                   </label>
                 {:else}
-                  <p class="mt-1.5 text-sm font-medium text-[#0F172A]">
+                  <p class="mt-1.5 text-sm font-semibold text-[var(--ss-coastal)]">
                     {option.summary}
                   </p>
                 {/if}
 
                 {#if option.new_departure_at}
-                  <p class="mt-1 text-xs text-[#64748B] tabular-nums">
+                  <p class="mt-1 text-xs text-[var(--ss-muted)] tabular-nums">
                     Jadwal baru: {formatDateTimeId(option.new_departure_at)}
                   </p>
                 {/if}
@@ -150,19 +141,19 @@
           </div>
 
           <!-- Simulasi Kas (nominal read-only, tidak bisa diedit) -->
-          <div class="mt-4 overflow-x-auto rounded-lg border border-[#E5E7EB] bg-white">
+          <div class="mt-4 overflow-x-auto rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white">
             <table class="w-full min-w-[440px] text-left text-xs">
               <thead>
-                <tr class="border-b border-[#E5E7EB] bg-[#F8FAFC] text-[#64748B]">
+                <tr class="border-b border-[var(--ss-line)] bg-[var(--ss-warm)] text-[var(--ss-muted)]">
                   <th class="px-3 py-2 font-semibold">Simulasi Kas</th>
                   <th class="px-3 py-2 text-right font-semibold">Kas ditahan</th>
                   <th class="px-3 py-2 text-right font-semibold">Kas keluar</th>
                   <th class="px-3 py-2 text-right font-semibold">Biaya Vendor hangus</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-[#F1F5F9] tabular-nums text-[#0F172A]">
+              <tbody class="divide-y divide-[var(--ss-line)] tabular-nums text-[var(--ss-coastal)]">
                 <tr>
-                  <td class="px-3 py-2 font-medium text-[#334155]">Semua ikut</td>
+                  <td class="px-3 py-2 font-medium text-[var(--ss-muted)]">Semua ikut</td>
                   <td class="px-3 py-2 text-right">
                     {formatRupiah(option.cash_simulation.all_join.held)}
                   </td>
@@ -173,8 +164,8 @@
                     {formatRupiah(option.cash_simulation.all_join.vendor_lost)}
                   </td>
                 </tr>
-                <tr class="bg-[#FAFAFA]">
-                  <td class="px-3 py-2 font-medium text-[#334155]">Campuran perkiraan</td>
+                <tr class="bg-[var(--ss-warm)]/60">
+                  <td class="px-3 py-2 font-medium text-[var(--ss-coastal)]">Campuran perkiraan</td>
                   <td class="px-3 py-2 text-right font-semibold">
                     {formatRupiah(option.cash_simulation.mixed.held)}
                   </td>
@@ -186,7 +177,7 @@
                   </td>
                 </tr>
                 <tr>
-                  <td class="px-3 py-2 font-medium text-[#334155]">Semua refund</td>
+                  <td class="px-3 py-2 font-medium text-[var(--ss-muted)]">Semua refund</td>
                   <td class="px-3 py-2 text-right">
                     {formatRupiah(option.cash_simulation.all_refund.held)}
                   </td>
@@ -204,4 +195,4 @@
       {/each}
     </div>
   {/if}
-</section>
+</Card>

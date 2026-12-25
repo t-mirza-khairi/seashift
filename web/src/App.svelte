@@ -5,6 +5,7 @@
   import RegisterPage from "./pages/RegisterPage.svelte";
   import DashboardPage from "./pages/DashboardPage.svelte";
   import OptionLinkPage from "./pages/OptionLinkPage.svelte";
+  import JoinPage from "./pages/JoinPage.svelte";
   import { authStore } from "./lib/stores/auth.svelte";
 
   // Sementara false selama pengembangan UI dashboard; ubah ke true saat proteksi login siap diaktifkan.
@@ -83,6 +84,8 @@
       document.title = "Masuk — Seashift";
     } else if (currentPath === "/daftar" || currentPath === "/register") {
       document.title = "Daftar — Seashift";
+    } else if (currentPath === "/join") {
+      document.title = "Terima Undangan — Seashift";
     } else if (!isDashboard && !optionToken) {
       document.title = "Seashift";
     }
@@ -112,6 +115,8 @@
       onLogout={handleLogout}
     />
   {/if}
+{:else if currentPath === "/join"}
+  <JoinPage onNavigate={navigate} />
 {:else}
   <LandingPage onNavigate={navigate} />
 {/if}

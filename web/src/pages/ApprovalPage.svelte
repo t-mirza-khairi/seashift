@@ -6,6 +6,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
+  import Card from "../components/ui/Card.svelte";
+  import Badge from "../components/ui/Badge.svelte";
+  import Button from "../components/ui/Button.svelte";
   import TripOptionCard from "../components/approval/TripOptionCard.svelte";
   import ApprovalActionPanel from "../components/approval/ApprovalActionPanel.svelte";
   import type { AuthSession, UserRole } from "../lib/api/auth";
@@ -21,17 +24,39 @@
     submitCase,
     triggerKindLabel,
     type CaseDetail,
+    type CaseStatus,
     type CaseSummary,
     type DataSource,
   } from "../lib/api/cases";
 
   let {
     session = null,
+    role,
     initialCaseId = null,
   }: {
     session?: AuthSession | null;
+    role?: UserRole;
     initialCaseId?: string | null;
   } = $props();
+
+  type BadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
+
+  function statusTone(status: CaseStatus): BadgeTone {
+    switch (status) {
+      case "draft":
+        return "neutral";
+      case "submitted":
+        return "warning";
+      case "approved":
+      case "awaiting_responses":
+        return "info";
+      case "done":
+        return "success";
+      case "rejected":
+      case "needs_manual_handling":
+        return "danger";
+    }
+  }
 
   let cases = $state<CaseSummary[]>([]);
   let selectedCaseId = $state<string | null>(null);
@@ -44,9 +69,8 @@
   let errorMessage = $state<string | null>(null);
   let feedbackMessage = $state<string | null>(null);
 
-  // Hanya dipakai saat belum masuk (mode simulasi) agar kedua peran bisa diuji di UI.
-  let previewRole = $state<UserRole>("owner");
-  const effectiveRole = $derived<UserRole>(session?.user.role ?? previewRole);
+  // Ikuti peran dari sesi atau pengalih peran demo di topbar V4.
+  const effectiveRole = $derived<UserRole>(session?.user.role ?? role ?? "owner");
 
   let selectedDecisions = $state<Record<string, string>>({});
   let responseDeadlineInput = $state("");
@@ -252,146 +276,96 @@
   });
 </script>
 
-<div class="space-y-6">
-  <!-- Header -->
-  <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-    <div>
-      <div class="flex flex-wrap items-center gap-2">
-        <h1 class="text-2xl font-bold tracking-tight text-[#0F172A]">
-          Persetujuan Kasus
-        </h1>
-        <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium {dataSource ===
-          'api'
-            ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
-            : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]'}"
-        >
-          <span
-            class="h-1.5 w-1.5 rounded-full {dataSource === 'api'
-              ? 'bg-[#059669]'
-              : 'bg-[#0284C7]'}"
-          ></span>
-          {dataSource === "api" ? "Terhubung ke API" : "Data mock (kontrak #5)"}
-        </span>
-      </div>
-      <p class="mt-1 text-sm text-[#64748B]">
-        Tinjau Opsi Trip, periksa Simulasi Kas terkunci, lalu ajukan atau sahkan Keputusan Trip.
-      </p>
-    </div>
-
-    {#if session === null}
-      <div
-        class="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-1 text-xs"
-        role="group"
-        aria-label="Pratinjau peran simulasi"
-      >
-        <span class="px-2 font-medium text-[#64748B]">Pratinjau peran:</span>
-        <button
-          type="button"
-          onclick={() => (previewRole = "owner")}
-          class="rounded-md px-2.5 py-1 font-medium transition-colors {previewRole ===
-          'owner'
-            ? 'bg-white text-[#176B73] shadow-xs'
-            : 'text-[#64748B] hover:text-[#0F172A]'}"
-        >
-          Owner
-        </button>
-        <button
-          type="button"
-          onclick={() => (previewRole = "admin_ops")}
-          class="rounded-md px-2.5 py-1 font-medium transition-colors {previewRole ===
-          'admin_ops'
-            ? 'bg-white text-[#176B73] shadow-xs'
-            : 'text-[#64748B] hover:text-[#0F172A]'}"
-        >
-          Admin Ops
-        </button>
-      </div>
-    {/if}
+<div class="grid grid-cols-1 gap-5">
+  <!-- Ringkasan & status sumber data -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <p class="text-sm text-[var(--ss-muted)]">
+      Tinjau Opsi Trip, periksa Simulasi Kas terkunci, lalu ajukan atau sahkan Keputusan Trip.
+    </p>
+    <Badge tone={dataSource === "api" ? "success" : "info"}>
+      {dataSource === "api" ? "Terhubung ke API" : "Data simulasi"}
+    </Badge>
   </div>
 
   {#if feedbackMessage}
     <div
       role="status"
-      class="flex items-center justify-between gap-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-xs font-medium text-[#065F46]"
+      class="flex items-center justify-between gap-3 rounded-[var(--ss-radius-control)] border border-[#b9e2cb] bg-[#e7f5ec] px-4 py-3 text-xs font-medium text-[#216843]"
     >
       <span>{feedbackMessage}</span>
-      <button
-        type="button"
+      <Button
+        size="sm"
+        variant="ghost"
         aria-label="Tutup pesan"
         onclick={() => (feedbackMessage = null)}
-        class="rounded p-1 hover:bg-white/60"
       >
         <DashboardIcon name="close" size={14} />
-      </button>
+      </Button>
     </div>
   {/if}
 
   {#if errorMessage}
     <div
       role="alert"
-      class="flex items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#991B1B]"
+      class="flex items-center justify-between gap-3 rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-[#ffeded] px-4 py-3 text-xs font-medium text-[#a63737]"
     >
       <span>{errorMessage}</span>
-      <button
-        type="button"
+      <Button
+        size="sm"
+        variant="ghost"
         aria-label="Tutup pesan galat"
         onclick={() => (errorMessage = null)}
-        class="rounded p-1 hover:bg-white/60"
       >
         <DashboardIcon name="close" size={14} />
-      </button>
+      </Button>
     </div>
   {/if}
 
-  <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+  <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
     <!-- Daftar Kasus -->
     <aside class="lg:col-span-4">
-      <div class="rounded-xl border border-[#E5E7EB] bg-white">
+      <Card class="!p-0 overflow-hidden">
         <div
-          class="flex items-center justify-between border-b border-[#E5E7EB] px-4 py-3.5"
+          class="flex items-center justify-between border-b border-[var(--ss-line)] px-5 py-4"
         >
-          <h2 class="text-sm font-semibold text-[#0F172A]">Daftar Kasus</h2>
-          <span class="text-xs text-[#64748B] tabular-nums">
+          <h2 class="text-sm font-bold text-[var(--ss-coastal)]">Daftar Kasus</h2>
+          <span class="text-xs text-[var(--ss-muted)] tabular-nums">
             {cases.length} Kasus
           </span>
         </div>
 
         {#if loadingList}
-          <div class="px-4 py-8 text-center text-xs text-[#64748B]">
+          <div class="px-5 py-8 text-center text-xs text-[var(--ss-muted)]">
             Memuat daftar Kasus...
           </div>
         {:else if cases.length === 0}
-          <div class="px-4 py-8 text-center text-xs text-[#64748B]">
+          <div class="px-5 py-8 text-center text-xs text-[var(--ss-muted)]">
             Belum ada Kasus yang perlu ditinjau.
           </div>
         {:else}
-          <ul class="divide-y divide-[#F1F5F9]">
+          <ul class="divide-y divide-[var(--ss-line)]">
             {#each casesWithMeta as { item, meta } (item.id)}
               <li>
                 <button
                   type="button"
                   onclick={() => handleSelectCase(item.id)}
-                  class="flex w-full flex-col gap-2 px-4 py-3.5 text-left transition-colors {item.id ===
+                  class="flex w-full flex-col gap-2 px-5 py-4 text-left transition-colors {item.id ===
                   selectedCaseId
-                    ? 'bg-[#F0F7F7]'
-                    : 'hover:bg-[#FAFAFA]'}"
+                    ? 'bg-[#eaf6f3]'
+                    : 'hover:bg-[var(--ss-warm)]'}"
                 >
                   <div class="flex items-center justify-between gap-2">
-                    <span class="font-mono text-xs font-semibold text-[#0F172A]">
+                    <span class="font-mono text-xs font-bold text-[var(--ss-coastal)]">
                       KAS-{item.id.slice(-4).toUpperCase()}
                     </span>
-                    <span
-                      class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium {meta.badgeClass}"
-                    >
-                      <span class="h-1.5 w-1.5 rounded-full {meta.dotClass}"></span>
+                    <Badge tone={statusTone(item.status)}>
                       {meta.label}
-                    </span>
+                    </Badge>
                   </div>
-                  <p class="text-xs font-medium text-[#334155]">
+                  <p class="text-xs font-semibold text-[var(--ss-coastal)]">
                     {triggerKindLabel(item.trigger_kind)}
                   </p>
-                  <p class="text-[11px] text-[#64748B] tabular-nums">
+                  <p class="text-[11px] text-[var(--ss-muted)] tabular-nums">
                     {item.trip_count} Trip Terdampak · {formatDateTimeId(item.created_at)}
                   </p>
                 </button>
@@ -399,42 +373,35 @@
             {/each}
           </ul>
         {/if}
-      </div>
+      </Card>
     </aside>
 
     <!-- Detail Kasus -->
-    <div class="space-y-5 lg:col-span-8">
+    <div class="grid grid-cols-1 gap-5 lg:col-span-8">
       {#if loadingDetail}
-        <div
-          class="rounded-xl border border-[#E5E7EB] bg-white px-6 py-12 text-center text-sm text-[#64748B]"
-        >
+        <Card class="py-12 text-center text-sm text-[var(--ss-muted)]">
           Memuat detail Kasus...
-        </div>
+        </Card>
       {:else if !activeDetail}
-        <div
-          class="rounded-xl border border-[#E5E7EB] bg-white px-6 py-12 text-center text-sm text-[#64748B]"
-        >
+        <Card class="py-12 text-center text-sm text-[var(--ss-muted)]">
           Pilih Kasus di sebelah kiri untuk melihat Opsi Trip dan Simulasi Kas.
-        </div>
+        </Card>
       {:else}
         <!-- Ringkasan Kasus -->
-        <section class="rounded-xl border border-[#E5E7EB] bg-white p-5">
+        <Card>
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-base font-bold text-[#0F172A]">
+                <h2 class="text-base font-bold text-[var(--ss-coastal)]">
                   KAS-{activeDetail.id.slice(-4).toUpperCase()}
                 </h2>
                 {#if activeMeta}
-                  <span
-                    class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium {activeMeta.badgeClass}"
-                  >
-                    <span class="h-1.5 w-1.5 rounded-full {activeMeta.dotClass}"></span>
+                  <Badge tone={statusTone(activeDetail.status)}>
                     {activeMeta.label}
-                  </span>
+                  </Badge>
                 {/if}
               </div>
-              <p class="mt-1 text-xs text-[#64748B]">
+              <p class="mt-1 text-xs text-[var(--ss-muted)]">
                 {#if selectedSummary}
                   Pemicu: {triggerKindLabel(selectedSummary.trigger_kind)} ·
                 {/if}
@@ -444,14 +411,14 @@
 
             {#if activeDetail.response_deadline}
               <div class="text-right text-xs">
-                <p class="text-[#64748B]">Tenggat Jawaban</p>
-                <p class="font-semibold text-[#0F172A] tabular-nums">
+                <p class="text-[var(--ss-muted)]">Tenggat Jawaban</p>
+                <p class="font-semibold text-[var(--ss-coastal)] tabular-nums">
                   {formatDateTimeId(activeDetail.response_deadline)}
                 </p>
               </div>
             {/if}
           </div>
-        </section>
+        </Card>
 
         <!-- Daftar Trip Terdampak & Opsi Trip -->
         {#each activeDetail.trips as trip, i (trip.trip_id)}
@@ -482,30 +449,30 @@
 
         <!-- Pratinjau Outbox jika sudah ada pesan -->
         {#if activeDetail.messages.length > 0}
-          <section class="rounded-xl border border-[#E5E7EB] bg-white p-5">
-            <h3 class="text-sm font-semibold text-[#0F172A]">
+          <Card>
+            <h3 class="text-sm font-bold text-[var(--ss-coastal)]">
               Draf & Riwayat Pesan Outbox ({activeDetail.messages.length})
             </h3>
-            <ul class="mt-3 divide-y divide-[#F1F5F9]">
+            <ul class="mt-3 divide-y divide-[var(--ss-line)]">
               {#each activeDetail.messages as msg (msg.id)}
                 <li class="py-3 first:pt-0 last:pb-0">
                   <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="font-semibold text-[#0F172A]">
+                    <span class="font-semibold text-[var(--ss-coastal)]">
                       {msg.participant_name}
                     </span>
-                    <span class="text-[#64748B]">
+                    <span class="text-[var(--ss-muted)]">
                       {msg.sent_at
                         ? `Terkirim ${formatDateTimeId(msg.sent_at)}`
                         : "Belum dikirim"}
                     </span>
                   </div>
-                  <p class="mt-1 text-xs leading-relaxed text-[#475569]">
+                  <p class="mt-1 text-xs leading-relaxed text-[var(--ss-muted)]">
                     {msg.body}
                   </p>
                 </li>
               {/each}
             </ul>
-          </section>
+          </Card>
         {/if}
       {/if}
     </div>
