@@ -7,6 +7,7 @@ pub mod google_auth;
 pub mod import;
 pub mod master;
 pub mod notice;
+pub mod reschedule;
 pub mod session;
 pub mod storage;
 pub mod tenant;
