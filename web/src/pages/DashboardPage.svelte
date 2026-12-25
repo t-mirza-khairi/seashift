@@ -13,6 +13,7 @@
   import AgentActivityCard from "../components/dashboard/AgentActivityCard.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import ApprovalPage from "./ApprovalPage.svelte";
+  import SailingNoticePage from "./SailingNoticePage.svelte";
   import {
     AGENT_ACTIVITIES,
     DASHBOARD_METRICS,
@@ -39,6 +40,7 @@
   );
 
   let activeNav = $state("dashboard");
+  let activeCaseId = $state<string | null>(null);
   let sidebarCollapsed = $state(false);
   let mobileMenuOpen = $state(false);
   let searchQuery = $state("");
@@ -67,15 +69,25 @@
   function handleSelectNav(id: string) {
     const resolvedId = id === "perlu-keputusan" ? "persetujuan" : id;
     activeNav = resolvedId;
+    if (resolvedId !== "persetujuan") {
+      activeCaseId = null;
+    }
     if (
       resolvedId === "dashboard" ||
       resolvedId === "pengaturan" ||
-      resolvedId === "persetujuan"
+      resolvedId === "persetujuan" ||
+      resolvedId === "cuaca-maklumat"
     ) {
       noticeMessage = null;
       return;
     }
     noticeMessage = `Menu "${resolvedId}" dipilih. Halaman lanjutan dapat dihubungkan di rute masing-masing.`;
+  }
+
+  function handleOpenCaseFromNotice(caseId: string) {
+    activeCaseId = caseId;
+    activeNav = "persetujuan";
+    noticeMessage = null;
   }
 
   function handleSelectCase(_item: CaseItem) {
@@ -110,7 +122,9 @@
         ? "Pengaturan"
         : activeNav === "persetujuan"
           ? "Persetujuan"
-          : "Dashboard"}
+          : activeNav === "cuaca-maklumat"
+            ? "Cuaca & Maklumat"
+            : "Dashboard"}
       bind:searchQuery
       {session}
       onToggleSidebar={handleToggleSidebar}
@@ -122,7 +136,9 @@
         {#if activeNav === "pengaturan"}
           <SettingsPage {session} />
         {:else if activeNav === "persetujuan"}
-          <ApprovalPage {session} />
+          <ApprovalPage {session} initialCaseId={activeCaseId} />
+        {:else if activeNav === "cuaca-maklumat"}
+          <SailingNoticePage {session} onOpenCase={handleOpenCaseFromNotice} />
         {:else}
         <!-- Page Header -->
         <div
