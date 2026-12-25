@@ -1,248 +1,245 @@
-<!--
-  DashboardPage.svelte
-  Halaman utama Dashboard Operator Seashift dengan tampilan putih bersih,
-  terstruktur, dan memisahkan setiap bagian ke komponen tersendiri.
--->
 <script lang="ts">
+  import DashboardLayout from "../components/layout/DashboardLayout.svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
-  import DashboardSidebar from "../components/dashboard/DashboardSidebar.svelte";
-  import DashboardTopbar from "../components/dashboard/DashboardTopbar.svelte";
-  import WeatherMonitorCard from "../components/dashboard/WeatherMonitorCard.svelte";
-  import MetricSummaryRow from "../components/dashboard/MetricSummaryRow.svelte";
-  import RecentCasesCard from "../components/dashboard/RecentCasesCard.svelte";
-  import AgentActivityCard from "../components/dashboard/AgentActivityCard.svelte";
-  import SettingsPage from "./SettingsPage.svelte";
+  import Overview from "../components/dashboard-v4/Overview.svelte";
+  import WeatherWarningList from "../components/dashboard-v4/WeatherWarningList.svelte";
+  import StormSimulationDialog from "../components/dashboard-v4/StormSimulationDialog.svelte";
+  import CaseListPage from "./cases/CaseListPage.svelte";
+  import CaseDetailPage from "./cases/CaseDetailPage.svelte";
   import ApprovalPage from "./ApprovalPage.svelte";
   import SailingNoticePage from "./SailingNoticePage.svelte";
-  import {
-    AGENT_ACTIVITIES,
-    DASHBOARD_METRICS,
-    RECENT_CASES,
-    WEATHER_SNAPSHOT,
-    type CaseItem,
-  } from "../components/dashboard/dashboardData";
+  import SettingsPage from "./SettingsPage.svelte";
+  import { findDemoCase } from "../lib/mocks/cases";
+  import { caseIdFromPath, triggerKindLabel } from "../lib/caseLabels";
+  import { dashboardDemo } from "../lib/mocks/dashboardOverview";
+  import Button from "../components/ui/Button.svelte";
+  import Badge from "../components/ui/Badge.svelte";
+  import Card from "../components/ui/Card.svelte";
+  import type { AuthSession, UserRole } from "../lib/api/auth";
+  import { activeRoute, dashboard, home, navigation, routes, settings, follow } from "../lib/config/navigation";
+  import { createWeatherResource } from "../lib/stores/weather.svelte";
 
-  import type { AuthSession } from "../lib/api/auth";
+  const { cases, trips, activities, weather } = dashboardDemo;
+  // Pratinjau kondisi data hanya tersedia di server pengembangan.
+  const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get("preview") : null;
+  const loadState = preview === "empty" || preview === "loading" || preview === "error" ? preview : "ready";
+  const clock = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" });
 
-  let {
-    onNavigate,
-    session = null,
-    onLogout,
-  }: {
-    onNavigate?: (path: string) => void;
+  let { path, onNavigate, session = null, onLogout }: {
+    path: string;
+    onNavigate: (path: string) => void;
     session?: AuthSession | null;
     onLogout?: () => void;
   } = $props();
 
-  const operatorName = $derived(session?.operator.name ?? "Sabang Explorer");
-  const displayName = $derived(
-    session?.user.email.split("@")[0] ?? "Mirza"
-  );
-
-  let activeNav = $state("dashboard");
-  let activeCaseId = $state<string | null>(null);
-  let sidebarCollapsed = $state(false);
-  let mobileMenuOpen = $state(false);
-  let searchQuery = $state("");
-  let noticeMessage = $state<string | null>(null);
-
-  const filteredCases = $derived.by(() => {
-    const keyword = searchQuery.trim().toLowerCase();
-    if (!keyword) return RECENT_CASES;
-
-    return RECENT_CASES.filter(
-      (item) =>
-        item.title.toLowerCase().includes(keyword) ||
-        item.id.toLowerCase().includes(keyword) ||
-        item.statusLabel.toLowerCase().includes(keyword)
-    );
+  // Mode live bila ada sesi Operator; tanpa sesi tetap memakai data simulasi berlabel.
+  const live = $derived(session !== null);
+  const liveWeather = createWeatherResource();
+  $effect(() => {
+    if (live) liveWeather.load();
   });
+  const weatherPage = $derived(live && liveWeather.data ? liveWeather.data : weather);
 
-  function handleToggleSidebar() {
-    if (window.innerWidth < 1024) {
-      mobileMenuOpen = !mobileMenuOpen;
-    } else {
-      sidebarCollapsed = !sidebarCollapsed;
+  let demoRole = $state<UserRole>("owner");
+  const role = $derived(session?.user.role ?? demoRole);
+  const operatorName = $derived(session?.operator.name ?? "Sabang Explorer");
+  const displayName = $derived(session?.user.email.split("@")[0] ?? "Mirza");
+  const groups = $derived(navigation(role));
+  const active = $derived(activeRoute(path));
+  const pages = $derived([
+    dashboard,
+    ...groups.flatMap(group => group.items.flatMap(item => item.children ?? [item])),
+    settings,
+  ]);
+  const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
+  // Segmen setelah /dashboard/kasus/. CaseDetailPage memutuskan demo, live (UUID) atau tidak ditemukan.
+  const caseId = $derived(caseIdFromPath(path));
+  const demoCase = $derived(caseId && !live ? findDemoCase(caseId) : undefined);
+  const trip = $derived(trips.find(item => path === routes["daftar-trip"] + "/" + item.id));
+  const parent = $derived(caseId || trip ? routes[active] : home);
+  const quickLinks = [
+    { label: "Lihat daftar Trip", path: routes["daftar-trip"] },
+    { label: "Cek cuaca & maklumat", path: routes["cuaca-maklumat"] },
+    { label: "Buka Outbox", path: routes.outbox },
+  ];
+  let notice = $state("");
+  let stormOpen = $state(false);
+  let approvalCaseId = $state<string | null>(null);
+
+  function stormStarted({ caseId }: { caseId: string | null }) {
+    // Mode demo tidak memanggil API; tampilkan Kasus contoh.
+    go(routes["pusat-ai"] + "/" + (caseId ?? cases[0].id));
+  }
+
+  function handleOpenCaseFromNotice(nextCaseId: string) {
+    approvalCaseId = nextCaseId;
+    go(routes.persetujuan);
+  }
+
+  function go(target: string) {
+    notice = "";
+    if (target !== routes.persetujuan) {
+      approvalCaseId = null;
     }
-  }
-
-  function handleSelectNav(id: string) {
-    const resolvedId = id === "perlu-keputusan" ? "persetujuan" : id;
-    activeNav = resolvedId;
-    if (resolvedId !== "persetujuan") {
-      activeCaseId = null;
-    }
-    if (
-      resolvedId === "dashboard" ||
-      resolvedId === "pengaturan" ||
-      resolvedId === "persetujuan" ||
-      resolvedId === "cuaca-maklumat"
-    ) {
-      noticeMessage = null;
-      return;
-    }
-    noticeMessage = `Menu "${resolvedId}" dipilih. Halaman lanjutan dapat dihubungkan di rute masing-masing.`;
-  }
-
-  function handleOpenCaseFromNotice(caseId: string) {
-    activeCaseId = caseId;
-    activeNav = "persetujuan";
-    noticeMessage = null;
-  }
-
-  function handleSelectCase(_item: CaseItem) {
-    activeNav = "persetujuan";
-    noticeMessage = null;
-  }
-
-  function handleStormSimulation() {
-    noticeMessage =
-      "Simulasi Badai siap dijalankan untuk Perairan Sabang Banda Aceh.";
-  }
-
-  function handleQuickAction() {
-    noticeMessage =
-      "Pilih tindakan cepat: tambah Trip, unggah Maklumat Pelayaran, atau cek Outbox.";
+    onNavigate(target);
   }
 </script>
 
-<div class="flex min-h-dvh bg-white text-[#0F172A]">
-  <DashboardSidebar
-    {activeNav}
-    collapsed={sidebarCollapsed}
-    mobileOpen={mobileMenuOpen}
-    {onNavigate}
-    onSelectNav={handleSelectNav}
-    onCloseMobile={() => (mobileMenuOpen = false)}
-  />
+<svelte:head>
+  <title>{demoCase ? triggerKindLabel(demoCase.item.trigger_kind) : caseId ? "Kasus" : trip?.name ?? title} — Seashift</title>
+</svelte:head>
 
-  <div class="flex min-w-0 flex-1 flex-col bg-white">
-    <DashboardTopbar
-      pageTitle={activeNav === "pengaturan"
-        ? "Pengaturan"
-        : activeNav === "persetujuan"
-          ? "Persetujuan"
-          : activeNav === "cuaca-maklumat"
-            ? "Cuaca & Maklumat"
-            : "Dashboard"}
-      bind:searchQuery
-      {session}
-      onToggleSidebar={handleToggleSidebar}
-      {onLogout}
-    />
-
-    <main class="flex-1 bg-white px-4 py-6 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-[1200px] space-y-6">
-        {#if activeNav === "pengaturan"}
-          <SettingsPage {session} />
-        {:else if activeNav === "persetujuan"}
-          <ApprovalPage {session} initialCaseId={activeCaseId} />
-        {:else if activeNav === "cuaca-maklumat"}
-          <SailingNoticePage {session} onOpenCase={handleOpenCaseFromNotice} />
-        {:else}
-        <!-- Page Header -->
-        <div
-          class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
-        >
-          <div>
-            <h1
-              class="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-[26px]"
-            >
-              Selamat pagi, {displayName}
-            </h1>
-            <p class="mt-1 text-sm text-[#64748B]">
-              {operatorName} · Senin, 21 Desember 2026
-            </p>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onclick={handleQuickAction}
-              class="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors hover:border-[#CBD5E1] hover:bg-[#F8FAFC]"
-            >
-              <DashboardIcon name="plus" size={16} class="text-[#475569]" />
-              <span>Tindakan cepat</span>
-            </button>
-
-            <button
-              type="button"
-              onclick={handleStormSimulation}
-              class="inline-flex items-center gap-2 rounded-lg bg-[#176B73] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#12565D]"
-            >
-              <DashboardIcon name="storm" size={16} />
-              <span>Simulasi Badai</span>
-            </button>
-          </div>
+<DashboardLayout {session} {active} {title} {groups} {role} {onLogout}
+  onRole={(next) => (demoRole = next)} onNavigate={go}>
+  <!-- Di dalam layout agar token warna .ss-dashboard berlaku untuk dialog. -->
+  <StormSimulationDialog open={stormOpen} mode={live ? "live" : "demo"}
+    onClose={() => (stormOpen = false)} onStarted={stormStarted} />
+  {#if path === home}
+    <div class="grid grid-cols-1 gap-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="min-w-0">
+          <h1 class="text-[clamp(24px,2.15vw,34px)] font-bold tracking-tight wrap-anywhere">
+            Selamat pagi, <span class="text-[var(--ss-ocean)]">{displayName}!</span>
+          </h1>
+          <p class="mt-1 text-[13px] text-[var(--ss-muted)]">{operatorName} · Senin, 21 Desember 2026</p>
         </div>
-
-        {#if noticeMessage}
-          <div
-            role="status"
-            class="flex items-center justify-between gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-xs text-[#334155]"
-          >
-            <span>{noticeMessage}</span>
-            <button
-              type="button"
-              aria-label="Tutup pemberitahuan"
-              onclick={() => (noticeMessage = null)}
-              class="rounded p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A]"
-            >
-              <DashboardIcon name="close" size={14} />
-            </button>
+        <div class="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2 max-sm:[&>button]:text-xs">
+          <Button variant="secondary" popovertarget="quick-links">
+            <DashboardIcon name="plus" size={17} />Tindakan cepat
+          </Button>
+          <div id="quick-links" popover="auto">
+            {#each quickLinks as link (link.path)}
+              <a href={link.path} onclick={(event) => follow(event, go)}>{link.label}</a>
+            {/each}
           </div>
-        {/if}
-
-        <!-- Weather Monitoring Panel -->
-        <WeatherMonitorCard
-          weather={WEATHER_SNAPSHOT}
-          onOpenDetail={() => handleSelectNav("cuaca-maklumat")}
-        />
-
-        <!-- Operational Summary Metrics -->
-        <MetricSummaryRow
-          metrics={DASHBOARD_METRICS}
-          onSelectMetric={(id) => handleSelectNav(id)}
-        />
-
-        <!-- Cases & Agent Activity -->
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div class="lg:col-span-7">
-            <RecentCasesCard
-              cases={filteredCases}
-              onSelectCase={handleSelectCase}
-              onViewAll={() => handleSelectNav("persetujuan")}
-            />
-          </div>
-
-          <div class="lg:col-span-5">
-            <AgentActivityCard
-              activities={AGENT_ACTIVITIES}
-              onViewHistory={() => handleSelectNav("pusat-ai")}
-            />
-          </div>
+          <Button onclick={() => (stormOpen = true)}>
+            <DashboardIcon name="storm" size={17} />Simulasi Badai
+          </Button>
         </div>
-        {/if}
-
-        <!-- Subtle footer link back to landing if needed -->
-        {#if onNavigate}
-          <footer
-            class="flex items-center justify-between border-t border-[#F1F5F9] pt-4 text-xs text-[#94A3B8]"
-          >
-            <span>Seashift · Mode Simulasi</span>
-            <a
-              href="/"
-              onclick={(e) => {
-                e.preventDefault();
-                onNavigate("/");
-              }}
-              class="font-medium text-[#64748B] transition-colors hover:text-[#0F172A]"
-            >
-              Kembali ke beranda
-            </a>
-          </footer>
-        {/if}
       </div>
-    </main>
-  </div>
-</div>
+
+      {#if notice}
+        <div role="status" class="flex items-center justify-between rounded-xl bg-white px-4 py-2 text-sm">
+          {notice}
+          <Button size="sm" variant="ghost" aria-label="Tutup pemberitahuan" onclick={() => (notice = "")}>
+            <DashboardIcon name="close" />
+          </Button>
+        </div>
+      {/if}
+
+      {#if live}
+        <Overview data={dashboardDemo} {role} {loadState} onNavigate={go}
+          weather={liveWeather.data} weatherState={liveWeather.state} weatherError={liveWeather.error}
+          onWeatherRetry={() => liveWeather.load()} />
+      {:else}
+        <Overview data={dashboardDemo} {role} {loadState} onNavigate={go} />
+      {/if}
+      <footer class="flex flex-wrap justify-between gap-2 text-xs text-[var(--ss-muted)]">
+        <span>Seashift · {live ? "Cuaca dari BMKG, data lain masih simulasi" : "Simulasi"} · Waktu dalam WIB</span>
+        <a href="/" onclick={(event) => follow(event, go)}>Kembali ke beranda</a>
+      </footer>
+    </div>
+  {:else}
+    <div class="grid grid-cols-1 gap-5">
+      <a class="flex w-fit items-center gap-2 text-sm font-semibold text-[var(--ss-ocean)]"
+        href={parent} onclick={(event) => follow(event, go)}>
+        <DashboardIcon name="chevron-right" class="rotate-180" size={15} />
+        Kembali ke {parent === home ? "Dashboard" : title}
+      </a>
+      {#if !caseId}
+        <h1 class="text-2xl font-bold">{trip?.name ?? title}</h1>
+      {/if}
+
+      {#if caseId}
+        {#key caseId}
+          <CaseDetailPage {caseId} mode={live ? "live" : "demo"} onNavigate={go} />
+        {/key}
+      {:else if trip}
+        <Card>{trip.id} · {trip.vessel} · {trip.date} WIB · {trip.passengers} peserta</Card>
+      {:else if !active || path !== routes[active]}
+        <Card>Halaman atau data simulasi ini tidak ditemukan.</Card>
+      {:else if active === "pusat-ai"}
+        <CaseListPage mode={live ? "live" : "demo"} filter="all" onNavigate={go} />
+        {#if !live}
+          <Card>
+            <h2 class="font-semibold">Riwayat aktivitas agen</h2>
+            <ol class="mt-3 grid gap-3 text-sm">
+              {#each activities as activity (activity.seq)}
+                <li>
+                  <strong>{clock.format(new Date(activity.at))} · {activity.title}</strong>
+                  <p>{activity.result_summary}</p>
+                </li>
+              {/each}
+            </ol>
+          </Card>
+        {/if}
+      {:else if active === "persetujuan"}
+        <ApprovalPage {session} {role} initialCaseId={approvalCaseId} />
+      {:else if active === "daftar-trip" || active === "jadwal"}
+        <Card class="divide-y divide-[var(--ss-line)]">
+          {#each trips as item (item.id)}
+            <a href={routes["daftar-trip"] + "/" + item.id} onclick={(event) => follow(event, go)}
+              class="flex flex-wrap justify-between gap-2 py-4">
+              <span class="font-semibold">{item.name}<small class="block font-normal">{item.vessel}</small></span>
+              <span>{item.date} WIB</span>
+            </a>
+          {/each}
+        </Card>
+      {:else if active === "cuaca-maklumat"}
+        <Card>
+          {#if live && liveWeather.data === null}
+            <p role={liveWeather.state === "error" ? "alert" : "status"}>
+              {liveWeather.state === "error" ? liveWeather.error : "Memuat data cuaca…"}
+            </p>
+            {#if liveWeather.state === "error"}
+              <Button class="mt-3" variant="secondary" onclick={() => liveWeather.load()}>Coba lagi</Button>
+            {/if}
+          {:else}
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-semibold">{weatherPage.seaArea}</h2>
+              {#if !live}<Badge tone="info">Data simulasi</Badge>{/if}
+            </div>
+            <WeatherWarningList data={weatherPage} />
+          {/if}
+        </Card>
+        <SailingNoticePage {session} onOpenCase={handleOpenCaseFromNotice} />
+      {:else if active === "pengaturan"}
+        <SettingsPage {session} {role} />
+      {:else}
+        <Card>
+          <Badge tone="info">Pratinjau navigasi</Badge>
+          <p class="mt-3">Halaman {title} sudah terhubung. Isi dan tindakan operasional menyusul pada fase berikutnya.</p>
+        </Card>
+      {/if}
+    </div>
+  {/if}
+</DashboardLayout>
+
+<style>
+  #quick-links {
+    margin: auto;
+    padding: 6px;
+    background: white;
+    color: var(--ss-coastal);
+    border: 1px solid var(--ss-line);
+    border-radius: 14px;
+    box-shadow: 0 12px 35px #123b4a24;
+  }
+  @supports (position-area: bottom span-right) {
+    #quick-links {
+      inset: auto;
+      position-area: bottom span-right;
+      margin: 6px 0 0;
+      justify-self: start;
+    }
+  }
+  #quick-links a {
+    display: block;
+    padding: 10px 14px;
+    border-radius: 9px;
+    font-size: 14px;
+  }
+  #quick-links a:hover, #quick-links a:focus-visible {
+    background: var(--ss-mint);
+  }
+</style>

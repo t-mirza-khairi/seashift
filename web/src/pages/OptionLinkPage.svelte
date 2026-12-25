@@ -1,0 +1,266 @@
+<script lang="ts">
+  import "../styles/dashboard.css";
+  import Badge from "../components/ui/Badge.svelte";
+  import Button from "../components/ui/Button.svelte";
+  import { ApiError } from "../lib/api/client";
+  import { fetchOptionLink, submitChoice } from "../lib/api/optionLink";
+  import { CHOICE_LABEL, demoOptionLink, optionErrorMessage, toOptionLinkModel } from "../lib/optionLink";
+  import type { Choice, OptionLinkView } from "../lib/types/followup";
+
+  // Halaman publik untuk Peserta: tanpa login, tanpa layout dashboard.
+  let { token }: { token: string } = $props();
+
+  // Token contoh tidak pernah dikirim ke API.
+  const demo = $derived(token.startsWith("demo-"));
+
+  let view = $state<OptionLinkView | null>(null);
+  let status = $state<"loading" | "ready" | "error">("loading");
+  let loadError = $state("");
+  let saving = $state<Choice | null>(null);
+  let notice = $state("");
+  let submitError = $state("");
+  // Diperbarui berkala agar tombol hilang sendiri saat tenggat lewat.
+  let now = $state(new Date());
+
+  const model = $derived(view ? toOptionLinkModel(view, now) : null);
+
+  $effect(() => {
+    const timer = setInterval(() => (now = new Date()), 30_000);
+    return () => clearInterval(timer);
+  });
+
+  async function load(signal?: AbortSignal) {
+    if (demo) {
+      const found = demoOptionLink(token);
+      view = found ?? null;
+      status = found ? "ready" : "error";
+      loadError = found ? "" : "Tautan tidak ditemukan atau sudah tidak berlaku.";
+      return;
+    }
+    try {
+      view = await fetchOptionLink(token, signal);
+      now = new Date();
+      status = "ready";
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "aborted") return;
+      view = null;
+      status = "error";
+      loadError = e instanceof ApiError ? optionErrorMessage(e) : "Tautan gagal dimuat.";
+    }
+  }
+
+  $effect(() => {
+    const controller = new AbortController();
+    status = "loading";
+    load(controller.signal);
+    return () => controller.abort();
+  });
+
+  async function choose(choice: Choice) {
+    // Satu permintaan pada satu waktu; klik ganda diabaikan.
+    if (saving || !view) return;
+    saving = choice;
+    notice = "";
+    submitError = "";
+    try {
+      if (demo) {
+        view = { ...view, current_choice: choice };
+      } else {
+        await submitChoice(token, choice);
+        await load();
+      }
+      notice = `Pilihan tersimpan: ${CHOICE_LABEL[choice]}.`;
+    } catch (e) {
+      submitError = e instanceof ApiError ? optionErrorMessage(e) : "Pilihan gagal disimpan. Coba lagi.";
+      // Setelah tenggat, muat ulang agar halaman menampilkan pilihan final.
+      if (e instanceof ApiError && e.status === 410) await load();
+    } finally {
+      saving = null;
+    }
+  }
+</script>
+
+<svelte:head>
+  <title>Pilihan Trip — Seashift</title>
+  <meta name="robots" content="noindex" />
+</svelte:head>
+
+<main class="ss-dashboard page">
+  <div class="wrap">
+    <header class="brand">
+      <img src="/images/logo-seashift.png" alt="Seashift" width="120" height="32" />
+      {#if demo}<Badge tone="info">Simulasi</Badge>{/if}
+    </header>
+
+    {#if status === "loading"}
+      <p class="card" role="status">Memuat informasi Trip…</p>
+    {:else if status === "error" || !model}
+      <section class="card" role="alert">
+        <h1>Tautan tidak dapat dibuka</h1>
+        <p class="muted">{loadError}</p>
+        <p class="muted">Hubungi Operator trip Anda bila Anda merasa ini keliru.</p>
+      </section>
+    {:else}
+      <section class="card">
+        <p class="muted">Halo, {model.firstName}</p>
+        <h1>{model.headline}</h1>
+        {#if model.detail}<p class="detail">{model.detail}</p>{/if}
+        <p class="note">
+          Keputusan ini diambil Operator karena kondisi cuaca atau pelayaran.
+          Keputusan berlayar tetap ada pada KSOP/Syahbandar dan nakhoda.
+        </p>
+      </section>
+
+      {#if model.closed}
+        <section class="card final" role="status">
+          <p class="muted">Tenggat Jawaban sudah lewat ({model.deadlineLabel})</p>
+          <p class="final-label">{model.finalLabel}</p>
+          <p class="muted">Hubungi Operator bila ada pertanyaan.</p>
+        </section>
+      {:else}
+        <section class="card">
+          <h2>Pilih salah satu</h2>
+          <p class="muted">Anda bisa mengganti pilihan sampai <strong>{model.deadlineLabel}</strong>.</p>
+          <div class="choices" role="group" aria-label="Pilihan Peserta">
+            {#each model.choices as choice (choice.value)}
+              <button type="button" class={["choice", { selected: model.current === choice.value }]}
+                aria-pressed={model.current === choice.value}
+                disabled={saving !== null} onclick={() => choose(choice.value)}>
+                <span class="choice-label">
+                  {choice.label}
+                  {#if model.current === choice.value}<Badge tone="success">Pilihan Anda</Badge>{/if}
+                  {#if saving === choice.value}<span class="muted">Menyimpan…</span>{/if}
+                </span>
+                <span class="muted">{choice.description}</span>
+              </button>
+            {/each}
+          </div>
+          {#if notice}<p class="ok" role="status">{notice}</p>{/if}
+          {#if submitError}
+            <p class="err" role="alert">{submitError}</p>
+            {#if !demo}<Button class="mt-2" variant="secondary" size="sm" onclick={() => load()}>Muat ulang</Button>{/if}
+          {/if}
+        </section>
+      {/if}
+
+      <p class="footer muted">
+        Seashift hanya mencatat pilihan Anda. Refund ditransfer langsung oleh Operator.
+      </p>
+    {/if}
+  </div>
+</main>
+
+<style>
+  .page {
+    min-height: 100dvh;
+    padding: 16px;
+  }
+  .wrap {
+    display: grid;
+    gap: 14px;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px;
+  }
+  .brand img {
+    height: 32px;
+    width: auto;
+  }
+  .card {
+    padding: 18px;
+    border-radius: var(--ss-radius-card);
+    background: var(--ss-surface);
+    box-shadow: var(--ss-shadow-card);
+  }
+  h1 {
+    margin-top: 4px;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  h2 {
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .muted {
+    color: var(--ss-muted);
+    font-size: 14px;
+  }
+  .detail {
+    margin-top: 8px;
+    font-weight: 600;
+  }
+  .note {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ss-line);
+    color: var(--ss-muted);
+    font-size: 13px;
+  }
+  .choices {
+    display: grid;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .choice {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+    min-height: 64px;
+    padding: 14px 16px;
+    border: 1.5px solid var(--ss-line);
+    border-radius: 14px;
+    background: var(--ss-surface);
+    color: var(--ss-coastal);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--ss-motion), background var(--ss-motion);
+  }
+  .choice:hover:not(:disabled) {
+    border-color: var(--ss-aqua);
+  }
+  .choice:focus-visible {
+    outline: 3px solid var(--ss-ocean);
+    outline-offset: 2px;
+  }
+  .choice.selected {
+    border-color: var(--ss-ocean);
+    background: var(--ss-mint);
+  }
+  .choice:disabled {
+    cursor: wait;
+  }
+  .choice-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .final-label {
+    margin: 6px 0;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .ok {
+    margin-top: 12px;
+    color: var(--ss-success);
+    font-weight: 600;
+  }
+  .err {
+    margin-top: 12px;
+    color: var(--ss-danger);
+    font-weight: 600;
+  }
+  .footer {
+    padding: 0 4px 12px;
+    text-align: center;
+    font-size: 12px;
+  }
+</style>
