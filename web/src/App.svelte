@@ -4,6 +4,7 @@
   import LoginPage from "./pages/LoginPage.svelte";
   import RegisterPage from "./pages/RegisterPage.svelte";
   import DashboardPage from "./pages/DashboardPage.svelte";
+  import OptionLinkPage from "./pages/OptionLinkPage.svelte";
   import { authStore } from "./lib/stores/auth.svelte";
 
   // Sementara false selama pengembangan UI dashboard; ubah ke true saat proteksi login siap diaktifkan.
@@ -12,6 +13,8 @@
   // State rute aktif berbasis History API agar "/" membuka LandingPage dan "/masuk" membuka LoginPage
   let currentPath = $state(normalizePath(window.location.pathname));
   const isDashboard = $derived(currentPath === "/dashboard" || currentPath.startsWith("/dashboard/"));
+  // Tautan Opsi publik untuk Peserta: /opsi/{token}, tanpa login.
+  const optionToken = $derived(currentPath.startsWith("/opsi/") ? currentPath.slice("/opsi/".length) : null);
 
   function normalizePath(path: string): string {
     const cleaned = path.replace(/\/+$/, "");
@@ -43,7 +46,8 @@
   }
 
   onMount(() => {
-    void authStore.init();
+    // Peserta di Tautan Opsi tidak login; jangan memeriksa sesi (/api/me).
+    if (!currentPath.startsWith("/opsi/")) void authStore.init();
 
     const handlePopState = (event: PopStateEvent) => {
       currentPath = normalizePath(window.location.pathname);
@@ -79,13 +83,15 @@
       document.title = "Masuk — Seashift";
     } else if (currentPath === "/daftar" || currentPath === "/register") {
       document.title = "Daftar — Seashift";
-    } else if (!isDashboard) {
+    } else if (!isDashboard && !optionToken) {
       document.title = "Seashift";
     }
   });
 </script>
 
-{#if currentPath === "/masuk" || currentPath === "/login"}
+{#if optionToken}
+  <OptionLinkPage token={optionToken} />
+{:else if currentPath === "/masuk" || currentPath === "/login"}
   <LoginPage onNavigate={navigate} />
 {:else if currentPath === "/daftar" || currentPath === "/register"}
   <RegisterPage onNavigate={navigate} />
