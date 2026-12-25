@@ -2,20 +2,24 @@ use std::time::Duration;
 
 use axum::{
     Json,
-    extract::{State, rejection::JsonRejection},
+    extract::{
+        Path, State,
+        rejection::{JsonRejection, PathRejection},
+    },
     http::StatusCode,
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::{PgPool, types::Uuid};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{
     AppState, affected, api_error,
     cases::{self, OpenCaseError, OpenedCase},
     internal, invalid_input,
+    notice::{self, ConfirmNoticeError, NoticeCorrection},
     session::SessionUser,
     weather::{self, Warning, WeatherSource},
 };
@@ -175,6 +179,51 @@ pub async fn simulate_storm(
             "tidak ada Trip Terdampak baru untuk disimulasikan",
         ));
     };
+
+    Ok((StatusCode::ACCEPTED, Json(json!({ "case_id": opened.id }))).into_response())
+}
+
+pub async fn confirm_sailing_notice(
+    State(state): State<AppState>,
+    user: SessionUser,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<NoticeCorrection>, JsonRejection>,
+) -> Result<Response, Response> {
+    let Path(notice_id) =
+        id.map_err(|_| api_error(StatusCode::NOT_FOUND, "not_found", "Maklumat tidak ditemukan"))?;
+    let Json(correction) = body.map_err(|_| invalid_input("isi request tidak valid"))?;
+
+    let opened = notice::confirm_notice(
+        &state.pool,
+        user.operator_id,
+        user.user_id,
+        notice_id,
+        correction,
+        Utc::now(),
+    )
+    .await
+    .map_err(|e| match e {
+        ConfirmNoticeError::NotFound => {
+            api_error(StatusCode::NOT_FOUND, "not_found", "Maklumat tidak ditemukan")
+        }
+        ConfirmNoticeError::AlreadyConfirmed => api_error(
+            StatusCode::CONFLICT,
+            "already_confirmed",
+            "Maklumat sudah dikonfirmasi sebelumnya",
+        ),
+        ConfirmNoticeError::InvalidInput(msg) => invalid_input(&msg),
+        ConfirmNoticeError::NoAffectedTrips => api_error(
+            StatusCode::CONFLICT,
+            "no_affected_trips",
+            "tidak ada Trip Terdampak baru untuk Maklumat ini",
+        ),
+        ConfirmNoticeError::DailyLimitReached => api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "daily_case_limit",
+            "batas 20 Kasus per hari untuk Operator ini sudah tercapai",
+        ),
+        ConfirmNoticeError::Db(err) => internal(err),
+    })?;
 
     Ok((StatusCode::ACCEPTED, Json(json!({ "case_id": opened.id }))).into_response())
 }

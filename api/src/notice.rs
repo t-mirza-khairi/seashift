@@ -7,7 +7,9 @@ use sqlx::{PgPool, types::Uuid};
 use std::collections::HashSet;
 
 use crate::{
+    affected,
     agent::{LlmClient, LlmMessage, ToolOutput},
+    cases::{self, OpenCaseError, OpenedCase},
     storage,
 };
 
@@ -49,6 +51,63 @@ pub struct SailingNotice {
     pub parsed: NoticeParsed,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeCorrection {
+    pub closed_destination_ids: Vec<Uuid>,
+    pub closed_vessel_types: Vec<String>,
+    pub valid_from: DateTime<Utc>,
+    pub valid_until: DateTime<Utc>,
+}
+
+#[derive(Debug)]
+pub enum ConfirmNoticeError {
+    NotFound,
+    AlreadyConfirmed,
+    InvalidInput(String),
+    NoAffectedTrips,
+    DailyLimitReached,
+    Db(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ConfirmNoticeError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Db(error)
+    }
+}
+
+fn validate_notice_fields(
+    closed_destination_ids: &mut Vec<Uuid>,
+    closed_vessel_types: &mut Vec<String>,
+    valid_from: DateTime<Utc>,
+    valid_until: DateTime<Utc>,
+    allowed_destinations: &HashSet<Uuid>,
+) -> Result<(), String> {
+    if valid_from >= valid_until {
+        return Err("valid_from harus lebih awal dari valid_until".into());
+    }
+
+    let mut seen_dest = HashSet::new();
+    for &id in closed_destination_ids.iter() {
+        if !allowed_destinations.contains(&id) {
+            return Err(format!("Destinasi {id} bukan milik Operator"));
+        }
+    }
+    closed_destination_ids.retain(|id| seen_dest.insert(*id));
+
+    let mut seen_type = HashSet::new();
+    for vt in closed_vessel_types.iter() {
+        if !ALLOWED_VESSEL_TYPES.contains(&vt.as_str()) {
+            return Err(format!("jenis Kapal tidak dikenal: {vt}"));
+        }
+    }
+    closed_vessel_types.retain(|vt| seen_type.insert(vt.clone()));
+
+    if closed_destination_ids.is_empty() && closed_vessel_types.is_empty() {
+        return Err("Maklumat wajib menutup minimal satu Destinasi atau jenis Kapal".into());
+    }
+    Ok(())
+}
+
 fn validate_attachment(media_type: &str, bytes: &[u8]) -> Result<&'static str, String> {
     let ext = match media_type {
         "image/jpeg" => "jpg",
@@ -78,29 +137,13 @@ pub fn parse_notice_response(
     let mut parsed: NoticeParsed = serde_json::from_str(json_str)
         .map_err(|e| format!("hasil vision bukan JSON Maklumat valid: {e}"))?;
 
-    if parsed.valid_from >= parsed.valid_until {
-        return Err("valid_from harus lebih awal dari valid_until".into());
-    }
-
-    let mut seen_dest = HashSet::new();
-    for &id in &parsed.closed_destination_ids {
-        if !allowed_destinations.contains(&id) {
-            return Err(format!("Destinasi {id} bukan milik Operator"));
-        }
-    }
-    parsed.closed_destination_ids.retain(|id| seen_dest.insert(*id));
-
-    let mut seen_type = HashSet::new();
-    for vt in &parsed.closed_vessel_types {
-        if !ALLOWED_VESSEL_TYPES.contains(&vt.as_str()) {
-            return Err(format!("jenis Kapal tidak dikenal: {vt}"));
-        }
-    }
-    parsed.closed_vessel_types.retain(|vt| seen_type.insert(vt.clone()));
-
-    if parsed.closed_destination_ids.is_empty() && parsed.closed_vessel_types.is_empty() {
-        return Err("Maklumat wajib menutup minimal satu Destinasi atau jenis Kapal".into());
-    }
+    validate_notice_fields(
+        &mut parsed.closed_destination_ids,
+        &mut parsed.closed_vessel_types,
+        parsed.valid_from,
+        parsed.valid_until,
+        allowed_destinations,
+    )?;
     Ok(parsed)
 }
 
@@ -166,6 +209,103 @@ pub async fn read_and_save_notice(
     .map_err(|e| format!("gagal simpan draf Maklumat: {e}"))?;
 
     Ok(SailingNotice { id, operator_id, file_path, status: "read".into(), parsed })
+}
+
+pub async fn confirm_notice(
+    pool: &PgPool,
+    operator_id: Uuid,
+    user_id: Uuid,
+    notice_id: Uuid,
+    mut correction: NoticeCorrection,
+    now: DateTime<Utc>,
+) -> Result<OpenedCase, ConfirmNoticeError> {
+    let mut tx = pool.begin().await?;
+    // Kunci Operator lebih dulu sebelum Maklumat agar urutan lock konsisten dengan cases.rs.
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
+        .bind(operator_id)
+        .execute(&mut *tx)
+        .await?;
+
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM sailing_notices WHERE operator_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(operator_id)
+    .bind(notice_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    match status.as_deref() {
+        None => return Err(ConfirmNoticeError::NotFound),
+        Some("read") => {}
+        Some(_) => return Err(ConfirmNoticeError::AlreadyConfirmed),
+    }
+
+    let allowed: HashSet<Uuid> =
+        sqlx::query_scalar("SELECT id FROM destinations WHERE operator_id = $1")
+            .bind(operator_id)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
+
+    validate_notice_fields(
+        &mut correction.closed_destination_ids,
+        &mut correction.closed_vessel_types,
+        correction.valid_from,
+        correction.valid_until,
+        &allowed,
+    )
+    .map_err(ConfirmNoticeError::InvalidInput)?;
+
+    sqlx::query(
+        "UPDATE sailing_notices
+         SET closed_destination_ids = $1,
+             closed_vessel_types = $2,
+             valid_from = $3,
+             valid_until = $4,
+             status = 'confirmed',
+             confirmed_by = $5
+         WHERE operator_id = $6 AND id = $7",
+    )
+    .bind(&correction.closed_destination_ids)
+    .bind(&correction.closed_vessel_types)
+    .bind(correction.valid_from)
+    .bind(correction.valid_until)
+    .bind(user_id)
+    .bind(operator_id)
+    .bind(notice_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let notice = affected::SailingNotice {
+        closed_destination_ids: correction.closed_destination_ids,
+        closed_vessel_types: correction.closed_vessel_types,
+        valid_from: correction.valid_from,
+        valid_until: correction.valid_until,
+    };
+
+    let opened =
+        match cases::open_case_for_notice_in_tx(&mut tx, operator_id, notice_id, &notice, now)
+            .await
+        {
+            Ok(Some(case)) => case,
+            Ok(None) => {
+                tx.rollback().await?;
+                return Err(ConfirmNoticeError::NoAffectedTrips);
+            }
+            Err(OpenCaseError::DailyLimitReached) => {
+                return Err(ConfirmNoticeError::DailyLimitReached);
+            }
+            Err(OpenCaseError::Db(e)) => return Err(ConfirmNoticeError::Db(e)),
+            Err(OpenCaseError::SimulationRateLimited) => {
+                return Err(ConfirmNoticeError::InvalidInput(
+                    "pemicu tidak didukung".into(),
+                ));
+            }
+        };
+
+    tx.commit().await?;
+    Ok(opened)
 }
 
 pub async fn read_notice(

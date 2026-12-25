@@ -135,6 +135,10 @@ fn app_with_hub_and_oauth(
         )
         .route("/api/weather/latest", get(triggers::latest_weather))
         .route("/api/storm-simulations", post(triggers::simulate_storm))
+        .route(
+            "/api/sailing-notices/{id}/confirm",
+            post(triggers::confirm_sailing_notice),
+        )
         .route("/api/cases/{id}/events", get(trace::case_events))
         .with_state(state)
         .layer(session::layer(pool))

@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Uuid};
 
 use crate::{
-    affected::{self, Destination, HORIZON_HOURS, Trip},
+    affected::{self, Destination, HORIZON_HOURS, SailingNotice, Trip},
     trace::CaseStatus,
-    weather::Warning
+    weather::Warning,
 };
 
 pub const DAILY_CASE_LIMIT: i64 = 20;
@@ -35,7 +35,8 @@ pub struct OpenedCase {
 
 enum TriggerSource {
     BmkgWarning(Uuid),
-    StormSimulation
+    StormSimulation,
+    SailingNotice(Uuid),
 }
 
 #[derive(sqlx::FromRow)]
@@ -49,9 +50,9 @@ struct  TripRow {
 }
 
 async fn load_operator_trips(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     operator_id: Uuid,
-    now: DateTime<Utc>
+    now: DateTime<Utc>,
 ) -> Result<Vec<Trip>, sqlx::Error> {
     let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
     let rows: Vec<TripRow> = sqlx::query_as(
@@ -65,7 +66,7 @@ async fn load_operator_trips(
                  ORDER BY t.departure_at, t.id",
     )
     .bind(operator_id).bind(now).bind(horizon_end)
-    .fetch_all(pool).await?;
+    .fetch_all(&mut *conn).await?;
 
     if rows.is_empty(){
         return Ok(Vec::new())
@@ -74,7 +75,7 @@ async fn load_operator_trips(
     let dest: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT d.id, s.name FROM destinations d JOIN sea_areas s ON s.code = d.sea_area_code WHERE d.operator_id = $1",
     )
-    .bind(operator_id).fetch_all(pool).await?
+    .bind(operator_id).fetch_all(&mut *conn).await?
     .into_iter().collect();
 
     Ok(rows.into_iter().map(|r| Trip {
@@ -90,20 +91,20 @@ async fn load_operator_trips(
     )
 }
 
-async fn open_case_for_operator(
-    pool: &PgPool,
+async fn open_case_in_tx(
+    tx: &mut PgConnection,
     operator_id: Uuid,
     source: TriggerSource,
     warnings: &[Warning],
-    now: DateTime<Utc>
+    notices: &[SailingNotice],
+    now: DateTime<Utc>,
 ) -> Result<Option<OpenedCase>, OpenCaseError> {
-    let trips = load_operator_trips(pool, operator_id, now).await?;
-    let affected = affected::find_affected_trips(&trips, warnings, &[], now);
+    let trips = load_operator_trips(&mut *tx, operator_id, now).await?;
+    let affected = affected::find_affected_trips(&trips, warnings, notices, now);
     if matches!(source, TriggerSource::BmkgWarning(_)) && affected.is_empty() {
         return Ok(None);
     }
 
-    let mut tx = pool.begin().await?;
     // Kunci baris Operator agar cek batas pemakaian aman dari request paralel.
     sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
         .bind(operator_id)
@@ -154,6 +155,10 @@ async fn open_case_for_operator(
             "INSERT INTO triggers (operator_id, kind)
              VALUES ($1, 'storm_simulation') RETURNING id",
         ).bind(operator_id).fetch_one(&mut *tx).await?),
+        TriggerSource::SailingNotice(notice_id) => Some(sqlx::query_scalar(
+            "INSERT INTO triggers (operator_id, kind, notice_id)
+             VALUES ($1, 'sailing_notice', $2) RETURNING id",
+        ).bind(operator_id).bind(notice_id).fetch_one(&mut *tx).await?),
     };
     let Some(trigger_id) = trigger_id else {
         return Ok(None);
@@ -178,11 +183,44 @@ async fn open_case_for_operator(
         }
     }
     if trip_ids.is_empty() {
-        tx.rollback().await?;
         return Ok(None);
     }
-    tx.commit().await?;
     Ok(Some(OpenedCase { id: case_id, operator_id, trigger_id, status: CaseStatus::Draft, trip_ids }))
+}
+
+async fn open_case_for_operator(
+    pool: &PgPool,
+    operator_id: Uuid,
+    source: TriggerSource,
+    warnings: &[Warning],
+    now: DateTime<Utc>,
+) -> Result<Option<OpenedCase>, OpenCaseError> {
+    let mut tx = pool.begin().await?;
+    let opened = open_case_in_tx(&mut tx, operator_id, source, warnings, &[], now).await?;
+    if opened.is_some() {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+    Ok(opened)
+}
+
+pub(crate) async fn open_case_for_notice_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    operator_id: Uuid,
+    notice_id: Uuid,
+    notice: &SailingNotice,
+    now: DateTime<Utc>,
+) -> Result<Option<OpenedCase>, OpenCaseError> {
+    open_case_in_tx(
+        tx,
+        operator_id,
+        TriggerSource::SailingNotice(notice_id),
+        &[],
+        std::slice::from_ref(notice),
+        now,
+    )
+    .await
 }
 
 pub async fn open_cases_for_snapshot(
