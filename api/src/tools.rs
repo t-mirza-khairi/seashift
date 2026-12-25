@@ -1,7 +1,7 @@
-use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
+use std::collections::{HashMap, HashSet};
 
 use crate::affected::{self, Destination, Reason, SailingNotice, Trip};
 use crate::agent::{ToolExecutor, ToolOutput};
@@ -52,6 +52,10 @@ impl ToolExecutor for AgentTools {
             "simulate_cash" => self.simulate_cash(operator_id, case_id, args).await,
             "submit_for_approval" => self.submit_for_approval(operator_id, case_id, args).await,
             "read_notice" => notice::read_notice(&self.pool, operator_id, args).await,
+            "list_alternative_routes" => {
+                self.list_alternative_routes(operator_id, case_id, args)
+                    .await
+            }
             other => Err(format!("tool {other} belum tersedia")),
         }
     }
@@ -224,6 +228,137 @@ impl AgentTools {
     }
 }
 
+struct AlternativeRoute {
+    id: Uuid,
+    name: String,
+    extra_cost: i64,
+}
+
+type ActiveTripVessel = (Uuid, DateTime<Utc>, Uuid, String, f64);
+
+impl AgentTools {
+    async fn load_active_trip_vessel(
+        &self,
+        operator_id: Uuid,
+        case_id: Uuid,
+        trip_id: Uuid,
+    ) -> Result<ActiveTripVessel, String> {
+        sqlx::query_as(
+            "SELECT t.route_id, t.departure_at, t.vessel_id, v.vessel_type, v.max_wave_m::float8
+             FROM case_trips ct
+             JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
+             JOIN vessels v ON v.operator_id = t.operator_id AND v.id = t.vessel_id
+             WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.trip_id = $3
+             AND ct.active AND t.status <> 'cancelled'",
+        )
+        .bind(operator_id)
+        .bind(case_id)
+        .bind(trip_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| db_err("muat Trip kasus", e))?
+        .ok_or_else(|| "Trip tidak ditemukan dalam kasus aktif ini".into())
+    }
+}
+
+type RouteCandidateRow = (Uuid, String, Vec<Uuid>, i64);
+
+impl AgentTools {
+    async fn find_alternative_routes(
+        &self,
+        operator_id: Uuid,
+        case_id: Uuid,
+        trip_id: Uuid,
+    ) -> Result<Vec<AlternativeRoute>, String> {
+        let (current_route_id, departure_at, vessel_id, vessel_type, vessel_max_wave_m) = self
+            .load_active_trip_vessel(operator_id, case_id, trip_id)
+            .await?;
+
+        let (db_warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
+        let warnings = db_warnings.as_deref().unwrap_or(&self.simulated_warnings);
+
+        let dests: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT d.id, s.name FROM destinations d
+             JOIN sea_areas s ON s.code = d.sea_area_code WHERE d.operator_id = $1",
+        )
+        .bind(operator_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| db_err("muat Destinasi", e))?
+        .into_iter()
+        .collect();
+
+        let rows: Vec<RouteCandidateRow> = sqlx::query_as(
+            "SELECT id, name, destination_ids, extra_cost FROM routes
+             WHERE operator_id = $1 AND id <> $2 ORDER BY extra_cost, name, id",
+        )
+        .bind(operator_id)
+        .bind(current_route_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| db_err("muat Rute alternatif", e))?;
+
+        let mut routes = Vec::new();
+        for (id, name, dest_ids, extra_cost) in rows {
+            let destinations: Vec<Destination> = dest_ids
+                .iter()
+                .filter_map(|d| {
+                    dests.get(d).map(|n| Destination {
+                        id: *d,
+                        sea_area_name: n.clone(),
+                    })
+                })
+                .collect();
+
+            if destinations.is_empty() || destinations.len() != dest_ids.len() {
+                continue;
+            }
+
+            let candidate = Trip {
+                id: trip_id,
+                departure_at,
+                vessel_id,
+                vessel_type: vessel_type.clone(),
+                vessel_max_wave_m,
+                destinations,
+            };
+
+            if !affected::is_trip_affected(&candidate, warnings, &notices) {
+                routes.push(AlternativeRoute {
+                    id,
+                    name,
+                    extra_cost,
+                });
+            }
+        }
+        Ok(routes)
+    }
+}
+
+impl AgentTools {
+    async fn list_alternative_routes(
+        &self,
+        operator_id: Uuid,
+        case_id: Uuid,
+        args: &Value,
+    ) -> Result<ToolOutput, String> {
+        let trip_id = parse_uuid(args, "trip_id")?;
+        let routes = self
+            .find_alternative_routes(operator_id, case_id, trip_id)
+            .await?;
+        let items: Vec<Value> = routes
+            .iter()
+            .map(|r| json!({"route_id": r.id, "name": r.name, "extra_cost": r.extra_cost}))
+            .collect();
+
+        Ok(ToolOutput {
+            args_summary: format!("Trip {trip_id}"),
+            result_summary: format!("{} Rute alternatif tidak terdampak", items.len()),
+            output: json!({"routes": items}),
+        })
+    }
+}
+
 struct ParsedOption {
     kind: &'static str,
     new_departure_at: Option<DateTime<Utc>>,
@@ -343,17 +478,16 @@ impl AgentTools {
 
             "reroute" => {
                 let rid = opt.new_route_id.ok_or("new_route_id wajib")?;
-                let extra_cost: i64 = sqlx::query_scalar(
-                    "SELECT extra_cost FROM routes WHERE operator_id = $1 AND id = $2",
-                )
-                .bind(operator_id)
-                .bind(rid)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|e| db_err("muat Rute", e))?
-                .ok_or("Rute pengganti tidak ditemukan")?;
+                let route = self
+                    .find_alternative_routes(operator_id, case_id, trip_id)
+                    .await?
+                    .into_iter()
+                    .find(|r| r.id == rid)
+                    .ok_or("Rute pengganti tidak tersedia atau ikut terdampak")?;
 
-                Ok(TripOptionKind::Reroute { extra_cost })
+                Ok(TripOptionKind::Reroute {
+                    extra_cost: route.extra_cost,
+                })
             }
 
             _ => Ok(TripOptionKind::Cancel),
