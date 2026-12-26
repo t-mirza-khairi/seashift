@@ -627,6 +627,7 @@ paths:
       responses:
         '200': { description: Ditandai lunas }
         '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /vouchers:
     get:
       tags: [uang]
@@ -670,6 +671,12 @@ paths:
                 choice: { $ref: '#/components/schemas/Choice' }
       responses:
         '200': { description: Tersimpan }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          description: Refund sudah ditandai lunas (`refund_paid`), pilihan terkunci
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '410': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
 

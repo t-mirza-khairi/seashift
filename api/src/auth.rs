@@ -248,7 +248,7 @@ async fn insert_user(
 }
 
 /// Token acak berentropi tinggi, jadi SHA-256 cukup; Argon2 hanya perlu untuk kata sandi.
-fn token_hash(token: &str) -> String {
+pub(crate) fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token))
 }
 
