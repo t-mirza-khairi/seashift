@@ -1,0 +1,209 @@
+<script lang="ts">
+  import Badge from "../components/ui/Badge.svelte";
+  import Button from "../components/ui/Button.svelte";
+  import Card from "../components/ui/Card.svelte";
+  import { ApiError } from "../lib/api/client";
+  import { fetchOutbox, markOutboxSent } from "../lib/api/outbox";
+  import {
+    countOutbox,
+    filterOutbox,
+    isEndpointMissing,
+    toOutboxRows,
+    type OutboxFilter,
+  } from "../lib/outbox";
+  import type { OutboxMessage } from "../lib/types/followup";
+
+  let { live = false, onNavigate }: { live?: boolean; onNavigate?: (path: string) => void } = $props();
+
+  let messages = $state<OutboxMessage[]>([]);
+  let loading = $state(true);
+  let endpointMissing = $state(false);
+  let loadError = $state<string | null>(null);
+  let filter = $state<OutboxFilter>("pending");
+  let sendingId = $state<string | null>(null);
+  let actionError = $state<string | null>(null);
+
+  const rows = $derived(toOutboxRows(messages));
+  const counts = $derived(countOutbox(rows));
+  const visible = $derived(filterOutbox(rows, filter));
+
+  const FILTERS: { id: OutboxFilter; label: string }[] = [
+    { id: "pending", label: "Belum terkirim" },
+    { id: "sent", label: "Sudah terkirim" },
+    { id: "all", label: "Semua" },
+  ];
+
+  async function load(signal?: AbortSignal) {
+    loading = true;
+    loadError = null;
+    endpointMissing = false;
+    try {
+      messages = await fetchOutbox(signal);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "aborted") return;
+      if (isEndpointMissing(e)) {
+        endpointMissing = true;
+        messages = [];
+      } else {
+        loadError = e instanceof ApiError ? e.message : "Gagal memuat Outbox.";
+      }
+    } finally {
+      if (!signal?.aborted) loading = false;
+    }
+  }
+
+  $effect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  });
+
+  // Satu permintaan per klik: tombol lain ikut terkunci sampai selesai.
+  async function markSent(id: string) {
+    if (sendingId) return;
+    sendingId = id;
+    actionError = null;
+    try {
+      await markOutboxSent(id);
+      await load();
+    } catch (e) {
+      actionError = e instanceof ApiError ? e.message : "Gagal menandai pesan terkirim. Coba lagi.";
+    } finally {
+      sendingId = null;
+    }
+  }
+</script>
+
+<div class="grid grid-cols-1 gap-5">
+  {#if !live}
+    <Card>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Badge tone="info">Mode simulasi</Badge>
+          <p class="mt-2 text-sm text-[var(--ss-muted)]">
+            Masuk ke akun Operator untuk melihat pesan Peserta yang perlu dikirim.
+          </p>
+        </div>
+        {#if onNavigate}
+          <Button onclick={() => onNavigate("/masuk")}>Masuk sekarang</Button>
+        {/if}
+      </div>
+    </Card>
+  {:else}
+    <Card>
+      <p class="text-sm text-[var(--ss-muted)]">
+        Seashift tidak mengirim pesan otomatis. Buka WhatsApp, kirim pesannya, lalu tandai terkirim.
+      </p>
+
+      <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Saring pesan">
+        {#each FILTERS as item (item.id)}
+          <Button
+            size="sm"
+            variant={filter === item.id ? "primary" : "secondary"}
+            aria-pressed={filter === item.id}
+            onclick={() => (filter = item.id)}
+          >
+            {item.label} ({counts[item.id]})
+          </Button>
+        {/each}
+      </div>
+
+      {#if actionError}
+        <p class="mt-3 text-sm text-[var(--ss-danger)]" role="alert">{actionError}</p>
+      {/if}
+
+      {#if loading}
+        <p role="status" class="mt-4 text-sm text-[var(--ss-muted)]">Memuat Outbox...</p>
+      {:else if loadError}
+        <div class="mt-4">
+          <p role="alert" class="text-sm">{loadError}</p>
+          <Button class="mt-2" variant="secondary" size="sm" onclick={() => load()}>Coba lagi</Button>
+        </div>
+      {:else if endpointMissing}
+        <p role="status" class="mt-4 text-sm text-[var(--ss-muted)]">
+          Outbox belum tersedia dari server. Pesan untuk Peserta akan tampil di sini setelah Owner menyetujui Kasus.
+        </p>
+      {:else if rows.length === 0}
+        <p class="mt-4 text-sm text-[var(--ss-muted)]">
+          Belum ada pesan. Pesan untuk Peserta muncul setelah Owner menyetujui Kasus.
+        </p>
+      {:else if visible.length === 0}
+        <p class="mt-4 text-sm text-[var(--ss-muted)]">
+          {filter === "pending" ? "Semua pesan sudah terkirim." : "Belum ada pesan yang ditandai terkirim."}
+        </p>
+      {:else}
+        <ul class="mt-4 grid gap-3">
+          {#each visible as row (row.id)}
+            <li class={["message", { sent: row.sent }]}>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="font-semibold">{row.name}</p>
+                <div class="flex flex-wrap gap-2">
+                  <Badge tone="neutral">{row.kindLabel}</Badge>
+                  <Badge tone={row.sent ? "success" : "warning"}>{row.sentLabel}</Badge>
+                </div>
+              </div>
+              <p class="body">{row.body}</p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                {#if row.waUrl}
+                  <a class="wa-link" href={row.waUrl} target="_blank" rel="noopener noreferrer">
+                    Buka WhatsApp
+                  </a>
+                {:else}
+                  <span class="text-sm text-[var(--ss-muted)]">Tautan WhatsApp tidak valid.</span>
+                {/if}
+                {#if !row.sent}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={sendingId === row.id}
+                    disabled={sendingId !== null}
+                    onclick={() => markSent(row.id)}
+                  >
+                    Tandai terkirim
+                  </Button>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </Card>
+  {/if}
+</div>
+
+<style>
+  .message {
+    padding: 1rem;
+    border: 1px solid var(--ss-line);
+    border-radius: var(--ss-radius-control, 12px);
+    background: var(--ss-surface);
+  }
+  .message.sent {
+    background: transparent;
+  }
+  .body {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .wa-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0.375rem 0.75rem;
+    border-radius: var(--ss-radius-control, 12px);
+    background: var(--ss-ocean);
+    color: var(--ss-surface);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .wa-link:hover {
+    background: #105860;
+  }
+  .wa-link:focus-visible {
+    outline: 2px solid var(--ss-ocean);
+    outline-offset: 2px;
+  }
+</style>
