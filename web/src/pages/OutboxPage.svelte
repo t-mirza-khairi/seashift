@@ -3,21 +3,16 @@
   import Button from "../components/ui/Button.svelte";
   import Card from "../components/ui/Card.svelte";
   import { ApiError } from "../lib/api/client";
-  import { fetchOutbox, markOutboxSent } from "../lib/api/outbox";
-  import {
-    countOutbox,
-    filterOutbox,
-    isEndpointMissing,
-    toOutboxRows,
-    type OutboxFilter,
-  } from "../lib/outbox";
+  import type { DataSource } from "../lib/api/cases";
+  import { countOutbox, filterOutbox, isEndpointMissing, toOutboxRows, type OutboxFilter } from "../lib/outbox";
+  import { loadOutbox, markSent as markMessageSent } from "../lib/outboxSource";
   import type { OutboxMessage } from "../lib/types/followup";
 
   let { live = false, onNavigate }: { live?: boolean; onNavigate?: (path: string) => void } = $props();
 
   let messages = $state<OutboxMessage[]>([]);
   let loading = $state(true);
-  let endpointMissing = $state(false);
+  let source = $state<DataSource>("api");
   let loadError = $state<string | null>(null);
   let filter = $state<OutboxFilter>("pending");
   let sendingId = $state<string | null>(null);
@@ -36,17 +31,13 @@
   async function load(signal?: AbortSignal) {
     loading = true;
     loadError = null;
-    endpointMissing = false;
     try {
-      messages = await fetchOutbox(signal);
+      const res = await loadOutbox(undefined, signal);
+      messages = res.messages;
+      source = res.source;
     } catch (e) {
       if (e instanceof ApiError && e.code === "aborted") return;
-      if (isEndpointMissing(e)) {
-        endpointMissing = true;
-        messages = [];
-      } else {
-        loadError = e instanceof ApiError ? e.message : "Gagal memuat Outbox.";
-      }
+      loadError = e instanceof ApiError ? e.message : "Gagal memuat Outbox.";
     } finally {
       if (!signal?.aborted) loading = false;
     }
@@ -65,10 +56,14 @@
     sendingId = id;
     actionError = null;
     try {
-      await markOutboxSent(id);
+      await markMessageSent(undefined, id, source);
       await load();
     } catch (e) {
-      actionError = e instanceof ApiError ? e.message : "Gagal menandai pesan terkirim. Coba lagi.";
+      actionError = isEndpointMissing(e)
+        ? "Penandaan terkirim belum tersedia dari server."
+        : e instanceof ApiError
+          ? e.message
+          : "Gagal menandai pesan terkirim. Coba lagi.";
     } finally {
       sendingId = null;
     }
@@ -92,9 +87,16 @@
     </Card>
   {:else}
     <Card>
-      <p class="text-sm text-[var(--ss-muted)]">
-        Seashift tidak mengirim pesan otomatis. Buka WhatsApp, kirim pesannya, lalu tandai terkirim.
-      </p>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <p class="text-sm text-[var(--ss-muted)]">
+          Seashift tidak mengirim pesan otomatis. Buka WhatsApp, kirim pesannya, lalu tandai terkirim.
+        </p>
+        {#if !loading && !loadError}
+          <Badge tone={source === "api" ? "success" : "info"}>
+            {source === "api" ? "Terhubung ke API" : "Data simulasi"}
+          </Badge>
+        {/if}
+      </div>
 
       <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Saring pesan">
         {#each FILTERS as item (item.id)}
@@ -120,10 +122,6 @@
           <p role="alert" class="text-sm">{loadError}</p>
           <Button class="mt-2" variant="secondary" size="sm" onclick={() => load()}>Coba lagi</Button>
         </div>
-      {:else if endpointMissing}
-        <p role="status" class="mt-4 text-sm text-[var(--ss-muted)]">
-          Outbox belum tersedia dari server. Pesan untuk Peserta akan tampil di sini setelah Owner menyetujui Kasus.
-        </p>
       {:else if rows.length === 0}
         <p class="mt-4 text-sm text-[var(--ss-muted)]">
           Belum ada pesan. Pesan untuk Peserta muncul setelah Owner menyetujui Kasus.
