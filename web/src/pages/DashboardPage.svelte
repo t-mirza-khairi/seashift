@@ -10,6 +10,8 @@
   import SailingNoticePage from "./SailingNoticePage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import OutboxPage from "./OutboxPage.svelte";
+  import RefundPage from "./RefundPage.svelte";
+  import VoucherPage from "./VoucherPage.svelte";
   import VesselsPage from "./master/VesselsPage.svelte";
   import DestinationsPage from "./master/DestinationsPage.svelte";
   import RoutesPage from "./master/RoutesPage.svelte";
@@ -333,6 +335,10 @@
         <SettingsPage {session} {role} />
       {:else if active === "outbox"}
         <OutboxPage {live} onNavigate={go} />
+      {:else if active === "kewajiban-refund"}
+        <RefundPage {live} {role} onNavigate={go} />
+      {:else if active === "voucher"}
+        <VoucherPage {live} onNavigate={go} />
       {:else}
         <Card>
           <Badge tone="info">Segera tersedia</Badge>
