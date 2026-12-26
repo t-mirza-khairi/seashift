@@ -8,7 +8,7 @@ use crate::weather::Warning;
 
 pub const MAX_SEARCH_DAYS: u32 = 30;
 pub const NO_WARNING_WAVE_MAX_M: f64 = 1.25;
-const WIB_OFFSET_HOURS: i64 = 7;
+pub(crate) const WIB_OFFSET_HOURS: i64 = 7;
 
 #[derive(Debug, PartialEq)]
 pub enum RescheduleError {

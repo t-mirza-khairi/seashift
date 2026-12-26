@@ -18,6 +18,7 @@ use crate::{
     AppState,
     agent::{self, LlmClient, ToolExecutor},
     api_error, internal, invalid_input,
+    option_link::{self, OptionLinkError},
     session::SessionUser,
     tenant::Role,
     trace::{CaseStatus, CaseStatusEvent},
@@ -33,6 +34,7 @@ pub enum ApprovalError {
     WrongStatus,
     MissingOptions,
     InvalidInput(&'static str),
+    Links(OptionLinkError),
     Db(sqlx::Error),
 }
 
@@ -221,15 +223,24 @@ pub async fn approve(
     )
     .bind(user.operator_id)
     .bind(case_id)
-    .bind(CaseStatus::Approved)
+    .bind(CaseStatus::AwaitingResponses)
     .bind(user.user_id)
     .bind(now)
     .bind(input.response_deadline)
     .bind(template)
     .execute(&mut *tx)
     .await?;
+    option_link::issue_links(
+        &mut tx,
+        user.operator_id,
+        case_id,
+        input.response_deadline,
+        template,
+    )
+    .await
+    .map_err(ApprovalError::Links)?;
     tx.commit().await?;
-    Ok(CaseStatus::Approved)
+    Ok(CaseStatus::AwaitingResponses)
 }
 
 pub async fn reject(
@@ -328,6 +339,7 @@ impl IntoResponse for ApprovalError {
                 "setiap Trip di Kasus wajib punya Opsi Trip",
             ),
             Self::InvalidInput(message) => return invalid_input(message),
+            Self::Links(error) => return error.into_response(),
             Self::Db(error) => return internal(error),
         };
         api_error(status, code, message)
