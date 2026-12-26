@@ -530,6 +530,7 @@ paths:
       summary: Admin Ops atau Owner mengajukan draf
       responses:
         '200': { $ref: '#/components/responses/CaseStatus' }
+        '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /cases/{id}/approve:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -558,7 +559,9 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/CaseStatus' }
         '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /cases/{id}/reject:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -576,6 +579,9 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/CaseStatus' }
         '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
 
   # ---------- Outbox ----------
   /outbox:
