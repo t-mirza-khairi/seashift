@@ -117,6 +117,7 @@ erDiagram
         uuid submitted_by FK
         uuid approved_by FK
         timestamptz approved_at
+        text message_template "nullable, teks pesan dari Owner"
     }
     case_trips {
         uuid case_id PK, FK

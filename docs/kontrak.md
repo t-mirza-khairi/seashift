@@ -30,7 +30,7 @@ Status: **revisi 3, menunggu persetujuan keempat role** (revisi 2 sudah disetuju
 | `weather_warnings` *(global)* | snapshot_id, sea_area_name, category (`sedang`/`tinggi`/`sangat_tinggi`/`ekstrem`), wave_max_m, valid_from, valid_until |
 | `sailing_notices` | id, **operator_id**, file_path, status (`read`/`confirmed`), closed_destination_ids, closed_vessel_types, valid_from, valid_until, confirmed_by |
 | `triggers` | id, **operator_id**, kind (`bmkg_warning`/`sailing_notice`/`storm_simulation`), snapshot_id, notice_id, created_at |
-| `cases` | id, **operator_id**, trigger_id, status, rejection_count, rejection_note, response_deadline, submitted_by, approved_by, approved_at |
+| `cases` | id, **operator_id**, trigger_id, status, rejection_count, rejection_note, response_deadline, submitted_by, approved_by, approved_at, message_template (nullable) |
 | `case_trips` | case_id, trip_id, **operator_id**, active (bool), decision_option_id (nullable), decided_by, decided_at; **unique index (trip_id) WHERE active** |
 | `trip_options` | id, **operator_id**, case_id, trip_id, kind (`postpone`/`swap_vessel`/`reroute`/`cancel`), new_departure_at, new_vessel_id, new_route_id, cash_simulation (jsonb), summary |
 | `option_links` | token_hash (pk), **operator_id**, case_id, participant_id, allowed_choices, refund_amount, voucher_amount, default_choice, expires_at, choice (`join`/`voucher`/`refund`, nullable), is_default, chosen_at; **unique (case_id, participant_id)** |

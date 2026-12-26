@@ -1,5 +1,6 @@
 pub mod affected;
 pub mod agent;
+pub mod approval;
 pub mod auth;
 pub mod cases;
 pub mod cash;
@@ -141,6 +142,9 @@ fn app_with_hub_and_oauth(
             "/api/sailing-notices/{id}/confirm",
             post(triggers::confirm_sailing_notice),
         )
+        .route("/api/cases/{id}/submit", post(approval::submit_case))
+        .route("/api/cases/{id}/approve", post(approval::approve_case))
+        .route("/api/cases/{id}/reject", post(approval::reject_case))
         .route("/api/cases/{id}/events", get(trace::case_events))
         .with_state(state)
         .layer(session::layer(pool))
