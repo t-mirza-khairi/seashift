@@ -186,6 +186,28 @@ async fn save_decisions(
                 "Opsi Trip bukan milik Trip tersebut",
             ));
         }
+
+        sqlx::query(
+            "UPDATE trips t
+             SET departure_at = COALESCE(o.new_departure_at, t.departure_at),
+               vessel_id = COALESCE(o.new_vessel_id, t.vessel_id),
+               route_id = COALESCE(o.new_route_id, t.route_id),
+               status = CASE o.kind
+                 WHEN 'postpone' THEN 'postponed'
+                 WHEN 'cancel' THEN 'cancelled'
+                 ELSE t.status
+                END
+             FROM trip_options o
+             WHERE t.operator_id = $1 AND t.id = $2
+               AND o.operator_id = t.operator_id AND o.case_id = $3
+               AND o.trip_id = t.id AND o.id = $4",
+        )
+        .bind(user.operator_id)
+        .bind(decision.trip_id)
+        .bind(case_id)
+        .bind(decision.trip_option_id)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }
