@@ -70,8 +70,8 @@ export interface CaseDetail {
   messages: OutboxMessage[];
 }
 
+/** Respons POST /api/cases/{id}/{submit|approve|reject} sesuai docs/openapi.yml dan api/src/approval.rs. */
 export interface CaseStatusResponse {
-  id: string;
   status: CaseStatus;
 }
 
@@ -100,7 +100,7 @@ export interface DataResult<T> {
 export const DEFAULT_MESSAGE_TEMPLATE =
   "Halo {nama}, terkait peringatan cuaca di perairan tujuan, Trip Anda telah kami jadwalkan ulang sesuai Keputusan Trip. Silakan pilih opsi Anda (ikut, voucher, atau refund) melalui Tautan Opsi sebelum tenggat waktu.";
 
-// --- Fallback data mock sesuai kontrak docs/openapi.yml (issue #5) sampai #24 terpasang ---
+// --- Fallback data mock untuk GET /api/cases dan GET /api/cases/{id} selama endpoint baca belum terpasang ---
 
 interface MockCaseRecord {
   summary: CaseSummary;
@@ -123,11 +123,11 @@ const mockStore: MockCaseRecord[] = [
     detail: {
       id: "c42a1b80-7e44-4d1a-9b10-000000000042",
       status: "submitted",
-      response_deadline: "2026-12-22T18:00:00+07:00",
+      response_deadline: "2026-12-28T18:00:00+07:00",
       trips: [
         {
           trip_id: "11111111-1111-4111-8111-000000000001",
-          departure_at: "2026-12-23T07:00:00+07:00",
+          departure_at: "2026-12-29T07:00:00+07:00",
           decision: null,
           options: [
             {
@@ -148,8 +148,8 @@ const mockStore: MockCaseRecord[] = [
               id: "aaaa1111-1111-4111-8111-000000000002",
               kind: "postpone",
               summary:
-                "Tunda keberangkatan ke 25 Des 2026 pukul 07.00 WIB saat tinggi gelombang turun ke 1,25 m.",
-              new_departure_at: "2026-12-25T07:00:00+07:00",
+                "Tunda keberangkatan ke 30 Des 2026 pukul 07.00 WIB saat tinggi gelombang turun ke 1,25 m.",
+              new_departure_at: "2026-12-30T07:00:00+07:00",
               new_vessel_id: null,
               new_route_id: null,
               cash_simulation: {
@@ -176,7 +176,7 @@ const mockStore: MockCaseRecord[] = [
         },
         {
           trip_id: "11111111-1111-4111-8111-000000000002",
-          departure_at: "2026-12-23T08:30:00+07:00",
+          departure_at: "2026-12-29T08:30:00+07:00",
           decision: null,
           options: [
             {
@@ -197,8 +197,8 @@ const mockStore: MockCaseRecord[] = [
               id: "bbbb2222-2222-4222-8222-000000000002",
               kind: "postpone",
               summary:
-                "Tunda keberangkatan ke 25 Des 2026 pukul 08.30 WIB menunggu jendela cuaca tenang.",
-              new_departure_at: "2026-12-25T08:30:00+07:00",
+                "Tunda keberangkatan ke 30 Des 2026 pukul 08.30 WIB menunggu jendela cuaca tenang.",
+              new_departure_at: "2026-12-30T08:30:00+07:00",
               new_vessel_id: null,
               new_route_id: null,
               cash_simulation: {
@@ -215,7 +215,7 @@ const mockStore: MockCaseRecord[] = [
           id: "msg-001",
           participant_name: "Nadia Putri",
           kind: "initial",
-          body: "Halo Nadia, terkait peringatan cuaca di perairan Sabang, Trip Anda kami ajukan penyesuaian jadwal. Silakan pilih opsi Anda sebelum 22 Des 18.00 WIB.",
+          body: "Halo Nadia, terkait peringatan cuaca di perairan Sabang, Trip Anda kami ajukan penyesuaian jadwal. Silakan pilih opsi Anda sebelum 28 Des 18.00 WIB.",
           wa_url: "https://wa.me/6281234567890",
           sent_at: null,
         },
@@ -239,15 +239,15 @@ const mockStore: MockCaseRecord[] = [
       trips: [
         {
           trip_id: "22222222-2222-4222-8222-000000000001",
-          departure_at: "2026-12-24T06:30:00+07:00",
+          departure_at: "2026-12-29T06:30:00+07:00",
           decision: null,
           options: [
             {
               id: "cccc3333-3333-4333-8333-000000000001",
               kind: "postpone",
               summary:
-                "Tunda ke 26 Des 2026 pukul 06.30 WIB setelah masa berlaku Maklumat Pelayaran berakhir.",
-              new_departure_at: "2026-12-26T06:30:00+07:00",
+                "Tunda ke 31 Des 2026 pukul 06.30 WIB setelah masa berlaku Maklumat Pelayaran berakhir.",
+              new_departure_at: "2026-12-31T06:30:00+07:00",
               new_vessel_id: null,
               new_route_id: null,
               cash_simulation: {
@@ -289,11 +289,11 @@ const mockStore: MockCaseRecord[] = [
     detail: {
       id: "c40a1b80-7e44-4d1a-9b10-000000000040",
       status: "awaiting_responses",
-      response_deadline: "2026-12-21T20:00:00+07:00",
+      response_deadline: "2026-12-28T20:00:00+07:00",
       trips: [
         {
           trip_id: "33333333-3333-4333-8333-000000000001",
-          departure_at: "2026-12-22T07:30:00+07:00",
+          departure_at: "2026-12-29T07:30:00+07:00",
           decision: "dddd4444-4444-4444-8444-000000000001",
           options: [
             {
@@ -327,15 +327,16 @@ const mockStore: MockCaseRecord[] = [
   },
 ];
 
-function shouldFallbackToMock(error: unknown): boolean {
+/**
+ * Fallback mock hanya dipakai untuk endpoint baca GET /api/cases dan GET /api/cases/{id}
+ * apabila route tersebut belum terpasang di server (404/405/501 tanpa envelope error JSON
+ * dari handler backend). Error autentikasi (401), izin (403), dan error bisnis tidak pernah
+ * ditelan menjadi mock.
+ */
+function isReadEndpointMissing(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
-  return (
-    error.status === 404 ||
-    error.status === 405 ||
-    error.status === 401 ||
-    error.status >= 500 ||
-    error.code === "network_error"
-  );
+  if (error.status === 405 || error.status === 501) return true;
+  return error.status === 404 && error.code === "request_failed";
 }
 
 function clone<T>(value: T): T {
@@ -356,7 +357,7 @@ export async function listCases(
     });
     return { data, source: "api" };
   } catch (error) {
-    if (shouldFallbackToMock(error)) {
+    if (isReadEndpointMissing(error)) {
       return {
         data: mockStore.map((item) => clone(item.summary)),
         source: "mock",
@@ -371,13 +372,16 @@ export async function getCaseDetail(
   signal?: AbortSignal,
 ): Promise<DataResult<CaseDetail>> {
   try {
-    const data = await apiRequest<CaseDetail>(`/api/cases/${encodeURIComponent(id)}`, {
-      method: "GET",
-      signal,
-    });
+    const data = await apiRequest<CaseDetail>(
+      `/api/cases/${encodeURIComponent(id)}`,
+      {
+        method: "GET",
+        signal,
+      },
+    );
     return { data, source: "api" };
   } catch (error) {
-    if (shouldFallbackToMock(error)) {
+    if (isReadEndpointMissing(error)) {
       const record = findMockRecord(id);
       if (!record) {
         throw new ApiError(404, "not_found", "Kasus tidak ditemukan.");
@@ -388,146 +392,156 @@ export async function getCaseDetail(
   }
 }
 
+/**
+ * POST /api/cases/{id}/submit — selalu memanggil API asli (issue #24).
+ * Tidak ada fallback mock diam-diam; error backend diteruskan apa adanya.
+ */
 export async function submitCase(
   id: string,
 ): Promise<DataResult<CaseStatusResponse>> {
-  try {
-    const data = await apiRequest<CaseStatusResponse>(
-      `/api/cases/${encodeURIComponent(id)}/submit`,
-      { method: "POST" },
-    );
-    return { data, source: "api" };
-  } catch (error) {
-    if (shouldFallbackToMock(error)) {
-      const record = findMockRecord(id);
-      if (!record) {
-        throw new ApiError(404, "not_found", "Kasus tidak ditemukan.");
-      }
-      if (record.detail.status !== "draft") {
-        throw new ApiError(
-          409,
-          "case_not_submittable",
-          "Hanya Kasus berstatus draf yang bisa diajukan ke Owner.",
-        );
-      }
-      record.summary.status = "submitted";
-      record.detail.status = "submitted";
-      return {
-        data: { id: record.detail.id, status: "submitted" },
-        source: "mock",
-      };
-    }
-    throw error;
-  }
+  const data = await apiRequest<CaseStatusResponse>(
+    `/api/cases/${encodeURIComponent(id)}/submit`,
+    { method: "POST" },
+  );
+  return { data, source: "api" };
 }
 
+/**
+ * POST /api/cases/{id}/approve — selalu memanggil API asli (issue #24).
+ * Body dibentuk ketat sesuai #[serde(deny_unknown_fields)] di api/src/approval.rs
+ * dan tidak pernah mengirim nominal.
+ */
 export async function approveCase(
   id: string,
   payload: ApproveCasePayload,
 ): Promise<DataResult<CaseStatusResponse>> {
-  // Sesuai kontrak OpenAPI (additionalProperties: false): body hanya berisi
-  // decisions, response_deadline, dan message_template — tidak pernah mengirim nominal.
+  const trimmedTemplate = payload.message_template?.trim();
   const strictBody: ApproveCasePayload = {
     decisions: payload.decisions.map((item) => ({
       trip_id: item.trip_id,
       trip_option_id: item.trip_option_id,
     })),
     response_deadline: payload.response_deadline,
-    ...(payload.message_template?.trim()
-      ? { message_template: payload.message_template.trim() }
-      : {}),
+    ...(trimmedTemplate ? { message_template: trimmedTemplate } : {}),
   };
 
-  try {
-    const data = await apiRequest<CaseStatusResponse>(
-      `/api/cases/${encodeURIComponent(id)}/approve`,
-      {
-        method: "POST",
-        body: strictBody,
-      },
-    );
-    return { data, source: "api" };
-  } catch (error) {
-    if (shouldFallbackToMock(error)) {
-      const record = findMockRecord(id);
-      if (!record) {
-        throw new ApiError(404, "not_found", "Kasus tidak ditemukan.");
-      }
-      if (
-        record.detail.status !== "draft" &&
-        record.detail.status !== "submitted"
-      ) {
-        throw new ApiError(
-          409,
-          "case_not_approvable",
-          "Kasus pada status ini tidak dapat disetujui.",
-        );
-      }
-      const decisionMap = new Map(
-        strictBody.decisions.map((item) => [item.trip_id, item.trip_option_id]),
-      );
-      record.detail.trips = record.detail.trips.map((trip) => ({
-        ...trip,
-        decision: decisionMap.get(trip.trip_id) ?? trip.decision,
-      }));
-      record.detail.response_deadline = strictBody.response_deadline;
-      record.summary.status = "awaiting_responses";
-      record.detail.status = "awaiting_responses";
-      if (strictBody.message_template) {
-        record.detail.messages = [
-          {
-            id: `msg-${Date.now()}`,
-            participant_name: "Peserta Trip (draf Outbox)",
-            kind: "initial",
-            body: strictBody.message_template,
-            wa_url: "https://wa.me/6281234567890",
-            sent_at: null,
-          },
-          ...record.detail.messages,
-        ];
-      }
-      return {
-        data: { id: record.detail.id, status: "awaiting_responses" },
-        source: "mock",
-      };
-    }
-    throw error;
-  }
+  const data = await apiRequest<CaseStatusResponse>(
+    `/api/cases/${encodeURIComponent(id)}/approve`,
+    {
+      method: "POST",
+      body: strictBody,
+    },
+  );
+  return { data, source: "api" };
 }
 
+/**
+ * POST /api/cases/{id}/reject — selalu memanggil API asli (issue #24).
+ * Body hanya berisi { note } sesuai RejectInput di api/src/approval.rs.
+ */
 export async function rejectCase(
   id: string,
   payload: RejectCasePayload,
 ): Promise<DataResult<CaseStatusResponse>> {
-  const note = payload.note.trim();
-  try {
-    const data = await apiRequest<CaseStatusResponse>(
-      `/api/cases/${encodeURIComponent(id)}/reject`,
-      {
-        method: "POST",
-        body: { note },
-      },
-    );
-    return { data, source: "api" };
-  } catch (error) {
-    if (shouldFallbackToMock(error)) {
-      const record = findMockRecord(id);
-      if (!record) {
-        throw new ApiError(404, "not_found", "Kasus tidak ditemukan.");
-      }
-      record.rejectionCount += 1;
-      record.rejectionNote = note;
-      const nextStatus: CaseStatus =
-        record.rejectionCount >= 2 ? "needs_manual_handling" : "rejected";
-      record.summary.status = nextStatus;
-      record.detail.status = nextStatus;
-      return {
-        data: { id: record.detail.id, status: nextStatus },
-        source: "mock",
-      };
-    }
-    throw error;
+  const data = await apiRequest<CaseStatusResponse>(
+    `/api/cases/${encodeURIComponent(id)}/reject`,
+    {
+      method: "POST",
+      body: { note: payload.note.trim() },
+    },
+  );
+  return { data, source: "api" };
+}
+
+// --- Simulasi aksi lokal (dipakai eksplisit hanya bila sumber data layar adalah mock) ---
+
+export function simulateMockSubmit(id: string): DataResult<CaseStatusResponse> {
+  const record = findMockRecord(id);
+  if (!record) {
+    throw new ApiError(404, "not_found", "Kasus tidak ditemukan.");
   }
+  if (record.detail.status !== "draft") {
+    throw new ApiError(
+      409,
+      "wrong_case_status",
+      "status Kasus tidak mengizinkan tindakan ini",
+    );
+  }
+  record.summary.status = "submitted";
+  record.detail.status = "submitted";
+  return { data: { status: "submitted" }, source: "mock" };
+}
+
+export function simulateMockApprove(
+  id: string,
+  payload: ApproveCasePayload,
+): DataResult<CaseStatusResponse> {
+  const record = findMockRecord(id);
+  if (!record) {
+    throw new ApiError(404, "not_found", "Kasus tidak ditemukan.");
+  }
+  if (
+    record.detail.status !== "draft" &&
+    record.detail.status !== "submitted"
+  ) {
+    throw new ApiError(
+      409,
+      "wrong_case_status",
+      "status Kasus tidak mengizinkan tindakan ini",
+    );
+  }
+  const decisionMap = new Map(
+    payload.decisions.map((item) => [item.trip_id, item.trip_option_id]),
+  );
+  record.detail.trips = record.detail.trips.map((trip) => ({
+    ...trip,
+    decision: decisionMap.get(trip.trip_id) ?? trip.decision,
+  }));
+  record.detail.response_deadline = payload.response_deadline;
+  record.summary.status = "awaiting_responses";
+  record.detail.status = "awaiting_responses";
+  const template = payload.message_template?.trim();
+  if (template) {
+    record.detail.messages = [
+      {
+        id: `msg-${Date.now()}`,
+        participant_name: "Peserta Trip (draf Outbox)",
+        kind: "initial",
+        body: template,
+        wa_url: "https://wa.me/6281234567890",
+        sent_at: null,
+      },
+      ...record.detail.messages,
+    ];
+  }
+  return { data: { status: "awaiting_responses" }, source: "mock" };
+}
+
+export function simulateMockReject(
+  id: string,
+  payload: RejectCasePayload,
+): DataResult<CaseStatusResponse> {
+  const record = findMockRecord(id);
+  if (!record) {
+    throw new ApiError(404, "not_found", "Kasus tidak ditemukan.");
+  }
+  if (
+    record.detail.status !== "draft" &&
+    record.detail.status !== "submitted"
+  ) {
+    throw new ApiError(
+      409,
+      "wrong_case_status",
+      "status Kasus tidak mengizinkan tindakan ini",
+    );
+  }
+  record.rejectionCount += 1;
+  record.rejectionNote = payload.note.trim();
+  const nextStatus: CaseStatus =
+    record.rejectionCount >= 2 ? "needs_manual_handling" : "rejected";
+  record.summary.status = nextStatus;
+  record.detail.status = nextStatus;
+  return { data: { status: nextStatus }, source: "mock" };
 }
 
 // --- Helper tampilan UI ---
@@ -550,6 +564,7 @@ export function formatDateTimeId(iso: string | null): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "Asia/Jakarta",
     timeZoneName: "short",
   }).format(date);
 }

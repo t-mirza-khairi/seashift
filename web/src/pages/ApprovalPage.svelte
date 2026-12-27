@@ -1,31 +1,48 @@
 <!--
   ApprovalPage.svelte
-  Layar persetujuan Kasus untuk Owner (pilih Keputusan Trip, edit teks pesan, setujui/tolak)
-  dan Admin Ops (ajukan Kasus draf ke Owner).
+  Layar persetujuan Kasus (issue #31) yang diselaraskan dengan Approval Gate backend (issue #24):
+  - Owner: memilih Keputusan Trip per Trip, mengedit teks pesan Outbox, mengatur Tenggat Jawaban,
+    menyetujui langsung dari draf/diajukan, atau menolak dengan catatan.
+  - Admin Ops: hanya dapat mengajukan Kasus berstatus draf ke Owner.
+  - Nominal Simulasi Kas tampil read-only dan tidak pernah dikirim dalam request approve.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
   import Card from "../components/ui/Card.svelte";
   import Badge from "../components/ui/Badge.svelte";
-  import { caseStatusGlyph } from "../lib/caseLabels";
   import Button from "../components/ui/Button.svelte";
   import TripOptionCard from "../components/approval/TripOptionCard.svelte";
   import ApprovalActionPanel from "../components/approval/ApprovalActionPanel.svelte";
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { ApiError } from "../lib/api/client";
   import {
+    caseStatusGlyph,
+    caseStatusLabel,
+    caseStatusTone,
+    triggerKindLabel,
+  } from "../lib/caseLabels";
+  import {
+    buildApproveBody,
+    canOwnerAct,
+    hasCompleteDraft,
+    isFutureDeadline,
+    toDatetimeLocalValue,
+    validateMessageTemplate,
+    validateRejectNote,
+  } from "../lib/approval";
+  import {
     approveCase,
-    caseStatusMeta,
     DEFAULT_MESSAGE_TEMPLATE,
     formatDateTimeId,
     getCaseDetail,
     listCases,
     rejectCase,
+    simulateMockApprove,
+    simulateMockReject,
+    simulateMockSubmit,
     submitCase,
-    triggerKindLabel,
     type CaseDetail,
-    type CaseStatus,
     type CaseSummary,
     type DataSource,
   } from "../lib/api/cases";
@@ -40,25 +57,6 @@
     initialCaseId?: string | null;
   } = $props();
 
-  type BadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
-
-  function statusTone(status: CaseStatus): BadgeTone {
-    switch (status) {
-      case "draft":
-        return "neutral";
-      case "submitted":
-        return "warning";
-      case "approved":
-      case "awaiting_responses":
-        return "info";
-      case "done":
-        return "success";
-      case "rejected":
-      case "needs_manual_handling":
-        return "danger";
-    }
-  }
-
   let cases = $state<CaseSummary[]>([]);
   let selectedCaseId = $state<string | null>(null);
   let activeDetail = $state<CaseDetail | null>(null);
@@ -70,7 +68,6 @@
   let errorMessage = $state<string | null>(null);
   let feedbackMessage = $state<string | null>(null);
 
-  // Ikuti peran dari sesi atau pengalih peran demo di topbar V4.
   const effectiveRole = $derived<UserRole>(session?.user.role ?? role ?? "owner");
 
   let selectedDecisions = $state<Record<string, string>>({});
@@ -81,17 +78,7 @@
     cases.find((item) => item.id === selectedCaseId) ?? null,
   );
 
-  const casesWithMeta = $derived(
-    cases.map((item) => ({
-      item,
-      meta: caseStatusMeta(item.status),
-    })),
-  );
-
-  const activeMeta = $derived(
-    activeDetail ? caseStatusMeta(activeDetail.status) : null,
-  );
-
+  const draftComplete = $derived(hasCompleteDraft(activeDetail));
   const totalTrips = $derived(activeDetail?.trips.length ?? 0);
   const decidedCount = $derived.by(() => {
     if (!activeDetail) return 0;
@@ -99,26 +86,15 @@
       Boolean(selectedDecisions[trip.trip_id]),
     ).length;
   });
-  const allTripsDecided = $derived(totalTrips > 0 && decidedCount === totalTrips);
-
-  const canOwnerSelectOptions = $derived(
-    effectiveRole === "owner" &&
-      activeDetail !== null &&
-      (activeDetail.status === "draft" || activeDetail.status === "submitted"),
+  const allTripsDecided = $derived(
+    draftComplete && totalTrips > 0 && decidedCount === totalTrips,
   );
 
-  function toDatetimeLocalValue(iso: string | null): string {
-    const base = iso ? new Date(iso) : new Date(Date.now() + 24 * 60 * 60 * 1000);
-    if (Number.isNaN(base.getTime())) return "";
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}T${pad(base.getHours())}:${pad(base.getMinutes())}`;
-  }
-
-  function toIsoWithOffset(localValue: string): string {
-    const date = new Date(localValue);
-    if (Number.isNaN(date.getTime())) return localValue;
-    return date.toISOString();
-  }
+  const canOwnerSelectOptions = $derived(
+    activeDetail !== null &&
+      draftComplete &&
+      canOwnerAct(effectiveRole, activeDetail.status),
+  );
 
   function hydrateFormFromDetail(detail: CaseDetail) {
     const nextDecisions: Record<string, string> = {};
@@ -130,9 +106,12 @@
       }
     }
     selectedDecisions = nextDecisions;
-    responseDeadlineInput = toDatetimeLocalValue(detail.response_deadline);
-    messageTemplate =
-      detail.messages[0]?.body ?? DEFAULT_MESSAGE_TEMPLATE;
+    const savedFuture =
+      detail.response_deadline && isFutureDeadline(detail.response_deadline)
+        ? detail.response_deadline
+        : null;
+    responseDeadlineInput = toDatetimeLocalValue(savedFuture);
+    messageTemplate = detail.messages[0]?.body ?? DEFAULT_MESSAGE_TEMPLATE;
   }
 
   async function loadCaseDetailById(id: string) {
@@ -192,6 +171,7 @@
     if (id === selectedCaseId) return;
     selectedCaseId = id;
     feedbackMessage = null;
+    errorMessage = null;
     void loadCaseDetailById(id);
   }
 
@@ -203,12 +183,15 @@
   }
 
   async function handleSubmitToOwner() {
-    if (!activeDetail) return;
+    if (!activeDetail || !draftComplete) return;
     submitting = true;
     errorMessage = null;
     feedbackMessage = null;
     try {
-      const res = await submitCase(activeDetail.id);
+      const res =
+        dataSource === "api"
+          ? await submitCase(activeDetail.id)
+          : simulateMockSubmit(activeDetail.id);
       dataSource = res.source;
       feedbackMessage = "Kasus berhasil diajukan ke Owner.";
       await loadCasesList(activeDetail.id);
@@ -223,20 +206,31 @@
   }
 
   async function handleApprove() {
-    if (!activeDetail || !allTripsDecided || !responseDeadlineInput) return;
+    if (!activeDetail || !allTripsDecided) return;
+    if (!isFutureDeadline(responseDeadlineInput)) {
+      errorMessage = "Tenggat Jawaban harus di masa depan.";
+      return;
+    }
+    const templateError = validateMessageTemplate(messageTemplate);
+    if (templateError) {
+      errorMessage = templateError;
+      return;
+    }
+
     submitting = true;
     errorMessage = null;
     feedbackMessage = null;
     try {
-      const decisions = activeDetail.trips.map((trip) => ({
-        trip_id: trip.trip_id,
-        trip_option_id: selectedDecisions[trip.trip_id],
-      }));
-      const res = await approveCase(activeDetail.id, {
-        decisions,
-        response_deadline: toIsoWithOffset(responseDeadlineInput),
-        message_template: messageTemplate,
-      });
+      const payload = buildApproveBody(
+        activeDetail.trips,
+        selectedDecisions,
+        responseDeadlineInput,
+        messageTemplate,
+      );
+      const res =
+        dataSource === "api"
+          ? await approveCase(activeDetail.id, payload)
+          : simulateMockApprove(activeDetail.id, payload);
       dataSource = res.source;
       feedbackMessage =
         "Kasus disetujui. Keputusan Trip dan nominal terkunci, pesan siap dikirim di Outbox.";
@@ -252,12 +246,21 @@
   }
 
   async function handleReject(note: string) {
-    if (!activeDetail) return;
+    if (!activeDetail || !draftComplete) return;
+    const noteError = validateRejectNote(note);
+    if (noteError) {
+      errorMessage = noteError;
+      return;
+    }
+
     submitting = true;
     errorMessage = null;
     feedbackMessage = null;
     try {
-      const res = await rejectCase(activeDetail.id, { note });
+      const res =
+        dataSource === "api"
+          ? await rejectCase(activeDetail.id, { note })
+          : simulateMockReject(activeDetail.id, { note });
       dataSource = res.source;
       feedbackMessage =
         res.data.status === "needs_manual_handling"
@@ -287,6 +290,16 @@
       {dataSource === "api" ? "Terhubung ke API" : "Data simulasi"}
     </Badge>
   </div>
+
+  {#if dataSource === "mock" && !loadingList}
+    <div
+      role="status"
+      class="rounded-[var(--ss-radius-control)] border border-[#cfe5ec] bg-[#eff8fb] px-4 py-3 text-xs text-[var(--ss-coastal)]"
+    >
+      Endpoint <code class="font-mono font-semibold">GET /api/cases</code> belum tersedia di server.
+      Daftar di bawah memakai data simulasi; saat endpoint baca terpasang, aksi ajukan, setujui, dan tolak langsung mengirim ke API approval (<code class="font-mono">/api/cases/&#123;id&#125;/submit|approve|reject</code>).
+    </div>
+  {/if}
 
   {#if feedbackMessage}
     <div
@@ -345,7 +358,7 @@
           </div>
         {:else}
           <ul class="divide-y divide-[var(--ss-line)]">
-            {#each casesWithMeta as { item, meta } (item.id)}
+            {#each cases as item (item.id)}
               <li>
                 <button
                   type="button"
@@ -359,8 +372,11 @@
                     <span class="font-mono text-xs font-bold text-[var(--ss-coastal)]">
                       KAS-{item.id.slice(-4).toUpperCase()}
                     </span>
-                    <Badge tone={statusTone(item.status)} glyph={caseStatusGlyph(item.status)}>
-                      {meta.label}
+                    <Badge
+                      tone={caseStatusTone(item.status)}
+                      glyph={caseStatusGlyph(item.status)}
+                    >
+                      {caseStatusLabel(item.status)}
                     </Badge>
                   </div>
                   <p class="text-xs font-semibold text-[var(--ss-coastal)]">
@@ -396,11 +412,12 @@
                 <h2 class="text-base font-bold text-[var(--ss-coastal)]">
                   KAS-{activeDetail.id.slice(-4).toUpperCase()}
                 </h2>
-                {#if activeMeta}
-                  <Badge tone={statusTone(activeDetail.status)} glyph={caseStatusGlyph(activeDetail.status)}>
-                    {activeMeta.label}
-                  </Badge>
-                {/if}
+                <Badge
+                  tone={caseStatusTone(activeDetail.status)}
+                  glyph={caseStatusGlyph(activeDetail.status)}
+                >
+                  {caseStatusLabel(activeDetail.status)}
+                </Badge>
               </div>
               <p class="mt-1 text-xs text-[var(--ss-muted)]">
                 {#if selectedSummary}
@@ -434,8 +451,10 @@
 
         <!-- Panel Tindakan sesuai Peran -->
         <ApprovalActionPanel
+          caseId={activeDetail.id}
           role={effectiveRole}
           status={activeDetail.status}
+          {draftComplete}
           {allTripsDecided}
           {totalTrips}
           {decidedCount}
