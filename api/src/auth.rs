@@ -265,7 +265,7 @@ pub(crate) fn valid_email(raw: &str) -> Result<String, Response> {
     }
 }
 
-async fn hash_new_password(password: String) -> Result<String, Response> {
+pub(crate) async fn hash_new_password(password: String) -> Result<String, Response> {
     if password.chars().count() < MIN_PASSWORD_CHARS {
         return Err(invalid_input("kata sandi minimal 8 karakter"));
     }
