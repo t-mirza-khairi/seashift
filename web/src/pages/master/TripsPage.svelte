@@ -3,6 +3,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Icon from "../../components/icons/DashboardIcon.svelte";
+  import ConfirmDeleteDialog from "../../components/ui/ConfirmDeleteDialog.svelte";
   import CsvImportCard from "../../components/master/CsvImportCard.svelte";
   import TripFormDialog from "../../components/master/TripFormDialog.svelte";
   import CsvImportDialog from "../../components/master/CsvImportDialog.svelte";
@@ -42,7 +43,7 @@
   let loading = $state(false);
   let saving = $state(false);
   let deletingId = $state<string | null>(null);
-  let confirmingDeleteId = $state<string | null>(null);
+  let pendingDelete = $state<Trip | null>(null);
   let editingId = $state<string | null>(null);
 
   let routeId = $state("");
@@ -247,7 +248,6 @@
   async function handleDelete(trip: Trip) {
     if (!live || deletingId) return;
     deletingId = trip.id;
-    confirmingDeleteId = null;
     listError = "";
     feedback = "";
     try {
@@ -259,6 +259,7 @@
       listError = err instanceof ApiError ? err.message : "Gagal menghapus Trip.";
     } finally {
       deletingId = null;
+      pendingDelete = null;
     }
   }
 </script>
@@ -528,32 +529,14 @@
               >
                 Ubah
               </button>
-              {#if confirmingDeleteId === trip.id}
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onclick={() => handleDelete(trip)}
-                  class="min-h-[36px] rounded-[10px] bg-[#ad3737] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                >
-                  {deletingId === trip.id ? "..." : "Yakin?"}
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (confirmingDeleteId = null)}
-                  class="min-h-[36px] rounded-[10px] px-2 py-1.5 text-xs font-semibold text-[var(--ss-muted)]"
-                >
-                  Batal
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onclick={() => (confirmingDeleteId = trip.id)}
-                  class="min-h-[36px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
-                >
-                  Hapus
-                </button>
-              {/if}
+              <button
+                type="button"
+                disabled={deletingId !== null}
+                onclick={() => (pendingDelete = trip)}
+                class="min-h-[36px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
+              >
+                Hapus
+              </button>
             </div>
           </article>
         {/each}
@@ -586,6 +569,22 @@
   {live}
   onClose={() => (csvModalOpen = false)}
   onImported={() => loadAll()}
+/>
+
+<ConfirmDeleteDialog
+  open={pendingDelete !== null}
+  title="Hapus Trip?"
+  itemLabel="Trip"
+  itemName={pendingDelete ? (routeMap.get(pendingDelete.route_id)?.name ?? pendingDelete.route_id.slice(0, 8)) : ""}
+  itemDetail={pendingDelete
+    ? `${vesselMap.get(pendingDelete.vessel_id)?.name ?? pendingDelete.vessel_id.slice(0, 8)} · ${formatWib(pendingDelete.departure_at)}`
+    : ""}
+  description="Jadwal Trip ini akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan."
+  loading={deletingId !== null}
+  onClose={() => (pendingDelete = null)}
+  onConfirm={() => {
+    if (pendingDelete) void handleDelete(pendingDelete);
+  }}
 />
 
 <!-- ======================== TAMPILAN TABLET & WEB (>= 768px) ======================== -->
@@ -835,7 +834,7 @@
                       variant="danger"
                       loading={deletingId === trip.id}
                       disabled={deletingId !== null}
-                      onclick={() => handleDelete(trip)}
+                      onclick={() => (pendingDelete = trip)}
                     >
                       Hapus
                     </Button>

@@ -3,6 +3,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Icon from "../../components/icons/DashboardIcon.svelte";
+  import ConfirmDeleteDialog from "../../components/ui/ConfirmDeleteDialog.svelte";
   import VesselFormDialog from "../../components/master/VesselFormDialog.svelte";
   import { ApiError } from "../../lib/api/client";
   import {
@@ -27,7 +28,7 @@
   let loading = $state(false);
   let saving = $state(false);
   let deletingId = $state<string | null>(null);
-  let confirmingDeleteId = $state<string | null>(null);
+  let pendingDelete = $state<Vessel | null>(null);
   let editingId = $state<string | null>(null);
 
   let name = $state("");
@@ -150,7 +151,6 @@
   async function handleDelete(vessel: Vessel) {
     if (!live || deletingId) return;
     deletingId = vessel.id;
-    confirmingDeleteId = null;
     listError = "";
     feedback = "";
     try {
@@ -162,6 +162,7 @@
       listError = err instanceof ApiError ? err.message : "Gagal menghapus Kapal.";
     } finally {
       deletingId = null;
+      pendingDelete = null;
     }
   }
 </script>
@@ -374,32 +375,14 @@
               >
                 Ubah
               </button>
-              {#if confirmingDeleteId === vessel.id}
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onclick={() => handleDelete(vessel)}
-                  class="min-h-[36px] rounded-[10px] bg-[#ad3737] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                >
-                  {deletingId === vessel.id ? "..." : "Yakin?"}
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (confirmingDeleteId = null)}
-                  class="min-h-[36px] rounded-[10px] px-2 py-1.5 text-xs font-semibold text-[var(--ss-muted)]"
-                >
-                  Batal
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onclick={() => (confirmingDeleteId = vessel.id)}
-                  class="min-h-[36px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
-                >
-                  Hapus
-                </button>
-              {/if}
+              <button
+                type="button"
+                disabled={deletingId !== null}
+                onclick={() => (pendingDelete = vessel)}
+                class="min-h-[36px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
+              >
+                Hapus
+              </button>
             </div>
           </article>
         {/each}
@@ -421,6 +404,22 @@
   bind:maxWaveM
   onClose={closeVesselModal}
   onSubmit={handleSubmit}
+/>
+
+<ConfirmDeleteDialog
+  open={pendingDelete !== null}
+  title="Hapus Kapal?"
+  itemLabel="Kapal"
+  itemName={pendingDelete?.name ?? ""}
+  itemDetail={pendingDelete
+    ? `${VESSEL_TYPE_LABELS[pendingDelete.vessel_type]} · ${pendingDelete.capacity} orang · Maks ${pendingDelete.max_wave_m} m`
+    : ""}
+  description="Data kapal ini akan dihapus dari daftar armada. Tindakan ini tidak dapat dibatalkan."
+  loading={deletingId !== null}
+  onClose={() => (pendingDelete = null)}
+  onConfirm={() => {
+    if (pendingDelete) void handleDelete(pendingDelete);
+  }}
 />
 
 <!-- ======================== TAMPILAN TABLET & WEB (>= 768px) ======================== -->
@@ -600,15 +599,15 @@
                     <Button size="sm" variant="secondary" onclick={() => startEdit(vessel)}>
                       Ubah
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      loading={deletingId === vessel.id}
-                      disabled={deletingId !== null}
-                      onclick={() => handleDelete(vessel)}
-                    >
-                      Hapus
-                    </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        loading={deletingId === vessel.id}
+                        disabled={deletingId !== null}
+                        onclick={() => (pendingDelete = vessel)}
+                      >
+                        Hapus
+                      </Button>
                   </div>
                 </td>
               </tr>

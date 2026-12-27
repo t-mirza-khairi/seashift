@@ -3,6 +3,7 @@
   import Button from "../../components/ui/Button.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Icon from "../../components/icons/DashboardIcon.svelte";
+  import ConfirmDeleteDialog from "../../components/ui/ConfirmDeleteDialog.svelte";
   import RouteFormDialog from "../../components/master/RouteFormDialog.svelte";
   import { ApiError } from "../../lib/api/client";
   import { formatRupiah } from "../../lib/format";
@@ -29,7 +30,7 @@
   let loading = $state(false);
   let saving = $state(false);
   let deletingId = $state<string | null>(null);
-  let confirmingDeleteId = $state<string | null>(null);
+  let pendingDelete = $state<Route | null>(null);
   let editingId = $state<string | null>(null);
 
   let name = $state("");
@@ -173,7 +174,6 @@
   async function handleDelete(route: Route) {
     if (!live || deletingId) return;
     deletingId = route.id;
-    confirmingDeleteId = null;
     listError = "";
     feedback = "";
     try {
@@ -185,6 +185,7 @@
       listError = err instanceof ApiError ? err.message : "Gagal menghapus Rute.";
     } finally {
       deletingId = null;
+      pendingDelete = null;
     }
   }
 </script>
@@ -412,32 +413,14 @@
               >
                 Ubah
               </button>
-              {#if confirmingDeleteId === route.id}
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onclick={() => handleDelete(route)}
-                  class="min-h-[36px] rounded-[10px] bg-[#ad3737] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                >
-                  {deletingId === route.id ? "..." : "Yakin?"}
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (confirmingDeleteId = null)}
-                  class="min-h-[36px] rounded-[10px] px-2 py-1.5 text-xs font-semibold text-[var(--ss-muted)]"
-                >
-                  Batal
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onclick={() => (confirmingDeleteId = route.id)}
-                  class="min-h-[36px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
-                >
-                  Hapus
-                </button>
-              {/if}
+              <button
+                type="button"
+                disabled={deletingId !== null}
+                onclick={() => (pendingDelete = route)}
+                class="min-h-[36px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
+              >
+                Hapus
+              </button>
             </div>
           </article>
         {/each}
@@ -461,6 +444,22 @@
   {onNavigate}
   onClose={closeRouteModal}
   onSubmit={handleSubmit}
+/>
+
+<ConfirmDeleteDialog
+  open={pendingDelete !== null}
+  title="Hapus Rute?"
+  itemLabel="Rute"
+  itemName={pendingDelete?.name ?? ""}
+  itemDetail={pendingDelete
+    ? `${pendingDelete.destination_ids.length} destinasi · Biaya tambahan ${formatRupiah(pendingDelete.extra_cost)}`
+    : ""}
+  description="Rute ini akan dihapus dari daftar jalur pelayaran. Tindakan ini tidak dapat dibatalkan."
+  loading={deletingId !== null}
+  onClose={() => (pendingDelete = null)}
+  onConfirm={() => {
+    if (pendingDelete) void handleDelete(pendingDelete);
+  }}
 />
 
 <!-- ======================== TAMPILAN TABLET & WEB (>= 768px) ======================== -->
@@ -648,15 +647,15 @@
                     <Button size="sm" variant="secondary" onclick={() => startEdit(route)}>
                       Ubah
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      loading={deletingId === route.id}
-                      disabled={deletingId !== null}
-                      onclick={() => handleDelete(route)}
-                    >
-                      Hapus
-                    </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        loading={deletingId === route.id}
+                        disabled={deletingId !== null}
+                        onclick={() => (pendingDelete = route)}
+                      >
+                        Hapus
+                      </Button>
                   </div>
                 </td>
               </tr>

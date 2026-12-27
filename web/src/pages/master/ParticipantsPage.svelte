@@ -2,6 +2,7 @@
   import Card from "../../components/ui/Card.svelte";
   import Button from "../../components/ui/Button.svelte";
   import Badge from "../../components/ui/Badge.svelte";
+  import ConfirmDeleteDialog from "../../components/ui/ConfirmDeleteDialog.svelte";
   import CsvImportCard from "../../components/master/CsvImportCard.svelte";
   import { ApiError } from "../../lib/api/client";
   import { formatRupiah, formatWib } from "../../lib/format";
@@ -39,6 +40,7 @@
   let loadingParticipants = $state(false);
   let saving = $state(false);
   let deletingId = $state<string | null>(null);
+  let pendingDelete = $state<Participant | null>(null);
   let editingId = $state<string | null>(null);
 
   let name = $state("");
@@ -180,6 +182,7 @@
       listError = err instanceof ApiError ? err.message : "Gagal menghapus Peserta.";
     } finally {
       deletingId = null;
+      pendingDelete = null;
     }
   }
 </script>
@@ -407,7 +410,7 @@
                       variant="danger"
                       loading={deletingId === participant.id}
                       disabled={deletingId !== null}
-                      onclick={() => handleDelete(participant)}
+                      onclick={() => (pendingDelete = participant)}
                     >
                       Hapus
                     </Button>
@@ -421,3 +424,19 @@
     {/if}
   </Card>
 </div>
+
+<ConfirmDeleteDialog
+  open={pendingDelete !== null}
+  title="Hapus Peserta?"
+  itemLabel="Peserta"
+  itemName={pendingDelete?.name ?? ""}
+  itemDetail={pendingDelete
+    ? `${pendingDelete.whatsapp} · ${formatRupiah(pendingDelete.amount_paid)}`
+    : ""}
+  description="Data peserta ini akan dihapus dari daftar Trip. Tindakan ini tidak dapat dibatalkan."
+  loading={deletingId !== null}
+  onClose={() => (pendingDelete = null)}
+  onConfirm={() => {
+    if (pendingDelete) void handleDelete(pendingDelete);
+  }}
+/>
