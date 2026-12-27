@@ -4,6 +4,8 @@ pub mod approval;
 pub mod auth;
 pub mod cases;
 pub mod cash;
+pub mod clock;
+pub mod deadline;
 pub mod followup;
 pub mod google_auth;
 pub mod import;
@@ -18,6 +20,8 @@ pub mod tools;
 pub mod trace;
 pub mod triggers;
 pub mod weather;
+
+use std::sync::Arc;
 
 use axum::{
     Json, Router,
@@ -34,6 +38,7 @@ pub struct AppState {
     pub pool: PgPool,
     pub trace_hub: trace::TraceHub,
     pub google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    pub clock: Arc<dyn clock::Clock>,
 }
 
 pub fn api_error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -62,25 +67,45 @@ pub fn app(pool: PgPool) -> Router {
 }
 
 pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
-    app_with_hub_and_oauth(pool, trace_hub, google_auth::GoogleOAuthConfig::from_env())
+    app_with_clock(pool, trace_hub, Arc::new(clock::SystemClock))
+}
+
+pub fn app_with_clock(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    clock: Arc<dyn clock::Clock>,
+) -> Router {
+    build_app(
+        pool,
+        trace_hub,
+        google_auth::GoogleOAuthConfig::from_env(),
+        clock,
+    )
 }
 
 pub fn app_with_google_oauth(
     pool: PgPool,
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
 ) -> Router {
-    app_with_hub_and_oauth(pool, trace::TraceHub::new(), google_oauth)
+    build_app(
+        pool,
+        trace::TraceHub::new(),
+        google_oauth,
+        Arc::new(clock::SystemClock),
+    )
 }
 
-fn app_with_hub_and_oauth(
+fn build_app(
     pool: PgPool,
     trace_hub: trace::TraceHub,
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    clock: Arc<dyn clock::Clock>,
 ) -> Router {
     let state = AppState {
         pool: pool.clone(),
         trace_hub,
         google_oauth,
+        clock,
     };
     Router::new()
         .route("/health", get(health))

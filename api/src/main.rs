@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use sqlx::PgPool;
 
 #[tokio::main]
@@ -19,7 +21,16 @@ async fn main() {
         hc_bmkg_url,
     ));
 
+    // Hub yang sama dipakai server, supaya status Selesai sampai ke browser.
+    let trace_hub = seashift::trace::TraceHub::new();
+    tokio::spawn(seashift::deadline::run_worker(
+        pool.clone(),
+        trace_hub.clone(),
+        Arc::new(seashift::clock::SystemClock),
+        seashift::deadline::CHECK_INTERVAL,
+    ));
+
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await.expect("port sudah dipakai");
     println!("seashift mendengarkan di :{port}");
-    axum::serve(listener, seashift::app(pool)).await.expect("port sudah dipakai");
+    axum::serve(listener, seashift::app_with_hub(pool, trace_hub)).await.expect("port sudah dipakai");
 }

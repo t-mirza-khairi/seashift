@@ -228,6 +228,8 @@ struct LockedLink {
     voucher_amount: i64,
     voucher_valid_until: NaiveDate,
     expires_at: DateTime<Utc>,
+    default_choice: ParticipantChoice,
+    is_default: bool,
 }
 
 /// Baris tautan dikunci, jadi dua klik bersamaan diproses satu per satu.
@@ -241,14 +243,15 @@ pub async fn choose(
     let mut tx = pool.begin().await?;
     let link: LockedLink = sqlx::query_as(
         "SELECT operator_id, case_id, participant_id, allowed_choices, refund_amount,
-                voucher_amount, voucher_valid_until, expires_at
+                voucher_amount, voucher_valid_until, expires_at, default_choice, is_default
          FROM option_links WHERE token_hash = $1 FOR UPDATE",
     )
     .bind(&hash)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(OptionLinkError::NotFound)?;
-    if link.expires_at <= now {
+    // is_default menahan permintaan yang datang tepat sebelum tenggat tetapi baru mendapat kunci sesudahnya.
+    if link.is_default || link.expires_at <= now {
         return Err(OptionLinkError::DeadlinePassed);
     }
     if !link.allowed_choices.contains(&choice) {
@@ -263,6 +266,44 @@ pub async fn choose(
         .await?;
     record_choice(&mut tx, &link, choice).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Dipanggil di dalam transaksi penutupan Kasus. Trip yang sudah pindah ke Kasus baru dilewati.
+pub(crate) async fn apply_defaults(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    case_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), OptionLinkError> {
+    let unanswered: Vec<LockedLink> = sqlx::query_as(
+        "SELECT l.operator_id, l.case_id, l.participant_id, l.allowed_choices, l.refund_amount,
+                l.voucher_amount, l.voucher_valid_until, l.expires_at, l.default_choice, l.is_default
+         FROM option_links l
+         JOIN participants p ON p.operator_id = l.operator_id AND p.id = l.participant_id
+         JOIN case_trips ct ON ct.operator_id = l.operator_id AND ct.case_id = l.case_id
+              AND ct.trip_id = p.trip_id AND ct.active
+         WHERE l.operator_id = $1 AND l.case_id = $2 AND l.choice IS NULL
+         FOR UPDATE OF l",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    for link in unanswered {
+        sqlx::query(
+            "UPDATE option_links SET choice = default_choice, is_default = true, chosen_at = $4
+             WHERE operator_id = $1 AND case_id = $2 AND participant_id = $3",
+        )
+        .bind(operator_id)
+        .bind(case_id)
+        .bind(link.participant_id)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+        record_choice(conn, &link, link.default_choice).await?;
+    }
     Ok(())
 }
 
@@ -373,7 +414,7 @@ pub async fn choose_option(
     body: Result<Json<ChoiceInput>, JsonRejection>,
 ) -> Result<Json<Value>, Response> {
     let Json(input) = body.map_err(|_| invalid_input("isi request tidak valid"))?;
-    choose(&state.pool, &token, input.choice, Utc::now())
+    choose(&state.pool, &token, input.choice, state.clock.now())
         .await
         .map_err(IntoResponse::into_response)?;
     Ok(Json(json!({"choice": input.choice})))
