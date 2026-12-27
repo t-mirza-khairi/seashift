@@ -10,7 +10,9 @@
     | "done"
     | "pending"
     | "alert"
-    | "rejected";
+    | "rejected"
+    /** Kategori peringatan gelombang BMKG. Tingkatnya dibawa warna dan teks. */
+    | "wave";
 
   const TONE_GLYPH: Record<BadgeTone, BadgeGlyph> = {
     // Titik kecil, bukan lingkaran kosong, supaya tidak tertukar dengan tombol radio.
@@ -53,6 +55,8 @@
         <circle cx="7" cy="10.6" r="1.15" fill="currentColor" />
       {:else if shape === "rejected"}
         <path d="m4 4 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+      {:else if shape === "wave"}
+        <path d="M1.8 5.2q1.3-1.6 2.6 0t2.6 0 2.6 0 2.6 0M1.8 9.4q1.3-1.6 2.6 0t2.6 0 2.6 0 2.6 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
       {:else if shape === "dot"}
         <circle cx="7" cy="7" r="3" fill="currentColor" />
       {:else if shape === "draft"}

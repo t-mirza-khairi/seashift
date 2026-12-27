@@ -130,7 +130,7 @@
                   </div>
                 </th>
                 <td>
-                  <Badge tone={warningTone(warning.category)}>
+                  <Badge tone={warningTone(warning.category)} glyph="wave">
                     {warningLabel(warning.category)}
                   </Badge>
                 </td>
@@ -152,7 +152,7 @@
               {/if}
             </div>
             <div class="mobile-meta">
-              <Badge tone={warningTone(warning.category)}>
+              <Badge tone={warningTone(warning.category)} glyph="wave">
                 {warningLabel(warning.category)}
               </Badge>
               <span class="mobile-wave">{formatWaveMax(warning.wave_max_m)}</span>

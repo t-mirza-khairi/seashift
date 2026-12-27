@@ -125,7 +125,7 @@
     <h2 id="area">{current.seaArea}</h2>
 
     <div class="status">
-      <Badge tone={current.statusTone === "normal" ? "info" : current.statusTone}>{current.statusLabel}</Badge>
+      <Badge tone={current.statusTone === "normal" ? "info" : current.statusTone} glyph={current.statusTone === "normal" ? undefined : "wave"}>{current.statusLabel}</Badge>
       {#if current.affectedByWave}
         <Badge tone="danger">Melewati batas kapal</Badge>
       {/if}
