@@ -20,6 +20,8 @@
 
   let activeIndex = $state(0);
   let paused = $state(false);
+  let touchStartX = 0;
+  let touchStartY = 0;
 
   // Jaga indeks tetap valid saat daftar Trip berubah.
   $effect(() => {
@@ -56,6 +58,24 @@
     if (slides.length <= 1) return;
     activeIndex = (activeIndex + 1) % slides.length;
   }
+
+  function handleTouchStart(event: TouchEvent) {
+    if (slides.length <= 1 || event.touches.length !== 1) return;
+    touchStartX = event.touches[0].clientX;
+    touchStartY = event.touches[0].clientY;
+    paused = true;
+  }
+
+  function handleTouchEnd(event: TouchEvent) {
+    paused = false;
+    if (slides.length <= 1 || event.changedTouches.length !== 1) return;
+    const dx = event.changedTouches[0].clientX - touchStartX;
+    const dy = event.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) nextSlide();
+      else prevSlide();
+    }
+  }
 </script>
 
 <section
@@ -66,6 +86,8 @@
   onmouseleave={() => (paused = false)}
   onfocusin={() => (paused = true)}
   onfocusout={() => (paused = false)}
+  ontouchstart={handleTouchStart}
+  ontouchend={handleTouchEnd}
 >
   <img src={scene} alt="" />
   <div class="top-row">
@@ -102,6 +124,14 @@
 
     <h2 id="area">{current.seaArea}</h2>
 
+    <div class="status">
+      <Badge tone={current.statusTone === "normal" ? "info" : current.statusTone}>{current.statusLabel}</Badge>
+      {#if current.affectedByWave}
+        <Badge tone="danger">Melewati batas kapal</Badge>
+      {/if}
+      {#if old}<Badge tone="danger">Data lama</Badge>{/if}
+    </div>
+
     <dl>
       <div>
         <dt><Icon name="waves" size={17} />Tinggi gelombang</dt>
@@ -122,7 +152,7 @@
     </dl>
 
     <div class="bottom-row">
-      <p><Icon name="clock" size={14} />{current.updatedAt} · {current.source}</p>
+      <p class="updated"><Icon name="clock" size={14} />{current.updatedAt} · {current.source}</p>
       {#if slides.length > 1}
         <div class="carousel-controls" role="group" aria-label="Navigasi slide cuaca Trip">
           <button type="button" class="nav-btn" aria-label="Slide sebelumnya" onclick={prevSlide}>
@@ -146,20 +176,13 @@
       {/if}
     </div>
 
-    <div class="status">
-      <Badge tone={current.statusTone === "normal" ? "info" : current.statusTone}>{current.statusLabel}</Badge>
-      {#if current.affectedByWave}
-        <Badge tone="danger">Melewati batas kapal</Badge>
-      {/if}
-      {#if old}<Badge tone="danger">Data lama</Badge>{/if}
-    </div>
-
     <button type="button" class="detail-btn" onclick={() => onDetail(current)}>
       <svg viewBox="0 0 156 32" preserveAspectRatio="none" aria-hidden="true">
         <path d={wave + "V32H2Z"} fill="#48a9a655" />
         <path d={wave} fill="none" stroke="#98efdc" stroke-width="3" />
       </svg>
-      Detail cuaca <Icon name="chevron-right" size={14} />
+      <span>Detail cuaca</span>
+      <Icon name="chevron-right" size={15} />
     </button>
   {/if}
 </section>
@@ -181,22 +204,27 @@
   .counter {
     margin-left: 6px; padding: 2px 8px; border-radius: 999px;
     background: #ffffff22; color: #e9f9f6; font-size: 10px; letter-spacing: .4px;
+    font-variant-numeric: tabular-nums;
   }
   .trip-meta {
     margin-top: 8px; flex-wrap: wrap; gap: 5px; font-size: 12.5px; color: #c7ece5;
   }
   .trip-meta strong { color: white; font-weight: 600; }
-  h2 { font-size: clamp(22px,1.94vw,31px); font-weight: 700; letter-spacing: -.035em; line-height: 1.25; margin: 6px 0 14px; max-width: 66%; }
+  h2 {
+    font-size: clamp(22px,1.94vw,31px); font-weight: 700; letter-spacing: -.035em;
+    line-height: 1.25; margin: 6px 0 14px; max-width: 66%; text-wrap: balance;
+  }
   dl { display: flex; flex-wrap: wrap; gap: 22px; margin-bottom: 16px; }
   dl div + div { border-left: 1px solid #ffffff40; padding-left: 22px; }
   dt, p { color: #d8eeee; font-size: 12px; }
-  dt :global(svg) { color: #9ee1d7; }
-  dd { font-size: 21px; font-weight: 700; letter-spacing: -.6px; }
+  dt :global(svg) { color: #9ee1d7; flex-shrink: 0; }
+  dd { font-size: 21px; font-weight: 700; letter-spacing: -.6px; font-variant-numeric: tabular-nums; }
   .bottom-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; max-width: 68%; }
   .carousel-controls { display: inline-flex; align-items: center; gap: 6px; }
   .nav-btn {
-    display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px;
+    display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px;
     border: 1px solid #ffffff45; background: #103c4bb8; color: white; cursor: pointer;
+    transition: background var(--ss-motion), border-color var(--ss-motion);
   }
   .nav-btn:hover { background: #103c4b; border-color: #ffffff80; }
   .nav-btn:focus-visible { outline: 2px solid white; outline-offset: 2px; }
@@ -213,6 +241,7 @@
     position: absolute; right: 20px; bottom: 18px; border-radius: 11px;
     background: #103c4bd9; font-size: 12px; font-weight: 600; cursor: pointer;
     border: 1px solid #ffffff55; padding: 8px 13px; backdrop-filter: blur(8px);
+    transition: background var(--ss-motion), border-color var(--ss-motion), transform .15s ease;
   }
   .detail-btn:hover { background: #103c4b; }
   .detail-btn:focus-visible { outline: 3px solid white; outline-offset: 2px; }
@@ -224,22 +253,149 @@
     h2, .bottom-row { max-width: 100%; }
   }
   @container (max-width: 580px) {
-    section { justify-content: flex-start; padding: 17px 15px 145px; }
-    img { inset: auto 0 0 auto; height: 175px; width: 100%; object-position: 85% 60%; }
-    section::before { background: linear-gradient(to top, transparent 88px, #124958 170px); }
-    .status { left: 12px; top: auto; right: auto; bottom: 16px; max-width: 58%; justify-content: flex-start; }
-    .detail-btn { bottom: 11px; right: 12px; padding: 9px; }
-    .detail-btn > svg { display: block; width: 44px; height: 19px; }
-    h2 { font-size: 21px; }
-    dl { gap: 12px; margin-bottom: 10px; }
-    dl div + div { padding-left: 12px; }
-    dt, p { font-size: 11px; }
-    dd { font-size: 19px; }
+    section {
+      justify-content: flex-start;
+      padding: 18px 16px 16px;
+      min-height: 0;
+      border-radius: 20px;
+    }
+    img {
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-position: 61% 62%;
+      opacity: 1;
+    }
+    section::before {
+      background: linear-gradient(
+        170deg,
+        #103e4ef2 0%,
+        #124958e0 44%,
+        #1249589e 74%,
+        #0f3b4ad1 100%
+      );
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .label {
+      width: 100%;
+      font-size: 10.5px;
+      letter-spacing: 1.35px;
+    }
+    .counter {
+      margin-left: auto;
+      padding: 3px 9px;
+      font-size: 10.5px;
+    }
+    .trip-meta {
+      margin-top: 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      color: #cbece6;
+    }
+    h2 {
+      font-size: 21px;
+      line-height: 1.22;
+      letter-spacing: -0.025em;
+      margin: 6px 0 10px;
+      max-width: 100%;
+    }
+    .status {
+      position: static;
+      max-width: 100%;
+      justify-content: flex-start;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px 16px;
+      margin: 0 0 14px;
+      padding: 12px 0;
+      border-top: 1px solid rgb(255 255 255 / 0.14);
+      border-bottom: 1px solid rgb(255 255 255 / 0.14);
+    }
+    dl div + div {
+      border-left: 0;
+      padding-left: 0;
+    }
+    dt {
+      font-size: 11.5px;
+      color: #b7e3dc;
+      gap: 5px;
+    }
+    dd {
+      margin-top: 3px;
+      font-size: 21px;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+    .bottom-row {
+      max-width: 100%;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .updated {
+      font-size: 11.5px;
+      color: #bce4de;
+    }
+    .nav-btn {
+      width: 34px;
+      height: 34px;
+      border-color: rgb(255 255 255 / 0.28);
+      background: rgb(16 60 75 / 0.72);
+    }
+    .nav-btn:active {
+      transform: scale(0.95);
+      background: #103c4b;
+    }
+    .detail-btn {
+      position: static;
+      align-self: flex-end;
+      width: fit-content;
+      min-height: 42px;
+      padding: 8px 13px;
+      border-radius: 11px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #103c4bd9;
+      border: 1px solid #ffffff55;
+      backdrop-filter: blur(8px);
+    }
+    .detail-btn:active {
+      transform: scale(0.98);
+      background: #103c4b;
+    }
+    .detail-btn > svg {
+      display: block;
+      width: 56px;
+      height: 22px;
+    }
+    .retry {
+      align-self: flex-start;
+      width: fit-content;
+      justify-content: center;
+    }
   }
   @container (max-width: 355px) {
-    .detail-btn > svg { display: none; }
-    /* Di atas ilustrasi, teks butuh latar supaya tetap terbaca apa pun gambarnya. */
-    .status :global(.ss-badge) { box-shadow: 0 2px 6px rgb(8 31 40 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.22); }
-    dt { gap: 4px; }
+    section {
+      padding: 16px 14px 14px;
+    }
+    h2 {
+      font-size: 19px;
+    }
+    dd {
+      font-size: 19px;
+    }
+    dt {
+      gap: 4px;
+      font-size: 11px;
+    }
   }
 </style>
