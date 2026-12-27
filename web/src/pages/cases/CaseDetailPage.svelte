@@ -3,7 +3,7 @@
   import Card from "../../components/ui/Card.svelte";
   import TripOptionCard from "../../components/cases/TripOptionCard.svelte";
   import AgentTracePanel from "../../components/cases/AgentTracePanel.svelte";
-  import { caseStatusLabel, caseStatusTone, isUuid } from "../../lib/caseLabels";
+  import { caseStatusGlyph, caseStatusLabel, caseStatusTone, isUuid } from "../../lib/caseLabels";
   import { formatWib } from "../../lib/format";
   import { getCaseDetail, type CaseDetail } from "../../lib/api/cases";
   import { ApiError } from "../../lib/api/client";
@@ -62,7 +62,7 @@
   <header class="grid gap-2">
     <h1 class="text-2xl font-bold">Detail Kasus</h1>
     <div class="flex flex-wrap items-center gap-2 text-sm text-[var(--ss-muted)]">
-      <Badge tone={caseStatusTone(detail.status)}>{caseStatusLabel(detail.status)}</Badge>
+      <Badge tone={caseStatusTone(detail.status)} glyph={caseStatusGlyph(detail.status)}>{caseStatusLabel(detail.status)}</Badge>
       <span>{detail.trips.length} Trip</span>
     </div>
     {#if detail.response_deadline}

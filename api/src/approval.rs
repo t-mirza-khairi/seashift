@@ -18,6 +18,7 @@ use crate::{
     AppState,
     agent::{self, LlmClient, ToolExecutor},
     api_error, internal, invalid_input,
+    option_link::{self, OptionLinkError},
     session::SessionUser,
     tenant::Role,
     trace::{CaseStatus, CaseStatusEvent},
@@ -33,6 +34,7 @@ pub enum ApprovalError {
     WrongStatus,
     MissingOptions,
     InvalidInput(&'static str),
+    Links(OptionLinkError),
     Db(sqlx::Error),
 }
 
@@ -184,6 +186,28 @@ async fn save_decisions(
                 "Opsi Trip bukan milik Trip tersebut",
             ));
         }
+
+        sqlx::query(
+            "UPDATE trips t
+             SET departure_at = COALESCE(o.new_departure_at, t.departure_at),
+               vessel_id = COALESCE(o.new_vessel_id, t.vessel_id),
+               route_id = COALESCE(o.new_route_id, t.route_id),
+               status = CASE o.kind
+                 WHEN 'postpone' THEN 'postponed'
+                 WHEN 'cancel' THEN 'cancelled'
+                 ELSE t.status
+                END
+             FROM trip_options o
+             WHERE t.operator_id = $1 AND t.id = $2
+               AND o.operator_id = t.operator_id AND o.case_id = $3
+               AND o.trip_id = t.id AND o.id = $4",
+        )
+        .bind(user.operator_id)
+        .bind(decision.trip_id)
+        .bind(case_id)
+        .bind(decision.trip_option_id)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }
@@ -221,15 +245,24 @@ pub async fn approve(
     )
     .bind(user.operator_id)
     .bind(case_id)
-    .bind(CaseStatus::Approved)
+    .bind(CaseStatus::AwaitingResponses)
     .bind(user.user_id)
     .bind(now)
     .bind(input.response_deadline)
     .bind(template)
     .execute(&mut *tx)
     .await?;
+    option_link::issue_links(
+        &mut tx,
+        user.operator_id,
+        case_id,
+        input.response_deadline,
+        template,
+    )
+    .await
+    .map_err(ApprovalError::Links)?;
     tx.commit().await?;
-    Ok(CaseStatus::Approved)
+    Ok(CaseStatus::AwaitingResponses)
 }
 
 pub async fn reject(
@@ -328,6 +361,7 @@ impl IntoResponse for ApprovalError {
                 "setiap Trip di Kasus wajib punya Opsi Trip",
             ),
             Self::InvalidInput(message) => return invalid_input(message),
+            Self::Links(error) => return error.into_response(),
             Self::Db(error) => return internal(error),
         };
         api_error(status, code, message)
@@ -384,7 +418,7 @@ pub async fn approve_case(
     require_owner(&user)?;
     let case_id = parse_id(id)?;
     let input = parse_body(body)?;
-    let status = approve(&state.pool, user, case_id, &input, Utc::now()).await?;
+    let status = approve(&state.pool, user, case_id, &input, state.clock.now()).await?;
     Ok(status_reply(&state, user, case_id, status))
 }
 

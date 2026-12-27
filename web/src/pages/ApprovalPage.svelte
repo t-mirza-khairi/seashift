@@ -8,6 +8,7 @@
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
   import Card from "../components/ui/Card.svelte";
   import Badge from "../components/ui/Badge.svelte";
+  import { caseStatusGlyph } from "../lib/caseLabels";
   import Button from "../components/ui/Button.svelte";
   import TripOptionCard from "../components/approval/TripOptionCard.svelte";
   import ApprovalActionPanel from "../components/approval/ApprovalActionPanel.svelte";
@@ -358,7 +359,7 @@
                     <span class="font-mono text-xs font-bold text-[var(--ss-coastal)]">
                       KAS-{item.id.slice(-4).toUpperCase()}
                     </span>
-                    <Badge tone={statusTone(item.status)}>
+                    <Badge tone={statusTone(item.status)} glyph={caseStatusGlyph(item.status)}>
                       {meta.label}
                     </Badge>
                   </div>
@@ -396,7 +397,7 @@
                   KAS-{activeDetail.id.slice(-4).toUpperCase()}
                 </h2>
                 {#if activeMeta}
-                  <Badge tone={statusTone(activeDetail.status)}>
+                  <Badge tone={statusTone(activeDetail.status)} glyph={caseStatusGlyph(activeDetail.status)}>
                     {activeMeta.label}
                   </Badge>
                 {/if}

@@ -148,6 +148,7 @@ erDiagram
         text_array allowed_choices
         bigint refund_amount "terkunci saat approval"
         bigint voucher_amount "terkunci saat approval"
+        date voucher_valid_until "terkunci saat approval"
         text default_choice
         timestamptz expires_at
         text choice "join | voucher | refund, nullable"

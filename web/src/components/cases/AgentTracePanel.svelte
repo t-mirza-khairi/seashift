@@ -4,7 +4,7 @@
   import Card from "../ui/Card.svelte";
   import { subscribeCaseEvents, type CaseEventsConnection } from "../../lib/api/caseEvents";
   import { applyStep, toolLabel } from "../../lib/caseTrace";
-  import { caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
+  import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { formatWib } from "../../lib/format";
   import type { CaseStatusEvent, TraceStep } from "../../lib/types/cases";
 
@@ -51,7 +51,7 @@
       </div>
     {:else}
       <p class="mt-3 text-sm" role="status">
-        Status Kasus: <Badge tone={caseStatusTone(status.status)}>{caseStatusLabel(status.status)}</Badge>
+        Status Kasus: <Badge tone={caseStatusTone(status.status)} glyph={caseStatusGlyph(status.status)}>{caseStatusLabel(status.status)}</Badge>
       </p>
     {/if}
   {/if}

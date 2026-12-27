@@ -161,7 +161,7 @@ async fn owner_approves_directly_from_draft(pool: PgPool) {
 
     let res = fx.act(&pool, &fx.owner, "approve", fx.approve_body()).await;
     assert_eq!(res.status, StatusCode::OK);
-    assert_eq!(res.body["status"], "approved");
+    assert_eq!(res.body["status"], "awaiting_responses");
 
     let (decision, template, complete): (Uuid, String, bool) = sqlx::query_as(
         "SELECT ct.decision_option_id, c.message_template,
@@ -311,7 +311,7 @@ async fn submitted_case_survives_restart(pool: PgPool) {
     let res = fx
         .act(&restarted, &fx.owner, "approve", fx.approve_body())
         .await;
-    assert_eq!(res.body["status"], "approved");
+    assert_eq!(res.body["status"], "awaiting_responses");
     restarted.close().await;
 }
 

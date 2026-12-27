@@ -238,7 +238,8 @@
   }
   @container (max-width: 355px) {
     .detail-btn > svg { display: none; }
-    .status :global(.ss-badge) { font-size: 10px; padding-inline: 6px; }
+    /* Di atas ilustrasi, teks butuh latar supaya tetap terbaca apa pun gambarnya. */
+    .status :global(.ss-badge) { box-shadow: 0 2px 6px rgb(8 31 40 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.22); }
     dt { gap: 4px; }
   }
 </style>

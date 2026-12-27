@@ -79,7 +79,7 @@
     td:nth-child(2) { grid-column: 1; font-size: 11px; color: var(--ss-muted); padding-left: 49px; }
     td:last-child { grid-column: 2; grid-row: 1 / 3; }
     .photo { width: 39px; }
-    td :global(.ss-badge) { font-size: 10px; padding-inline: 7px; }
+    td :global(.ss-badge) { font-size: 12px; }
   }
   @container (max-width: 335px) {
     .photo { display: none; }

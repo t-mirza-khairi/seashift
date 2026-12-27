@@ -100,7 +100,7 @@
 
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <Badge tone={optionBadgeTone(option.kind)}>
+                  <Badge tone={optionBadgeTone(option.kind)} glyph="dot">
                     {optionKindLabel(option.kind)}
                   </Badge>
 
