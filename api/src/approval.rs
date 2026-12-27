@@ -418,7 +418,7 @@ pub async fn approve_case(
     require_owner(&user)?;
     let case_id = parse_id(id)?;
     let input = parse_body(body)?;
-    let status = approve(&state.pool, user, case_id, &input, Utc::now()).await?;
+    let status = approve(&state.pool, user, case_id, &input, state.clock.now()).await?;
     Ok(status_reply(&state, user, case_id, status))
 }
 
