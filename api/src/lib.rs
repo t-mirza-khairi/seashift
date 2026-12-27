@@ -13,6 +13,7 @@ pub mod master;
 pub mod notice;
 pub mod option_link;
 pub mod reschedule;
+pub mod seed;
 pub mod session;
 pub mod storage;
 pub mod tenant;

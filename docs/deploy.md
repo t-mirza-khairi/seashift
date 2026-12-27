@@ -120,6 +120,30 @@ Di VPS, `crontab -e`, isi URL ping dari masing-masing check:
 
 Port `8081` mengikuti `APP_PORT` di `.env`. `0 19` UTC sama dengan 02.00 WIB. Polling BMKG (`api/src/triggers.rs`) membaca env `HC_BMKG_URL` (diteruskan di `docker-compose.yml`) dan melakukan GET ke URL itu setelah tiap polling sukses.
 
+## Data seed dan Operator demo
+
+Kode ada di `api/src/seed.rs`. Isi `DEMO_PASSWORD` dan `SEED_PASSWORD` di `.env` (minimal 8 karakter, jangan sama).
+
+| Operator | Akun Owner | Akun Admin Ops | Kata sandi |
+| --- | --- | --- | --- |
+| Demo Sabang Trip | `owner@demo.seashift.test` | `ops@demo.seashift.test` | `DEMO_PASSWORD` |
+| Pulau Weh Bahari | `owner@wehbahari.seashift.test` | `ops@wehbahari.seashift.test` | `SEED_PASSWORD` |
+| Rondo Selam Sabang | `owner@rondoselam.seashift.test` | `ops@rondoselam.seashift.test` | `SEED_PASSWORD` |
+
+**Operator demo** dibuat otomatis saat `api` berjalan dengan `DEMO_PASSWORD` terisi, lalu di-reset setiap pukul 03.00 WIB. Reset yang terlewat karena server mati dijalankan saat server hidup lagi. Akun dan sesi login tetap ada; kata sandi baru berlaku setelah reset berikutnya.
+
+**Isi ulang ketiganya sekarang juga.** Perintah ini membuang semua perubahan di ketiga Operator seed, tetapi tidak menyentuh Operator lain:
+
+```bash
+docker compose run --rm api /usr/local/bin/seashift seed   # atau di api/: cargo run -- seed
+```
+
+Urutan demo:
+
+1. Simulasi Badai kategori "sedang" di Perairan Sabang Banda Aceh membuka Kasus berisi Trip A dan Trip C.
+2. Owner menyetujui: Trip A ganti kapal ke KM Weh Jaya, Trip C batal.
+3. Maklumat yang menutup Pulau Rondo untuk kapal open deck membuka Kasus kedua berisi Trip B, yang dialihkan ke Rubiah–Iboih.
+
 ## Garage: berkas Maklumat Pelayaran
 
 Foto dan PDF Maklumat Pelayaran yang diunggah Operator disimpan di Garage dengan key `notices/<operator_id>/<id>.<ext>`. Key itu akan dicatat di `sailing_notices.file_path` setelah tabelnya dibuat di #28. Saat ini belum ada endpoint unggah yang memakai klien ini. Kode klien ada di `api/src/storage.rs`. Tes memakai `object_store::memory::InMemory`, jadi tidak butuh container Garage.
