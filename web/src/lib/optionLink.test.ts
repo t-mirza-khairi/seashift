@@ -65,4 +65,10 @@ describe("optionErrorMessage", () => {
     expect(optionErrorMessage(new ApiError(422, "invalid_choice", "x"))).toBe("Pilihan ini tidak tersedia untuk Anda.");
     expect(optionErrorMessage(new ApiError(500, "x", "Terjadi kesalahan di server."))).toBe("Terjadi kesalahan di server.");
   });
+
+  it("409 refund_paid menjelaskan bahwa refund sudah ditransfer", () => {
+    expect(optionErrorMessage(new ApiError(409, "refund_paid", "refund sudah ditransfer, pilihan tidak bisa diganti"))).toBe(
+      "Refund Anda sudah ditransfer oleh Operator, jadi pilihan tidak bisa diganti lagi. Hubungi Operator jika ada pertanyaan.",
+    );
+  });
 });

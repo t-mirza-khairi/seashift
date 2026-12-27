@@ -58,8 +58,9 @@
       notice = `Pilihan tersimpan: ${CHOICE_LABEL[choice]}.`;
     } catch (e) {
       submitError = e instanceof ApiError ? optionErrorMessage(e) : "Pilihan gagal disimpan. Coba lagi.";
-      // Setelah tenggat, muat ulang agar halaman menampilkan pilihan final.
-      if (e instanceof ApiError && e.status === 410) await load();
+      // Setelah tenggat (410) atau refund sudah ditransfer (409), muat ulang
+      // agar halaman menampilkan pilihan yang benar-benar tercatat.
+      if (e instanceof ApiError && (e.status === 410 || e.status === 409)) await load();
     } finally {
       saving = null;
     }

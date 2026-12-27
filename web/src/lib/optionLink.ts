@@ -60,5 +60,8 @@ export function optionErrorMessage(error: ApiError): string {
   if (error.status === 404) return "Tautan tidak ditemukan atau sudah tidak berlaku.";
   if (error.status === 410) return "Tenggat Jawaban sudah lewat. Pilihan tidak bisa diubah lagi.";
   if (error.status === 422) return "Pilihan ini tidak tersedia untuk Anda.";
+  if (error.status === 409 && error.code === "refund_paid") {
+    return "Refund Anda sudah ditransfer oleh Operator, jadi pilihan tidak bisa diganti lagi. Hubungi Operator jika ada pertanyaan.";
+  }
   return error.message;
 }
