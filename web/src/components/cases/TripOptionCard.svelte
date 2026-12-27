@@ -10,7 +10,7 @@
 
 <article class={["option", { chosen }]}>
   <div class="flex flex-wrap items-center gap-2">
-    <Badge tone={option.kind === "cancel" ? "danger" : "info"}>{tripOptionKindLabel(option.kind)}</Badge>
+    <Badge tone={option.kind === "cancel" ? "danger" : "info"} glyph="dot">{tripOptionKindLabel(option.kind)}</Badge>
     {#if chosen}<Badge tone="success">Keputusan Trip</Badge>{/if}
   </div>
   <p class="mt-2">{option.summary}</p>

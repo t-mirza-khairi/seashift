@@ -2,6 +2,7 @@
   import Icon from "../icons/DashboardIcon.svelte";
   import Card from "../ui/Card.svelte";
   import Badge from "../ui/Badge.svelte";
+  import { caseStatusGlyph } from "../../lib/caseLabels";
   import type { CaseSummary } from "../../lib/types/dashboard";
   let { cases, onSelect, onAll }: {
     cases: CaseSummary[];
@@ -24,7 +25,7 @@
       {#if item.status === "needs_manual_handling"}
         <Badge tone="danger">Perlu Penanganan Manual</Badge>
       {:else}
-        <Badge tone={item.statusTone}>{item.statusLabel}</Badge>
+        <Badge tone={item.statusTone} glyph={caseStatusGlyph(item.status)}>{item.statusLabel}</Badge>
       {/if}
       <span class="more"><Icon name="chevron-right" size={16} /></span>
     </button>

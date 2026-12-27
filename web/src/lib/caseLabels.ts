@@ -1,5 +1,6 @@
 import type { CaseStatus, TriggerKind, TripOptionKind } from "./types/cases";
 import { routes } from "./config/navigation";
+import type { BadgeGlyph } from "../components/ui/Badge.svelte";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
@@ -26,6 +27,21 @@ export function caseStatusLabel(status: CaseStatus): string {
 
 export function caseStatusTone(status: CaseStatus): Tone {
   return STATUS[status].tone;
+}
+
+// Isi lingkaran bertambah mengikuti siklus hidup Kasus; dua status akhir yang tidak normal punya bentuk sendiri.
+const GLYPH: Record<CaseStatus, BadgeGlyph> = {
+  draft: "draft",
+  submitted: "quarter",
+  approved: "half",
+  awaiting_responses: "three-quarter",
+  done: "done",
+  rejected: "rejected",
+  needs_manual_handling: "alert",
+};
+
+export function caseStatusGlyph(status: CaseStatus): BadgeGlyph {
+  return GLYPH[status];
 }
 
 const OPTION_KIND: Record<TripOptionKind, string> = {

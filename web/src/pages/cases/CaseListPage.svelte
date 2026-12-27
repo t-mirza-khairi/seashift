@@ -1,7 +1,7 @@
 <script lang="ts">
   import Badge from "../../components/ui/Badge.svelte";
   import Card from "../../components/ui/Card.svelte";
-  import { caseStatusLabel, caseStatusTone, triggerKindLabel } from "../../lib/caseLabels";
+  import { caseStatusGlyph, caseStatusLabel, caseStatusTone, triggerKindLabel } from "../../lib/caseLabels";
   import { formatWib } from "../../lib/format";
   import { listCases, type CaseSummary as ApiCaseSummary } from "../../lib/api/cases";
   import { ApiError } from "../../lib/api/client";
@@ -83,7 +83,7 @@
             {item.id} · {item.trip_count} Trip · {formatWib(item.created_at)}
           </small>
         </span>
-        <Badge tone={caseStatusTone(item.status)}>{caseStatusLabel(item.status)}</Badge>
+        <Badge tone={caseStatusTone(item.status)} glyph={caseStatusGlyph(item.status)}>{caseStatusLabel(item.status)}</Badge>
       </a>
     {/each}
     {#each fallbackSessionCases as item (item.id)}
@@ -95,7 +95,7 @@
             {item.id} · {item.tripCount} Trip · {item.dateLabel}
           </small>
         </span>
-        <Badge tone={caseStatusTone(item.status)}>{caseStatusLabel(item.status)}</Badge>
+        <Badge tone={caseStatusTone(item.status)} glyph={caseStatusGlyph(item.status)}>{caseStatusLabel(item.status)}</Badge>
       </a>
     {/each}
   </Card>
