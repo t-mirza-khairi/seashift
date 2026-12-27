@@ -54,7 +54,7 @@
 {#if !validId}
   <h1 class="text-2xl font-bold">Kasus tidak ditemukan</h1>
   <Card>
-    <p>ID Kasus <code class="wrap-anywhere">{caseId}</code> tidak valid.</p>
+    <p>Kasus yang diminta tidak valid.</p>
     <a class="mt-3 inline-block font-semibold text-[var(--ss-ocean)]" href={routes["pusat-ai"]}
       onclick={(event) => follow(event, onNavigate)}>Lihat daftar Kasus</a>
   </Card>
@@ -63,7 +63,7 @@
     <h1 class="text-2xl font-bold">Detail Kasus</h1>
     <div class="flex flex-wrap items-center gap-2 text-sm text-[var(--ss-muted)]">
       <Badge tone={caseStatusTone(detail.status)}>{caseStatusLabel(detail.status)}</Badge>
-      <span>{detail.id} · {detail.trips.length} Trip</span>
+      <span>{detail.trips.length} Trip</span>
     </div>
     {#if detail.response_deadline}
       <p class="text-sm">Tenggat Jawaban: <strong>{formatWib(detail.response_deadline)}</strong></p>
@@ -79,9 +79,9 @@
 
   <AgentTracePanel {caseId} />
 
-  {#each detail.trips as trip (trip.trip_id)}
+  {#each detail.trips as trip, i (trip.trip_id)}
     <Card>
-      <h2 class="font-semibold">Trip {trip.trip_id.slice(0, 8)}</h2>
+      <h2 class="font-semibold">Trip #{i + 1}</h2>
       <p class="text-sm text-[var(--ss-muted)]">Berangkat {formatWib(trip.departure_at)}</p>
       {#if trip.options.length === 0}
         <p class="mt-3 text-sm">Belum ada Opsi Trip.</p>
@@ -102,7 +102,7 @@
     <Card><p role="alert">{error}</p></Card>
   {:else if detailUnavailable}
     <Card>
-      <p role="status">Kasus <code class="wrap-anywhere">{caseId}</code> aktif di server.</p>
+      <p role="status">Kasus aktif di server.</p>
       <p class="mt-2 text-sm text-[var(--ss-muted)]">
         Aktivitas agen berjalan langsung di bawah ini. Ringkasan Trip Terdampak dan Opsi Trip akan tampil setelah endpoint detail Kasus tersedia.
       </p>

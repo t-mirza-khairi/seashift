@@ -53,7 +53,7 @@ export const SIDEBAR_GROUPS: NavGroup[] = [
   {
     label: "Pemulihan AI",
     items: [
-      { id: "pusat-ai", label: "Pusat AI", icon: "agent", badge: 2 },
+      { id: "pusat-ai", label: "PakCek AI AI", icon: "agent", badge: 2 },
       { id: "persetujuan", label: "Persetujuan", icon: "approval", badge: 1 },
     ],
   },

@@ -43,15 +43,22 @@
 
 <aside class={{ collapsed }} aria-label="Menu dashboard">
   <div class="brand">
-    <img
-      src="/images/logo-seashift.png"
-      alt="Logo Seashift"
-      width="36"
-      height="36"
-      decoding="async"
-      class="brand-logo"
-    />
-    <span class={{ "sr-only": collapsed }}>Seashift</span>
+    <a
+      class="brand-link"
+      href="/"
+      onclick={(e) => follow(e, onNavigate)}
+      title={collapsed ? "Seashift" : undefined}
+    >
+      <img
+        src="/images/logo-seashift.png"
+        alt="Logo Seashift"
+        width="36"
+        height="36"
+        decoding="async"
+        class="brand-logo"
+      />
+      <span class={{ "sr-only": collapsed }}>Seashift</span>
+    </a>
     {#if onClose}
       <button class="close" onclick={onClose} aria-label="Tutup menu"><DashboardIcon name="close" /></button>
     {/if}
@@ -132,6 +139,23 @@
     padding: 4px;
     border-radius: 10px;
     background: #faf9f4;
+  }
+
+  .brand-link {
+    width: auto;
+    min-height: auto;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
+    text-decoration: none;
+  }
+
+  .brand-link:hover {
+    background: transparent;
+    opacity: 0.9;
   }
 
   a, button {

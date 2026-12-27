@@ -17,7 +17,7 @@
   } from "../../lib/api/sailingNotices";
 
   let {
-    noticeId,
+    noticeId: _noticeId,
     confidence = undefined,
     destinations,
     selectedDestinationIds = $bindable<string[]>([]),
@@ -105,7 +105,7 @@
         2. Periksa &amp; Koreksi Hasil Bacaan
       </h3>
       <p class="mt-0.5 text-xs text-[var(--ss-muted)]">
-        ID Draf: <span class="font-mono text-[var(--ss-coastal)]">{noticeId}</span>. Ubah field yang kurang tepat sebelum konfirmasi.
+        Ubah field yang kurang tepat sebelum konfirmasi.
       </p>
     </div>
 

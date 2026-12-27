@@ -80,7 +80,7 @@
         <span class="min-w-0 font-semibold">
           {triggerKindLabel(item.trigger_kind)}
           <small class="block font-normal text-[var(--ss-muted)]">
-            {item.id} · {item.trip_count} Trip · {formatWib(item.created_at)}
+            {item.trip_count} Trip · {formatWib(item.created_at)}
           </small>
         </span>
         <Badge tone={caseStatusTone(item.status)}>{caseStatusLabel(item.status)}</Badge>
@@ -92,7 +92,7 @@
         <span class="min-w-0 font-semibold">
           {item.title}
           <small class="block font-normal text-[var(--ss-muted)]">
-            {item.id} · {item.tripCount} Trip · {item.dateLabel}
+            {item.tripCount} Trip · {item.dateLabel}
           </small>
         </span>
         <Badge tone={caseStatusTone(item.status)}>{caseStatusLabel(item.status)}</Badge>

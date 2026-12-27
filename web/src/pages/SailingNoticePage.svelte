@@ -256,7 +256,7 @@
               Maklumat Pelayaran dikonfirmasi &amp; Kasus dibuka
             </h3>
             <p class="mt-1 text-xs text-[#216843]/90">
-              Kasus <span class="font-mono font-semibold">{confirmedCaseId}</span> telah dibuat. Agen mulai menyusun Opsi Trip dan Simulasi Kas untuk Trip Terdampak.
+              Kasus baru telah dibuat. Agen mulai menyusun Opsi Trip dan Simulasi Kas untuk Trip Terdampak.
             </p>
           </div>
         </div>

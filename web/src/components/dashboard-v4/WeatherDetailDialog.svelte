@@ -31,7 +31,7 @@
       <Icon name="close" />
     </Button>
   </header>
-  <WeatherWarningList {data} />
+  <WeatherWarningList {data} pageSize={5} />
   <footer>
     <Button variant="secondary" onclick={() => dialog?.close()}>Tutup</Button>
     <Button onclick={() => { dialog?.close(); onOpenPage(); }}>

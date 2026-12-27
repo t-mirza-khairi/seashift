@@ -26,17 +26,6 @@
         return "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]";
     }
   }
-
-  function dotClasses(tone: CaseItem["statusTone"]): string {
-    switch (tone) {
-      case "warning":
-        return "bg-[#D97706]";
-      case "info":
-        return "bg-[#0284C7]";
-      default:
-        return "bg-[#059669]";
-    }
-  }
 </script>
 
 <section
@@ -85,7 +74,7 @@
                   {item.title}
                 </p>
                 <p class="mt-0.5 text-xs text-[#64748B] tabular-nums">
-                  {item.id} · {item.tripCount} Trip · {item.dateLabel}
+                  {item.tripCount} Trip · {item.dateLabel}
                 </p>
               </div>
             </div>
@@ -96,9 +85,6 @@
                   item.statusTone
                 )}"
               >
-                <span
-                  class="h-1.5 w-1.5 rounded-full {dotClasses(item.statusTone)}"
-                ></span>
                 {item.statusLabel}
               </span>
 

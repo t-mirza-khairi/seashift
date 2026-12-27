@@ -8,10 +8,12 @@
   let {
     kind,
     live = false,
+    embedded = false,
     onImported,
   }: {
     kind: CsvImportKind;
     live?: boolean;
+    embedded?: boolean;
     onImported?: () => void;
   } = $props();
 
@@ -70,14 +72,21 @@
   }
 </script>
 
-<Card>
-  <div class="flex flex-wrap items-start justify-between gap-2">
-    <div>
-      <h2 class="text-base font-bold text-[var(--ss-coastal)]">{meta.title}</h2>
-      <p class="mt-1 text-sm text-[var(--ss-muted)]">{meta.description}</p>
+{#snippet body()}
+  {#if !embedded}
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h2 class="text-base font-bold text-[var(--ss-coastal)]">{meta.title}</h2>
+        <p class="mt-1 text-sm text-[var(--ss-muted)]">{meta.description}</p>
+      </div>
+      <Badge tone="info">CSV UTF-8</Badge>
     </div>
-    <Badge tone="info">CSV UTF-8</Badge>
-  </div>
+  {:else}
+    <div class="flex items-start justify-between gap-2">
+      <p class="text-xs leading-relaxed text-[var(--ss-muted)]">{meta.description}</p>
+      <Badge tone="info" class="shrink-0">CSV UTF-8</Badge>
+    </div>
+  {/if}
 
   <div class="mt-4 rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-[var(--ss-warm)] p-3 text-xs">
     <p class="font-semibold text-[var(--ss-coastal)]">Kolom wajib:</p>
@@ -91,7 +100,7 @@
       Masuk ke akun Operator untuk mengimpor file CSV ke server.
     </p>
   {:else}
-    <form onsubmit={handleUpload} class="mt-4 flex flex-wrap items-center gap-3">
+    <form onsubmit={handleUpload} class={["mt-4 flex gap-3", embedded ? "flex-col" : "flex-wrap items-center"]}>
       <input
         bind:this={inputEl}
         type="file"
@@ -100,7 +109,7 @@
         aria-label={meta.title}
         class="block min-w-0 flex-1 rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3 py-2 text-xs text-[var(--ss-coastal)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--ss-mint)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--ss-coastal)] hover:border-[var(--ss-aqua)]"
       />
-      <Button type="submit" loading={uploading} disabled={!selectedFile || uploading}>
+      <Button type="submit" loading={uploading} disabled={!selectedFile || uploading} class={embedded ? "w-full" : ""}>
         {uploading ? "Mengimpor..." : "Unggah CSV"}
       </Button>
     </form>
@@ -151,4 +160,10 @@
       {/if}
     </div>
   {/if}
-</Card>
+{/snippet}
+
+{#if embedded}
+  <div>{@render body()}</div>
+{:else}
+  <Card>{@render body()}</Card>
+{/if}

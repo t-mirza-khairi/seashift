@@ -2,12 +2,11 @@
   import DashboardLayout from "../components/layout/DashboardLayout.svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
   import Overview from "../components/dashboard-v4/Overview.svelte";
-  import WeatherWarningList from "../components/dashboard-v4/WeatherWarningList.svelte";
   import StormSimulationDialog from "../components/dashboard-v4/StormSimulationDialog.svelte";
   import CaseListPage from "./cases/CaseListPage.svelte";
   import CaseDetailPage from "./cases/CaseDetailPage.svelte";
   import ApprovalPage from "./ApprovalPage.svelte";
-  import SailingNoticePage from "./SailingNoticePage.svelte";
+  import WeatherNoticePage from "./WeatherNoticePage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import OutboxPage from "./OutboxPage.svelte";
   import RefundPage from "./RefundPage.svelte";
@@ -260,13 +259,15 @@
     </div>
   {:else}
     <div class="grid grid-cols-1 gap-5">
-      <a class="flex w-fit items-center gap-2 text-sm font-semibold text-[var(--ss-ocean)]"
-        href={parent} onclick={(event) => follow(event, go)}>
-        <DashboardIcon name="chevron-right" class="rotate-180" size={15} />
-        Kembali ke {parent === home ? "Dashboard" : title}
-      </a>
-      {#if !caseId}
-        <h1 class="text-2xl font-bold">{selectedTrip?.name ?? title}</h1>
+      {#if active !== "cuaca-maklumat"}
+        <a class="flex w-fit items-center gap-2 text-sm font-semibold text-[var(--ss-ocean)]"
+          href={parent} onclick={(event) => follow(event, go)}>
+          <DashboardIcon name="chevron-right" class="rotate-180" size={15} />
+          Kembali ke {parent === home ? "Dashboard" : title}
+        </a>
+        {#if !caseId}
+          <h1 class="text-2xl font-bold">{selectedTrip?.name ?? title}</h1>
+        {/if}
       {/if}
 
       {#if caseId}
@@ -312,25 +313,15 @@
       {:else if active === "daftar-peserta"}
         <ParticipantsPage {live} initialTripId={selectedParticipantTripId} onNavigate={go} />
       {:else if active === "cuaca-maklumat"}
-        <Card>
-          {#if !live}
-            <p class="text-sm text-[var(--ss-muted)]">Masuk untuk melihat data peringatan gelombang BMKG.</p>
-          {:else if weatherPage === null}
-            <p role={liveWeather.state === "error" ? "alert" : "status"}>
-              {liveWeather.state === "error" ? liveWeather.error : "Memuat data cuaca BMKG…"}
-            </p>
-            {#if liveWeather.state === "error"}
-              <Button class="mt-3" variant="secondary" onclick={() => liveWeather.load()}>Coba lagi</Button>
-            {/if}
-          {:else}
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 class="font-semibold">{weatherPage.seaArea}</h2>
-              <Button size="sm" variant="secondary" onclick={() => liveWeather.load()}>Muat ulang BMKG</Button>
-            </div>
-            <WeatherWarningList data={weatherPage} />
-          {/if}
-        </Card>
-        <SailingNoticePage {session} onOpenCase={handleOpenCaseFromNotice} />
+        <WeatherNoticePage
+          {live}
+          {session}
+          {weatherPage}
+          weatherState={liveWeather.state}
+          weatherError={liveWeather.error}
+          onReloadWeather={() => liveWeather.load()}
+          onOpenCase={handleOpenCaseFromNotice}
+        />
       {:else if active === "pengaturan"}
         <SettingsPage {session} {role} />
       {:else if active === "outbox"}

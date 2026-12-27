@@ -1,12 +1,79 @@
 import { describe, expect, it } from "vitest";
 import type { LatestWeatherResponse } from "../api/weather";
-import { buildTripWeatherSlides, toWeatherCardData, warningLabel } from "./weather";
+import {
+  buildPageNumbers,
+  buildTripWeatherSlides,
+  dedupeWarningsByArea,
+  filterWeatherWarnings,
+  toWeatherCardData,
+  warningLabel,
+  warningTone,
+} from "./weather";
 
 describe("warningLabel", () => {
   it("memakai label yang sama dengan kartu cuaca", () => {
     expect(warningLabel("sedang")).toBe("Gelombang sedang");
     expect(warningLabel("sangat_tinggi")).toBe("Gelombang sangat tinggi");
     expect(warningLabel("lainnya")).toBe("Peringatan gelombang");
+  });
+});
+
+describe("warningTone", () => {
+  it("memetakan kategori sedang ke warning dan tinggi/ekstrem ke danger", () => {
+    expect(warningTone("sedang")).toBe("warning");
+    expect(warningTone("tinggi")).toBe("danger");
+    expect(warningTone("sangat_tinggi")).toBe("danger");
+    expect(warningTone("ekstrem")).toBe("danger");
+    expect(warningTone("lainnya")).toBe("warning");
+  });
+});
+
+describe("dedupeWarningsByArea & filterWeatherWarnings", () => {
+  const sample = [
+    { sea_area_name: "Laut Arafuru bagian barat", category: "sedang", wave_max_m: 2.5 },
+    { sea_area_name: "Perairan Aceh Besar - Meulaboh", category: "sedang", wave_max_m: 2.5 },
+    { sea_area_name: "Perairan Sabang Banda Aceh", category: "sedang", wave_max_m: 2.5 },
+    { sea_area_name: "Perairan Sabang Banda Aceh", category: "tinggi", wave_max_m: 4.0 },
+    { sea_area_name: "Laut Jawa bagian tengah", category: "sedang", wave_max_m: 2.5 },
+  ];
+
+  it("menggabungkan duplikat dan memprioritaskan perairan aktif", () => {
+    const result = dedupeWarningsByArea(sample, "Perairan Sabang - Banda Aceh");
+    expect(result).toHaveLength(4);
+    expect(result[0].sea_area_name).toBe("Perairan Sabang Banda Aceh");
+    expect(result[0].wave_max_m).toBe(4.0);
+  });
+
+  it("ketik S memunculkan Sabang dan ketik A memunculkan Aceh/Arafuru", () => {
+    const unique = dedupeWarningsByArea(sample);
+    const matchS = filterWeatherWarnings(unique, "S");
+    expect(matchS.map((w) => w.sea_area_name)).toEqual(["Perairan Sabang Banda Aceh"]);
+
+    const matchA = filterWeatherWarnings(unique, "A");
+    expect(matchA.map((w) => w.sea_area_name)).toEqual([
+      "Laut Arafuru bagian barat",
+      "Perairan Aceh Besar - Meulaboh",
+      "Perairan Sabang Banda Aceh",
+    ]);
+  });
+
+  it("query multi-karakter mendukung pencarian substring", () => {
+    const unique = dedupeWarningsByArea(sample);
+    const match = filterWeatherWarnings(unique, "meulaboh");
+    expect(match.map((w) => w.sea_area_name)).toEqual(["Perairan Aceh Besar - Meulaboh"]);
+  });
+});
+
+describe("buildPageNumbers", () => {
+  it("menampilkan semua halaman jika total halaman <= 5", () => {
+    expect(buildPageNumbers(1, 3)).toEqual([1, 2, 3]);
+    expect(buildPageNumbers(2, 5)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("menyisipkan ellipsis saat total halaman lebih dari 5", () => {
+    expect(buildPageNumbers(1, 8)).toEqual([1, 2, null, 8]);
+    expect(buildPageNumbers(4, 8)).toEqual([1, null, 3, 4, 5, null, 8]);
+    expect(buildPageNumbers(8, 8)).toEqual([1, null, 7, 8]);
   });
 });
 

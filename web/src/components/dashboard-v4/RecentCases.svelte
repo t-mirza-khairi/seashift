@@ -19,7 +19,7 @@
     <button class="case" onclick={() => onSelect(item)}>
       <span class="symbol" data-icon={item.icon}><Icon name={item.icon} size={21} /></span>
       <span class="title">{item.title}
-        <small>{item.id} · {item.tripCount} Trip · {item.dateLabel}</small>
+        <small>{item.tripCount} Trip · {item.dateLabel}</small>
       </span>
       {#if item.status === "needs_manual_handling"}
         <Badge tone="danger">Perlu Penanganan Manual</Badge>

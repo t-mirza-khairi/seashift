@@ -18,7 +18,6 @@
 <style>
   @layer components {
     .ss-badge {
-      --dot: var(--ss-neutral);
       display: inline-flex;
       align-items: center;
       gap: 0.375rem;
@@ -32,34 +31,22 @@
       overflow-wrap: anywhere;
     }
 
-    .ss-badge::before {
-      content: "";
-      flex: 0 0 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--dot);
-    }
-
     .ss-badge[data-tone="info"] {
-      --dot: var(--ss-info);
       background: #e4f3f6;
       color: #20677a;
     }
 
     .ss-badge[data-tone="success"] {
-      --dot: var(--ss-success);
       background: #e7f5ec;
       color: #216843;
     }
 
     .ss-badge[data-tone="warning"] {
-      --dot: var(--ss-warning);
       background: #fff4da;
       color: #885311;
     }
 
     .ss-badge[data-tone="danger"] {
-      --dot: var(--ss-danger);
       background: #ffeded;
       color: #a63737;
     }

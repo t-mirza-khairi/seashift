@@ -29,8 +29,6 @@
     onSelectOption?: (tripId: string, optionId: string) => void;
   } = $props();
 
-  const shortTripCode = $derived(trip.trip_id.slice(0, 8).toUpperCase());
-
   function optionBadgeTone(kind: TripOptionKind): "success" | "info" | "warning" | "danger" {
     switch (kind) {
       case "swap_vessel":
@@ -58,9 +56,6 @@
       <div>
         <h3 class="text-sm font-bold text-[var(--ss-coastal)]">
           Trip Terdampak #{index + 1}
-          <span class="ml-1 font-mono text-xs font-normal text-[var(--ss-muted)]">
-            ({shortTripCode})
-          </span>
         </h3>
         <p class="mt-0.5 text-xs text-[var(--ss-muted)] tabular-nums">
           Keberangkatan awal: {formatDateTimeId(trip.departure_at)}
