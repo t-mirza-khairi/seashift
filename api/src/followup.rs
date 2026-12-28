@@ -13,9 +13,12 @@ use axum::{
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::types::Uuid;
+use sqlx::{PgPool, types::Uuid};
 
-use crate::{AppState, api_error, internal, invalid_input, session::SessionUser, tenant::Role};
+use crate::{
+    AppState, api_error, cash::ParticipantChoice, internal, invalid_input, session::SessionUser,
+    tenant::Role,
+};
 
 type RowId = Result<Path<Uuid>, PathRejection>;
 
@@ -28,7 +31,7 @@ fn parse_id(id: RowId) -> Result<Uuid, Response> {
 }
 
 /// Tautan yang membuka WhatsApp dengan teks terisi; tombol kirim tetap ditekan manusia.
-pub(crate) fn wa_url(whatsapp: &str, body: &str) -> Result<String, Response> {
+fn wa_url(whatsapp: &str, body: &str) -> Result<String, Response> {
     let url =
         reqwest::Url::parse_with_params(&format!("https://wa.me/{whatsapp}"), &[("text", body)])
             .map_err(internal)?;
@@ -41,6 +44,19 @@ pub struct OutboxFilter {
     case_id: Option<Uuid>,
 }
 
+#[derive(Serialize)]
+pub struct OutboxMessage {
+    id: Uuid,
+    participant_name: String,
+    kind: String,
+    wa_url: String,
+    body: String,
+    sent_at: Option<DateTime<Utc>>,
+    choice: Option<ParticipantChoice>,
+    chosen_at: Option<DateTime<Utc>>,
+    is_default: bool,
+}
+
 #[derive(sqlx::FromRow)]
 struct OutboxRow {
     id: Uuid,
@@ -49,40 +65,59 @@ struct OutboxRow {
     whatsapp: String,
     body: String,
     sent_at: Option<DateTime<Utc>>,
+    choice: Option<ParticipantChoice>,
+    chosen_at: Option<DateTime<Utc>>,
+    is_default: bool,
+}
+
+pub(crate) async fn fetch_outbox_messages(
+    pool: &PgPool,
+    operator_id: Uuid,
+    case_id: Option<Uuid>,
+) -> Result<Vec<OutboxMessage>, Response> {
+    let rows: Vec<OutboxRow> = sqlx::query_as(
+        "SELECT m.id, p.name AS participant_name, m.kind, m.whatsapp, m.body, m.sent_at,
+                l.choice, l.chosen_at, COALESCE(l.is_default, false) AS is_default
+         FROM outbox_messages m
+         JOIN participants p ON p.operator_id = m.operator_id AND p.id = m.participant_id
+         LEFT JOIN option_links l
+                ON l.operator_id = m.operator_id
+               AND l.case_id = m.case_id
+               AND l.participant_id = m.participant_id
+         WHERE m.operator_id = $1 AND ($2::uuid IS NULL OR m.case_id = $2)
+         ORDER BY m.sent_at IS NOT NULL, p.name, m.id",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_all(pool)
+    .await
+    .map_err(internal)?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(OutboxMessage {
+                id: row.id,
+                participant_name: row.participant_name,
+                kind: row.kind,
+                wa_url: wa_url(&row.whatsapp, &row.body)?,
+                body: row.body,
+                sent_at: row.sent_at,
+                choice: row.choice,
+                chosen_at: row.chosen_at,
+                is_default: row.is_default,
+            })
+        })
+        .collect()
 }
 
 pub async fn list_outbox(
     State(state): State<AppState>,
     user: SessionUser,
     filter: Result<Query<OutboxFilter>, QueryRejection>,
-) -> Result<Json<Vec<Value>>, Response> {
+) -> Result<Json<Vec<OutboxMessage>>, Response> {
     let Query(filter) = filter.map_err(|_| invalid_input("case_id tidak valid"))?;
-    let rows: Vec<OutboxRow> = sqlx::query_as(
-        "SELECT m.id, p.name AS participant_name, m.kind, m.whatsapp, m.body, m.sent_at
-         FROM outbox_messages m
-         JOIN participants p ON p.operator_id = m.operator_id AND p.id = m.participant_id
-         WHERE m.operator_id = $1 AND ($2::uuid IS NULL OR m.case_id = $2)
-         ORDER BY m.sent_at IS NOT NULL, p.name, m.id",
-    )
-    .bind(user.operator_id)
-    .bind(filter.case_id)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal)?;
-    let messages = rows
-        .into_iter()
-        .map(|row| {
-            Ok(json!({
-                "id": row.id,
-                "participant_name": row.participant_name,
-                "kind": row.kind,
-                "wa_url": wa_url(&row.whatsapp, &row.body)?,
-                "body": row.body,
-                "sent_at": row.sent_at,
-            }))
-        })
-        .collect::<Result<_, Response>>()?;
-    Ok(Json(messages))
+    fetch_outbox_messages(&state.pool, user.operator_id, filter.case_id)
+        .await
+        .map(Json)
 }
 
 /// Menandai dua kali tidak mengubah waktu dan pelaku yang pertama.

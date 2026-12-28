@@ -8,7 +8,7 @@ use axum::{
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Uuid};
 
 use crate::{
@@ -606,7 +606,7 @@ pub struct CaseDetail {
     status: CaseStatus,
     response_deadline: Option<DateTime<Utc>>,
     trips: Vec<CaseTripDetail>,
-    messages: Vec<Value>,
+    messages: Vec<followup::OutboxMessage>,
 }
 
 #[derive(Serialize)]
@@ -628,16 +628,6 @@ struct TripOptionOut {
     new_vessel_id: Option<Uuid>,
     new_route_id: Option<Uuid>,
     cash_simulation: Value,
-}
-
-#[derive(sqlx::FromRow)]
-struct CaseOutboxRow {
-    id: Uuid,
-    participant_name: String,
-    kind: String,
-    whatsapp: String,
-    body: String,
-    sent_at: Option<DateTime<Utc>>,
 }
 
 pub async fn get_case(
@@ -705,32 +695,8 @@ pub async fn get_case(
         })
         .collect();
 
-    let outbox_rows: Vec<CaseOutboxRow> = sqlx::query_as(
-        "SELECT m.id, p.name AS participant_name, m.kind, m.whatsapp, m.body, m.sent_at
-         FROM outbox_messages m
-         JOIN participants p ON p.operator_id = m.operator_id AND p.id = m.participant_id
-         WHERE m.operator_id = $1 AND m.case_id = $2
-         ORDER BY m.sent_at IS NOT NULL, p.name, m.id",
-    )
-    .bind(user.operator_id)
-    .bind(case_id)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal)?;
-
-    let messages = outbox_rows
-        .into_iter()
-        .map(|row| {
-            Ok(json!({
-                "id": row.id,
-                "participant_name": row.participant_name,
-                "kind": row.kind,
-                "wa_url": followup::wa_url(&row.whatsapp, &row.body)?,
-                "body": row.body,
-                "sent_at": row.sent_at,
-            }))
-        })
-        .collect::<Result<_, Response>>()?;
+    let messages =
+        followup::fetch_outbox_messages(&state.pool, user.operator_id, Some(case_id)).await?;
 
     Ok(Json(CaseDetail {
         id: case_id,

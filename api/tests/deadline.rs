@@ -50,7 +50,11 @@ async fn approved_case(pool: &PgPool, deadline: DateTime<Utc>) -> Uuid {
     approved_case_for(pool, "owner@a.id", deadline).await
 }
 
-async fn approved_case_for(pool: &PgPool, email: &str, deadline: DateTime<Utc>) -> Uuid {
+async fn approved_case_with_owner(
+    pool: &PgPool,
+    email: &str,
+    deadline: DateTime<Utc>,
+) -> (String, Uuid) {
     seashift::session::migrate(pool).await.unwrap();
     let owner = register(pool, email, "Sabang").await;
     let (case_id, trip_id, option_id) = seed_case(pool, email).await;
@@ -61,7 +65,11 @@ async fn approved_case_for(pool: &PgPool, email: &str, deadline: DateTime<Utc>) 
     let path = format!("/api/cases/{case_id}/approve");
     let res = call(pool, "POST", &path, owner.cookie(), body).await;
     assert_eq!(res.status, StatusCode::OK);
-    case_id
+    (owner.cookie().to_string(), case_id)
+}
+
+async fn approved_case_for(pool: &PgPool, email: &str, deadline: DateTime<Utc>) -> Uuid {
+    approved_case_with_owner(pool, email, deadline).await.1
 }
 
 /// Nama Peserta, isi pesan awal, dan isi pengingatnya.
@@ -319,4 +327,87 @@ async fn worker_closes_case_and_publishes_done(pool: PgPool) {
         panic!("status Selesai tidak dikirim: {event:?}");
     };
     assert_eq!((event.case_id, event.status), (case_id, CaseStatus::Done));
+}
+
+#[sqlx::test]
+async fn outbox_reflects_reminder_and_default_choice_after_deadline(pool: PgPool) {
+    let clock = FakeClock::new(Utc::now());
+    let (owner, case_id) =
+        approved_case_with_owner(&pool, "owner@a.id", clock.now() + TimeDelta::hours(48)).await;
+    let rina = token_of(&pool, case_id, "Rina Putri").await;
+    assert_eq!(choose(&pool, &rina, "refund").await, StatusCode::OK);
+
+    // 12 jam sebelum tenggat: Pengingat dibuat untuk Budi yang belum menjawab.
+    clock.advance(TimeDelta::hours(36));
+    run_due(&pool, clock.now()).await.unwrap();
+
+    let outbox_path = format!("/api/outbox?case_id={case_id}");
+    let before = call(&pool, "GET", &outbox_path, &owner, Value::Null).await;
+    assert_eq!(before.status, StatusCode::OK);
+    let before_msgs = before.body.as_array().unwrap();
+    assert_eq!(before_msgs.len(), 3);
+    let budi_before: Vec<&Value> = before_msgs
+        .iter()
+        .filter(|m| m["participant_name"] == "Budi Santoso")
+        .collect();
+    assert_eq!(budi_before.len(), 2);
+    for msg in budi_before {
+        assert_eq!(msg["choice"], Value::Null);
+        assert_eq!(msg["chosen_at"], Value::Null);
+        assert_eq!(msg["is_default"], false);
+    }
+
+    // Lewat tenggat: Budi otomatis mendapat Pilihan Bawaan (voucher).
+    clock.advance(TimeDelta::hours(12));
+    run_due(&pool, clock.now()).await.unwrap();
+
+    for path in [outbox_path, "/api/outbox".into()] {
+        let res = call(&pool, "GET", &path, &owner, Value::Null).await;
+        assert_eq!(res.status, StatusCode::OK, "{path}");
+        let msgs = res.body.as_array().unwrap();
+        assert_eq!(msgs.len(), 3, "{path}");
+
+        let budi: Vec<&Value> = msgs
+            .iter()
+            .filter(|m| m["participant_name"] == "Budi Santoso")
+            .collect();
+        assert_eq!(budi.len(), 2, "{path}");
+        let mut kinds: Vec<&str> = budi.iter().map(|m| m["kind"].as_str().unwrap()).collect();
+        kinds.sort();
+        assert_eq!(kinds, ["initial", "reminder"], "{path}");
+        for msg in &budi {
+            assert_eq!(msg["choice"], "voucher", "{path}");
+            assert!(msg["chosen_at"].is_string(), "{path}");
+            assert_eq!(msg["is_default"], true, "{path}");
+        }
+        assert_eq!(budi[0]["chosen_at"], budi[1]["chosen_at"], "{path}");
+
+        let rina_msg = msgs
+            .iter()
+            .find(|m| m["participant_name"] == "Rina Putri")
+            .expect("pesan Rina ada");
+        assert_eq!(rina_msg["choice"], "refund", "{path}");
+        assert!(rina_msg["chosen_at"].is_string(), "{path}");
+        assert_eq!(rina_msg["is_default"], false, "{path}");
+    }
+
+    // Detail Kasus memakai skema OutboxMessage yang sama.
+    let detail = call(
+        &pool,
+        "GET",
+        &format!("/api/cases/{case_id}"),
+        &owner,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(detail.status, StatusCode::OK);
+    let detail_msgs = detail.body["messages"].as_array().unwrap();
+    assert_eq!(detail_msgs.len(), 3);
+    assert!(detail_msgs.iter().any(|m| {
+        m["participant_name"] == "Budi Santoso"
+            && m["kind"] == "reminder"
+            && m["choice"] == "voucher"
+            && m["is_default"] == true
+            && m["chosen_at"].is_string()
+    }));
 }
