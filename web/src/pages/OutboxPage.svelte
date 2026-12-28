@@ -3,6 +3,7 @@
   import Button from "../components/ui/Button.svelte";
   import Card from "../components/ui/Card.svelte";
   import { ApiError } from "../lib/api/client";
+  import { copyText } from "../lib/clipboard";
   import type { DataSource } from "../lib/api/cases";
   import { countOutbox, filterOutbox, isEndpointMissing, toOutboxRows, type OutboxFilter } from "../lib/outbox";
   import { loadOutbox, markSent as markMessageSent } from "../lib/outboxSource";
@@ -17,6 +18,8 @@
   let filter = $state<OutboxFilter>("pending");
   let sendingId = $state<string | null>(null);
   let actionError = $state<string | null>(null);
+  let copiedId = $state<string | null>(null);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const rows = $derived(toOutboxRows(messages));
   const counts = $derived(countOutbox(rows));
@@ -49,6 +52,20 @@
     void load(controller.signal);
     return () => controller.abort();
   });
+
+  // Cadangan bila wa.me tidak bisa dibuka, misalnya pesan dikirim dari HP lain.
+  async function copyMessage(id: string, body: string) {
+    actionError = null;
+    if (await copyText(body)) {
+      copiedId = id;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => (copiedId = null), 2000);
+    } else {
+      actionError = "Pesan gagal disalin. Pilih teks pesan, lalu salin manual.";
+    }
+  }
+
+  $effect(() => () => clearTimeout(copyTimer));
 
   // Satu permintaan per klik: tombol lain ikut terkunci sampai selesai.
   async function markSent(id: string) {
@@ -111,6 +128,8 @@
         {/each}
       </div>
 
+      <p class="sr-only" role="status" aria-live="polite">{copiedId ? "Pesan tersalin." : ""}</p>
+
       {#if actionError}
         <p class="mt-3 text-sm text-[var(--ss-danger)]" role="alert">{actionError}</p>
       {/if}
@@ -150,6 +169,9 @@
                 {:else}
                   <span class="text-sm text-[var(--ss-muted)]">Tautan WhatsApp tidak valid.</span>
                 {/if}
+                <Button size="sm" variant="secondary" onclick={() => copyMessage(row.id, row.body)}>
+                  {copiedId === row.id ? "Tersalin" : "Salin pesan"}
+                </Button>
                 {#if !row.sent}
                   <Button
                     size="sm"
