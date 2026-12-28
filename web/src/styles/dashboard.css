@@ -48,3 +48,84 @@
     }
   }
 }
+
+/*
+ * Dropdown gaya Seashift: daftar pilihan berlatar putih, pilihan aktif bermint dengan centang.
+ * Memakai customizable select (Chrome/Edge 135+). Browser lain tetap memakai dropdown bawaan.
+ * Sengaja di luar @layer supaya appearance menang atas utilitas Tailwind appearance-none.
+ * Tampilan tombolnya tetap diatur oleh masing-masing komponen.
+ */
+@supports (appearance: base-select) {
+  .ss-dashboard select,
+  .ss-dashboard ::picker(select) {
+    appearance: base-select;
+  }
+
+  /* Chevron tipis menggantikan segitiga bawaan, berputar saat daftar terbuka. */
+  .ss-dashboard select::picker-icon {
+    content: "";
+    inline-size: 16px;
+    block-size: 16px;
+    background-color: var(--ss-muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: rotate var(--ss-motion, 200ms ease);
+  }
+
+  .ss-dashboard select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  /* Select dengan appearance-none sudah memasang ikon chevron sendiri. */
+  .ss-dashboard select.appearance-none::picker-icon {
+    display: none;
+  }
+
+  .ss-dashboard ::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    max-block-size: 18rem;
+    overflow-y: auto;
+    border: 1px solid var(--ss-line);
+    border-radius: 12px;
+    background: var(--ss-surface);
+    box-shadow: 0 2px 3px #123b4a0d, 0 12px 24px -10px #123b4a33;
+  }
+
+  .ss-dashboard select option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-block-size: 40px;
+    padding: 0 10px;
+    border-radius: 8px;
+    color: var(--ss-coastal);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .ss-dashboard select option:hover {
+    background: #f2f6f7;
+  }
+
+  .ss-dashboard select option:focus-visible {
+    outline: 2px solid var(--ss-ocean);
+    outline-offset: -2px;
+  }
+
+  .ss-dashboard select option:checked {
+    background: #e8f3ef;
+    color: #0f5a61;
+    font-weight: 600;
+  }
+
+  .ss-dashboard select option:disabled {
+    color: var(--ss-muted);
+  }
+
+  /* Centang pindah ke kanan, seperti opsi A. */
+  .ss-dashboard select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--ss-ocean);
+  }
+}
