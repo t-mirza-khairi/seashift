@@ -14,6 +14,7 @@ const links: Record<string, DemoLink> = {
     refund_amount: 750_000,
     voucher_amount: 825_000,
     current_choice: null,
+    is_default: false,
     deadlineInHours: 30,
   },
   "demo-tunda": {
@@ -23,6 +24,7 @@ const links: Record<string, DemoLink> = {
     refund_amount: 1_250_000,
     voucher_amount: 1_375_000,
     current_choice: "join",
+    is_default: false,
     deadlineInHours: 20,
   },
   "demo-batal": {
@@ -32,6 +34,7 @@ const links: Record<string, DemoLink> = {
     refund_amount: 600_000,
     voucher_amount: 660_000,
     current_choice: null,
+    is_default: false,
     deadlineInHours: 10,
   },
   "demo-lewat-tenggat": {
@@ -41,6 +44,7 @@ const links: Record<string, DemoLink> = {
     refund_amount: 1_250_000,
     voucher_amount: 1_375_000,
     current_choice: "refund",
+    is_default: false,
     deadlineInHours: -5,
   },
   "demo-pilihan-bawaan": {
@@ -50,6 +54,7 @@ const links: Record<string, DemoLink> = {
     refund_amount: 600_000,
     voucher_amount: 660_000,
     current_choice: null,
+    is_default: false,
     deadlineInHours: -2,
   },
 };

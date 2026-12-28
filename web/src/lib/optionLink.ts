@@ -30,8 +30,16 @@ export const CHOICE_LABEL: Record<Choice, string> = {
   refund: "Refund",
 };
 
+/** Nama pilihan untuk kalimat hasil akhir. CHOICE_LABEL dipakai sebagai label tombol. */
+const CHOICE_NAME: Record<Choice, string> = {
+  join: "Ikut",
+  voucher: "Voucher",
+  refund: "Refund",
+};
+
 export function toOptionLinkModel(view: OptionLinkView, now: Date = new Date()): OptionLinkModel {
-  const closed = new Date(view.deadline).getTime() <= now.getTime();
+  // Pilihan Bawaan yang sudah diterapkan mengunci pilihan, walau jam perangkat Peserta tertinggal.
+  const closed = view.is_default || new Date(view.deadline).getTime() <= now.getTime();
   const description: Record<Choice, string> = {
     join: "Tetap ikut dengan perubahan ini.",
     voucher: `Voucher senilai ${formatRupiah(view.voucher_amount)} untuk Trip berikutnya.`,
@@ -50,9 +58,11 @@ export function toOptionLinkModel(view: OptionLinkView, now: Date = new Date()):
       : view.allowed_choices.map(value => ({ value, label: CHOICE_LABEL[value], description: description[value] })),
     finalLabel: !closed
       ? null
-      : view.current_choice
-        ? `Pilihan final Anda: ${CHOICE_LABEL[view.current_choice]}`
-        : "Anda tidak memilih sebelum tenggat. Pilihan Bawaan dari Operator berlaku.",
+      : view.current_choice === null
+        ? "Tenggat sudah lewat. Pilihan Bawaan dari Operator sedang diterapkan."
+        : view.is_default
+          ? `Anda tidak memilih sebelum tenggat. Pilihan Bawaan dari Operator berlaku: ${CHOICE_NAME[view.current_choice]}`
+          : `Pilihan final Anda: ${CHOICE_NAME[view.current_choice]}`,
   };
 }
 

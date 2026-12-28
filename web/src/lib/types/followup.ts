@@ -15,6 +15,8 @@ export type OptionLinkView = {
   voucher_amount: number;
   deadline: string;
   current_choice: Choice | null;
+  /** true jika pilihan diisi Pilihan Bawaan saat tenggat, bukan oleh Peserta. */
+  is_default: boolean;
 };
 
 export type RefundObligation = {

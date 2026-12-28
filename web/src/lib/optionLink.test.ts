@@ -13,6 +13,7 @@ const view = (patch: Partial<OptionLinkView> = {}): OptionLinkView => ({
   voucher_amount: 825_000,
   deadline: "2026-12-26T11:00:00Z",
   current_choice: null,
+  is_default: false,
   ...patch,
 });
 
@@ -45,9 +46,21 @@ describe("toOptionLinkModel", () => {
     expect(m.finalLabel).toBe("Pilihan final Anda: Refund");
   });
 
-  it("setelah tenggat tanpa jawaban: Pilihan Bawaan berlaku", () => {
+  it("setelah tenggat, Pilihan Bawaan sudah diterapkan: tidak ditulis sebagai pilihan Peserta", () => {
+    const m = toOptionLinkModel(view({ current_choice: "voucher", is_default: true, deadline: "2026-12-24T11:00:00Z" }), NOW);
+    expect(m.finalLabel).toBe("Anda tidak memilih sebelum tenggat. Pilihan Bawaan dari Operator berlaku: Voucher");
+    expect(m.finalLabel).not.toContain("Pilihan final Anda");
+  });
+
+  it("setelah tenggat, Pilihan Bawaan belum diterapkan backend: sedang diterapkan", () => {
     const m = toOptionLinkModel(view({ deadline: "2026-12-24T11:00:00Z" }), NOW);
-    expect(m.finalLabel).toContain("Pilihan Bawaan");
+    expect(m.finalLabel).toBe("Tenggat sudah lewat. Pilihan Bawaan dari Operator sedang diterapkan.");
+  });
+
+  it("is_default mengunci pilihan walau jam perangkat belum lewat tenggat", () => {
+    const m = toOptionLinkModel(view({ current_choice: "voucher", is_default: true }), NOW);
+    expect(m.closed).toBe(true);
+    expect(m.choices).toEqual([]);
   });
 
   it("tidak pernah menulis aman", () => {
