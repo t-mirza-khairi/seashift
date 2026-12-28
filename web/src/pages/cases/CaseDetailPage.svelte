@@ -19,6 +19,7 @@
   let detail = $state<CaseDetail | null>(null);
   let detailUnavailable = $state(false);
   let error = $state<string | null>(null);
+  let refreshing: AbortController | undefined;
 
   $effect(() => {
     if (!validId) {
@@ -47,8 +48,24 @@
         loading = false;
       });
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      refreshing?.abort();
+    };
   });
+
+  // Detail lama tetap tampil selama dan bila pengambilan ulang gagal.
+  async function refresh() {
+    if (!detail) return;
+    refreshing?.abort();
+    const controller = (refreshing = new AbortController());
+    try {
+      const res = await getCaseDetail(caseId, controller.signal);
+      if (!controller.signal.aborted) detail = res.data;
+    } catch {
+      // Event status atau sambungan ulang berikutnya mencoba lagi.
+    }
+  }
 </script>
 
 {#if !validId}
@@ -77,7 +94,7 @@
     </div>
   {/if}
 
-  <AgentTracePanel {caseId} />
+  <AgentTracePanel {caseId} onChange={refresh} />
 
   {#each detail.trips as trip, i (trip.trip_id)}
     <Card>
@@ -108,7 +125,7 @@
       </p>
     </Card>
   {/if}
-  <AgentTracePanel {caseId} />
+  <AgentTracePanel {caseId} onChange={refresh} />
 {/if}
 
 <style>

@@ -8,7 +8,7 @@
   import { formatWib } from "../../lib/format";
   import type { CaseStatusEvent, TraceStep } from "../../lib/types/cases";
 
-  let { caseId }: { caseId: string } = $props();
+  let { caseId, onChange }: { caseId: string; onChange?: () => void } = $props();
 
   let rows = $state<TraceStep[]>([]);
   let connection = $state<CaseEventsConnection>("connecting");
@@ -31,8 +31,15 @@
     // Koneksi ditutup saat komponen dilepas atau pindah Kasus.
     return subscribeCaseEvents(id, {
       onStep: step => (rows = applyStep(rows, step)),
-      onStatus: event => (status = event),
-      onConnection: state => (connection = state),
+      onStatus: event => {
+        status = event;
+        onChange?.();
+      },
+      onConnection: state => {
+        connection = state;
+        // Server tidak mengulang event status yang terlewat sebelum koneksi terbuka.
+        if (state === "open") onChange?.();
+      },
     });
   });
 </script>
