@@ -275,12 +275,12 @@ pub fn tool_definitions() -> Vec<Value> {
     });
 
     vec![
-        tool_def("find_affected_trips", "Cari Trip Terdampak dalam horizon jam.",
+        tool_def("find_affected_trips", "Cari Trip Terdampak dalam horizon jam, beserta jumlah Pesertanya (participant_count).",
         json!({"type": "object", "required": ["horizon_hours"], "properties": {"horizon_hours": {"type": "integer"}}})),
-        tool_def("find_weather_window", "Cari Tanggal cuaca yang tidak terdampak menurut data.",
+        tool_def("find_weather_window", "Cari tanggal yang tidak terdampak menurut data dan Kapal Trip kosong.",
         json!({"type": "object", "required": ["trip_id", "search_days"], "properties":
             {"trip_id": {"type": "string"}, "search_days": {"type": "integer"}}})),
-        tool_def("check_spare_vessels", "Cari kapal cadangan milik Operator yang kosong.",
+        tool_def("check_spare_vessels", "Cari kapal cadangan milik Operator yang kosong. Isi min_capacity dengan participant_count Trip dari find_affected_trips.",
         json!({"type": "object", "required": ["date", "min_wave_m", "min_capacity"],"properties":
             {"date": {"type": "string"}, "min_wave_m": {"type": "number"}, "min_capacity": {"type": "integer"}}})),
         tool_def("list_alternative_routes", "Daftar Rute alternatif milik Operator yang tidak terdampak.",
