@@ -1,14 +1,24 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import "../styles/dashboard.css";
   import Badge from "../components/ui/Badge.svelte";
   import Button from "../components/ui/Button.svelte";
   import { ApiError } from "../lib/api/client";
   import { fetchOptionLink, submitChoice } from "../lib/api/optionLink";
+  import { demoOptionLink } from "../lib/mocks/followup";
   import { CHOICE_LABEL, optionErrorMessage, toOptionLinkModel } from "../lib/optionLink";
   import type { Choice, OptionLinkView } from "../lib/types/followup";
 
   // Halaman publik untuk Peserta: tanpa login, tanpa layout dashboard.
-  let { token }: { token: string } = $props();
+  let {
+    token,
+    demoPreview = false,
+    demoBar,
+  }: {
+    token: string;
+    demoPreview?: boolean;
+    demoBar?: Snippet;
+  } = $props();
 
   let view = $state<OptionLinkView | null>(null);
   let status = $state<"loading" | "ready" | "error">("loading");
@@ -27,11 +37,24 @@
   });
 
   async function load(signal?: AbortSignal) {
+    const activeToken = token;
+    if (demoPreview) {
+      const preview = demoOptionLink(activeToken);
+      if (preview) {
+        view = preview;
+        now = new Date();
+        status = "ready";
+        return;
+      }
+    }
     try {
-      view = await fetchOptionLink(token, signal);
+      const next = await fetchOptionLink(activeToken, signal);
+      if (token !== activeToken) return;
+      view = next;
       now = new Date();
       status = "ready";
     } catch (e) {
+      if (token !== activeToken) return;
       if (e instanceof ApiError && e.code === "aborted") return;
       view = null;
       status = "error";
@@ -40,8 +63,12 @@
   }
 
   $effect(() => {
+    void token;
+    void demoPreview;
     const controller = new AbortController();
     status = "loading";
+    notice = "";
+    submitError = "";
     load(controller.signal);
     return () => controller.abort();
   });
@@ -49,20 +76,29 @@
   async function choose(choice: Choice) {
     // Satu permintaan pada satu waktu; klik ganda diabaikan.
     if (saving || !view) return;
+    const activeToken = token;
     saving = choice;
     notice = "";
     submitError = "";
     try {
-      await submitChoice(token, choice);
+      if (demoPreview && demoOptionLink(activeToken)) {
+        view = { ...view, current_choice: choice };
+        notice = `Pilihan pratinjau tersimpan: ${CHOICE_LABEL[choice]}.`;
+        return;
+      }
+      await submitChoice(activeToken, choice);
+      if (token !== activeToken) return;
       await load();
+      if (token !== activeToken) return;
       notice = `Pilihan tersimpan: ${CHOICE_LABEL[choice]}.`;
     } catch (e) {
+      if (token !== activeToken) return;
       submitError = e instanceof ApiError ? optionErrorMessage(e) : "Pilihan gagal disimpan. Coba lagi.";
       // Setelah tenggat (410) atau refund sudah ditransfer (409), muat ulang
       // agar halaman menampilkan pilihan yang benar-benar tercatat.
       if (e instanceof ApiError && (e.status === 410 || e.status === 409)) await load();
     } finally {
-      saving = null;
+      if (token === activeToken) saving = null;
     }
   }
 </script>
@@ -74,6 +110,8 @@
 
 <main class="ss-dashboard page">
   <div class="wrap">
+    {@render demoBar?.()}
+
     <header class="brand">
       <img src="/images/logo-seashift.png" alt="Seashift" width="120" height="32" />
     </header>

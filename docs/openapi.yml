@@ -5,7 +5,7 @@ info:
   version: 0.1.0
   description: |
     Uang dalam integer rupiah. Waktu ISO 8601 dengan zona.
-    Semua endpoint memakai cookie sesi HttpOnly, kecuali /auth/* dan /opsi/*.
+    Semua endpoint memakai cookie sesi HttpOnly, kecuali /auth/* (selain /auth/logout dan /auth/demo-switch) dan /opsi/*.
     Setiap data dibatasi Operator dari sesi.
 servers:
   - url: /api
@@ -95,6 +95,29 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /auth/demo-switch:
+    post:
+      tags: [auth]
+      summary: Berpindah antara akun Owner dan Admin Ops di Operator demo tanpa login ulang
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [owner, admin_ops] }
+      responses:
+        '200':
+          description: Sesi diganti ke peran tujuan pada Operator demo (Set-Cookie)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /auth/google:
     get:
@@ -809,6 +832,7 @@ components:
           properties:
             id: { type: string, format: uuid }
             name: { type: string }
+            is_demo: { type: boolean }
 
     VesselInput:
       type: object
