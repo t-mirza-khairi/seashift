@@ -1007,6 +1007,12 @@ components:
         body: { type: string }
         wa_url: { type: string }
         sent_at: { type: [string, 'null'], format: date-time }
+        choice:
+          oneOf:
+            - { $ref: '#/components/schemas/Choice' }
+            - { type: 'null' }
+        chosen_at: { type: [string, 'null'], format: date-time }
+        is_default: { type: boolean, description: Bernilai true hanya jika pilihan diisi oleh Pilihan Bawaan saat tenggat }
     RefundObligation:
       type: object
       properties:

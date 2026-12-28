@@ -223,6 +223,9 @@ async fn outbox_has_one_message_each_and_marks_sent(pool: PgPool) {
     assert_eq!(messages[0]["participant_name"], "Budi Santoso");
     assert_eq!(messages[0]["kind"], "initial");
     assert_eq!(messages[0]["sent_at"], Value::Null);
+    assert_eq!(messages[0]["choice"], Value::Null);
+    assert_eq!(messages[0]["chosen_at"], Value::Null);
+    assert_eq!(messages[0]["is_default"], false);
     let body = messages[0]["body"].as_str().unwrap();
     assert!(body.starts_with("Halo Budi, trip kamu ditunda."), "{body}");
     assert!(body.contains("sebelum 01-01-2099 00:00 WIB"), "{body}");
@@ -246,6 +249,40 @@ async fn outbox_has_one_message_each_and_marks_sent(pool: PgPool) {
     // Yang belum terkirim tampil lebih dulu.
     assert_eq!(messages[0]["participant_name"], "Rina Putri");
     assert!(messages[1]["sent_at"].is_string());
+}
+
+#[sqlx::test]
+async fn outbox_includes_participant_choice_for_unanswered_and_chosen(pool: PgPool) {
+    let (owner, case_id) = approved_case(&pool, "owner@a.id", "Sabang A").await;
+    let rina_token = token_of(&pool, case_id, "Rina Putri").await;
+    assert_eq!(
+        choose(&pool, &rina_token, "refund").await.status,
+        StatusCode::OK
+    );
+
+    for path in [
+        format!("/api/outbox?case_id={case_id}"),
+        "/api/outbox".into(),
+    ] {
+        let messages = list(&pool, &owner, &path).await;
+        assert_eq!(messages.len(), 2, "{path}");
+
+        let budi = messages
+            .iter()
+            .find(|m| m["participant_name"] == "Budi Santoso")
+            .expect("pesan Budi ada");
+        assert_eq!(budi["choice"], Value::Null, "{path}");
+        assert_eq!(budi["chosen_at"], Value::Null, "{path}");
+        assert_eq!(budi["is_default"], false, "{path}");
+
+        let rina = messages
+            .iter()
+            .find(|m| m["participant_name"] == "Rina Putri")
+            .expect("pesan Rina ada");
+        assert_eq!(rina["choice"], "refund", "{path}");
+        assert!(rina["chosen_at"].is_string(), "{path}");
+        assert_eq!(rina["is_default"], false, "{path}");
+    }
 }
 
 #[sqlx::test]
@@ -278,7 +315,13 @@ async fn links_do_not_leak_between_operators(pool: PgPool) {
             .await
             .is_empty()
     );
-    assert_eq!(list(&pool, &owner_b, "/api/outbox").await.len(), 2);
+    let outbox_b = list(&pool, &owner_b, "/api/outbox").await;
+    assert_eq!(outbox_b.len(), 2);
+    for msg in &outbox_b {
+        assert_eq!(msg["choice"], Value::Null);
+        assert_eq!(msg["chosen_at"], Value::Null);
+        assert_eq!(msg["is_default"], false);
+    }
     let refund = &list(&pool, &owner_a, "/api/refund-obligations").await[0]["id"];
     let message = &list(&pool, &owner_a, "/api/outbox").await[0]["id"];
     for path in [
