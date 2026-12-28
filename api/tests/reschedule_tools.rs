@@ -1,5 +1,5 @@
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
-use seashift::agent::{LlmResponse, RunOutcome, ScriptedLlm, ToolCall, run_agent};
+use seashift::agent::{LlmResponse, RunOutcome, ScriptedLlm, ToolCall, ToolExecutor, run_agent};
 use seashift::cases::open_cases_for_snapshot;
 use seashift::tools::AgentTools;
 use seashift::weather::{FixtureSource, poll};
@@ -510,4 +510,74 @@ async fn handles_empty_windows_invalid_args_low_wave_vessel_and_past_postpone(po
     );
     assert!(outputs[3].get("error").is_none());
     assert_eq!(outputs[3]["all_join"]["held"], json!(1500000));
+}
+
+async fn book_small_vessel(pool: &PgPool, fx: &TripAFixture, day: u32, status: &str) {
+    sqlx::query(
+        "INSERT INTO trips (operator_id, route_id, vessel_id, departure_at, status)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(fx.op_id)
+    .bind(fx.route_id)
+    .bind(fx.small_vessel_id)
+    .bind(wib(2027, 1, day, 14))
+    .bind(status)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn windows_for_trip_a(pool: &PgPool, fx: &TripAFixture) -> Value {
+    AgentTools::new(pool.clone(), now())
+        .execute(
+            fx.op_id,
+            fx.case_id,
+            "find_weather_window",
+            &json!({"trip_id": fx.trip_id, "search_days": 4}),
+        )
+        .await
+        .unwrap()
+        .output
+}
+
+#[sqlx::test]
+async fn weather_window_skips_dates_when_trip_vessel_is_booked(pool: PgPool) {
+    let fx = seed_trip_a(&pool, None).await;
+    // Tanpa jadwal lain, tanggal yang tidak terdampak adalah 12, 13, dan 14 Jan.
+    book_small_vessel(&pool, &fx, 13, "scheduled").await;
+    book_small_vessel(&pool, &fx, 14, "cancelled").await;
+
+    assert_eq!(
+        windows_for_trip_a(&pool, &fx).await,
+        json!({"windows": [
+            {"date": "2027-01-12", "wave_max_m": 1.25},
+            {"date": "2027-01-14", "wave_max_m": 1.25}
+        ]})
+    );
+}
+
+#[sqlx::test]
+async fn weather_window_is_empty_when_trip_vessel_is_booked_every_day(pool: PgPool) {
+    let fx = seed_trip_a(&pool, None).await;
+    for day in 12..=14 {
+        book_small_vessel(&pool, &fx, day, "scheduled").await;
+    }
+
+    assert_eq!(windows_for_trip_a(&pool, &fx).await, json!({"windows": []}));
+}
+
+// Tanpa peringatan, wave_max_m bernilai bawaan 1,25 m. Kapal berbatas 1,0 m tetap boleh
+// ditunda ke tanggal itu, jadi tanggalnya tidak boleh ikut tersaring.
+#[sqlx::test]
+async fn weather_window_keeps_free_dates_for_low_wave_limit_vessel(pool: PgPool) {
+    let fx = seed_trip_a(&pool, None).await;
+    sqlx::query("UPDATE vessels SET max_wave_m = 1.0 WHERE operator_id = $1 AND id = $2")
+        .bind(fx.op_id)
+        .bind(fx.small_vessel_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let output = windows_for_trip_a(&pool, &fx).await;
+    assert_eq!(output["windows"].as_array().map(Vec::len), Some(3));
 }
