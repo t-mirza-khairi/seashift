@@ -56,7 +56,53 @@ describe("filterOutbox dan countOutbox", () => {
   });
 
   it("menghitung jumlah per status", () => {
-    expect(countOutbox(rows)).toEqual({ pending: 1, sent: 1, all: 2 });
+    expect(countOutbox(rows)).toEqual({ pending: 1, unanswered: 0, sent: 1, all: 2 });
+  });
+});
+
+describe("jawaban Peserta di Outbox", () => {
+  const NOW = new Date("2026-12-28T05:00:00Z");
+  const SENT = "2026-12-27T07:10:00Z";
+  const row = (over: Partial<OutboxMessage>) => toOutboxRows([msg(over)], NOW)[0];
+
+  it("tanpa field pilihan (jalur cadangan dari detail Kasus): jawaban tidak ditampilkan", () => {
+    expect(row({ sent_at: SENT }).answer).toBeNull();
+  });
+
+  it("terkirim dan belum memilih: Belum menjawab", () => {
+    expect(row({ sent_at: SENT, choice: null, chosen_at: null, is_default: false }).answer).toEqual({
+      state: "waiting",
+      label: "Belum menjawab",
+      detail: null,
+    });
+  });
+
+  it("memilih sendiri: pilihan dan waktu menjawab dalam WIB", () => {
+    expect(row({ sent_at: SENT, choice: "refund", chosen_at: "2026-12-27T08:02:00Z", is_default: false }).answer).toEqual({
+      state: "chosen",
+      label: "Memilih Refund",
+      detail: "Menjawab 27 Des, 15.02 WIB",
+    });
+    expect(row({ sent_at: SENT, choice: "join", chosen_at: "2026-12-27T08:02:00Z", is_default: false }).answer?.label).toBe("Tetap ikut");
+  });
+
+  it("Pilihan Bawaan tidak ditulis sebagai pilihan Peserta", () => {
+    const answer = row({ sent_at: SENT, choice: "voucher", chosen_at: "2026-12-28T04:00:00Z", is_default: true }).answer;
+    expect(answer).toEqual({ state: "default", label: "Pilihan Bawaan: Voucher", detail: "Diterapkan 11.00 WIB" });
+  });
+
+  it("filter Belum menjawab hanya berisi pesan terkirim yang belum dijawab", () => {
+    const rows = toOutboxRows(
+      [
+        msg({ id: "belum-kirim", choice: null, chosen_at: null, is_default: false }),
+        msg({ id: "menunggu", sent_at: SENT, choice: null, chosen_at: null, is_default: false }),
+        msg({ id: "sudah", sent_at: SENT, choice: "voucher", chosen_at: SENT, is_default: false }),
+        msg({ id: "bawaan", sent_at: SENT, choice: "refund", chosen_at: SENT, is_default: true }),
+      ],
+      NOW,
+    );
+    expect(filterOutbox(rows, "unanswered").map(r => r.id)).toEqual(["menunggu"]);
+    expect(countOutbox(rows).unanswered).toBe(1);
   });
 });
 

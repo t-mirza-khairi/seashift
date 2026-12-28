@@ -5,7 +5,7 @@
   import { ApiError } from "../lib/api/client";
   import { copyText } from "../lib/clipboard";
   import type { DataSource } from "../lib/api/cases";
-  import { countOutbox, filterOutbox, isEndpointMissing, toOutboxRows, type OutboxFilter } from "../lib/outbox";
+  import { countOutbox, filterOutbox, isEndpointMissing, toOutboxRows, type OutboxAnswer, type OutboxFilter } from "../lib/outbox";
   import { loadOutbox, markSent as markMessageSent } from "../lib/outboxSource";
   import type { OutboxMessage } from "../lib/types/followup";
 
@@ -25,11 +25,27 @@
   const counts = $derived(countOutbox(rows));
   const visible = $derived(filterOutbox(rows, filter));
 
+  // Filter Belum menjawab hanya muncul bila server mengirim data pilihan Peserta.
+  const hasAnswers = $derived(rows.some(r => r.answer !== null));
   const FILTERS: { id: OutboxFilter; label: string }[] = [
     { id: "pending", label: "Belum terkirim" },
+    { id: "unanswered", label: "Belum menjawab" },
     { id: "sent", label: "Sudah terkirim" },
     { id: "all", label: "Semua" },
   ];
+  const visibleFilters = $derived(FILTERS.filter(f => f.id !== "unanswered" || hasAnswers));
+
+  const ANSWER_TONE = { waiting: "warning", chosen: "success", default: "neutral" } as const;
+  const ANSWER_GLYPH = { waiting: "pending", chosen: "done", default: "done" } as const;
+  const answerTone = (a: OutboxAnswer) => ANSWER_TONE[a.state];
+  const answerGlyph = (a: OutboxAnswer) => ANSWER_GLYPH[a.state];
+
+  const EMPTY: Record<OutboxFilter, string> = {
+    pending: "Semua pesan sudah terkirim.",
+    unanswered: "Semua Peserta yang menerima pesan sudah menjawab.",
+    sent: "Belum ada pesan yang ditandai terkirim.",
+    all: "Belum ada pesan.",
+  };
 
   async function load(signal?: AbortSignal) {
     loading = true;
@@ -116,7 +132,7 @@
       </div>
 
       <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Saring pesan">
-        {#each FILTERS as item (item.id)}
+        {#each visibleFilters as item (item.id)}
           <Button
             size="sm"
             variant={filter === item.id ? "primary" : "secondary"}
@@ -147,7 +163,7 @@
         </p>
       {:else if visible.length === 0}
         <p class="mt-4 text-sm text-[var(--ss-muted)]">
-          {filter === "pending" ? "Semua pesan sudah terkirim." : "Belum ada pesan yang ditandai terkirim."}
+          {EMPTY[filter]}
         </p>
       {:else}
         <ul class="mt-4 grid gap-3">
@@ -155,11 +171,20 @@
             <li class={["message", { sent: row.sent }]}>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="font-semibold">{row.name}</p>
-                <div class="flex flex-wrap gap-2">
+                <!-- Satu kapsul status per pesan: status kirim sebelum terkirim, jawaban Peserta sesudahnya. -->
+                <div class="flex flex-wrap items-center gap-2">
                   <Badge tone="neutral">{row.kindLabel}</Badge>
-                  <Badge tone={row.sent ? "success" : "warning"}>{row.sentLabel}</Badge>
+                  {#if row.sent && row.answer}
+                    <Badge tone="neutral">{row.sentLabel}</Badge>
+                    <Badge tone={answerTone(row.answer)} glyph={answerGlyph(row.answer)}>{row.answer.label}</Badge>
+                  {:else}
+                    <Badge tone={row.sent ? "success" : "warning"}>{row.sentLabel}</Badge>
+                  {/if}
                 </div>
               </div>
+              {#if row.sent && row.answer?.detail}
+                <p class="answer-detail">{row.answer.detail}</p>
+              {/if}
               <p class="body">{row.body}</p>
               <div class="mt-3 flex flex-wrap gap-2">
                 {#if row.waUrl}
@@ -201,6 +226,12 @@
   }
   .message.sent {
     background: transparent;
+  }
+  .answer-detail {
+    margin-top: 0.25rem;
+    color: var(--ss-muted);
+    font-size: 0.75rem;
+    text-align: right;
   }
   .body {
     margin-top: 0.5rem;
