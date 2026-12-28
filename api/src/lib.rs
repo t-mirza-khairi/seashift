@@ -1,12 +1,20 @@
 pub mod affected;
 pub mod agent;
+pub mod approval;
 pub mod auth;
 pub mod cases;
 pub mod cash;
+pub mod clock;
+pub mod deadline;
+pub mod followup;
 pub mod google_auth;
 pub mod import;
 pub mod master;
 pub mod notice;
+pub mod option_link;
+pub mod reschedule;
+pub mod runner;
+pub mod seed;
 pub mod session;
 pub mod storage;
 pub mod tenant;
@@ -15,13 +23,16 @@ pub mod trace;
 pub mod triggers;
 pub mod weather;
 
+use std::sync::Arc;
+
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
+use object_store::ObjectStore;
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -30,6 +41,9 @@ pub struct AppState {
     pub pool: PgPool,
     pub trace_hub: trace::TraceHub,
     pub google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    pub clock: Arc<dyn clock::Clock>,
+    pub runner: runner::CaseRunner,
+    pub notice_store: Option<Arc<dyn ObjectStore>>,
 }
 
 pub fn api_error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -58,25 +72,76 @@ pub fn app(pool: PgPool) -> Router {
 }
 
 pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
-    app_with_hub_and_oauth(pool, trace_hub, google_auth::GoogleOAuthConfig::from_env())
+    app_with_clock(pool, trace_hub, Arc::new(clock::SystemClock))
+}
+
+pub fn app_with_clock(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    clock: Arc<dyn clock::Clock>,
+) -> Router {
+    build_app(
+        pool,
+        trace_hub,
+        google_auth::GoogleOAuthConfig::from_env(),
+        clock,
+    )
 }
 
 pub fn app_with_google_oauth(
     pool: PgPool,
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
 ) -> Router {
-    app_with_hub_and_oauth(pool, trace::TraceHub::new(), google_oauth)
+    build_app(
+        pool,
+        trace::TraceHub::new(),
+        google_oauth,
+        Arc::new(clock::SystemClock),
+    )
 }
 
-fn app_with_hub_and_oauth(
+fn build_app(
     pool: PgPool,
     trace_hub: trace::TraceHub,
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    clock: Arc<dyn clock::Clock>,
+) -> Router {
+    let runner = runner::CaseRunner::new(pool.clone(), None, trace_hub.clone());
+    build_app_with_services(pool, trace_hub, google_oauth, clock, runner, None)
+}
+
+pub fn app_with_services(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    runner: runner::CaseRunner,
+    notice_store: Option<Arc<dyn ObjectStore>>,
+) -> Router {
+    build_app_with_services(
+        pool,
+        trace_hub,
+        google_oauth,
+        Arc::new(clock::SystemClock),
+        runner,
+        notice_store,
+    )
+}
+
+fn build_app_with_services(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    clock: Arc<dyn clock::Clock>,
+    runner: runner::CaseRunner,
+    notice_store: Option<Arc<dyn ObjectStore>>,
 ) -> Router {
     let state = AppState {
         pool: pool.clone(),
         trace_hub,
         google_oauth,
+        clock,
+        runner,
+        notice_store,
     };
     Router::new()
         .route("/health", get(health))
@@ -84,6 +149,7 @@ fn app_with_hub_and_oauth(
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/join", post(auth::join))
+        .route("/api/auth/demo-switch", post(auth::demo_switch))
         .route("/api/auth/google", get(google_auth::start))
         .route("/api/auth/google/callback", get(google_auth::callback))
         .route("/api/invitations", post(auth::invite))
@@ -134,7 +200,35 @@ fn app_with_hub_and_oauth(
             get(master::get_policy).put(master::update_policy),
         )
         .route("/api/weather/latest", get(triggers::latest_weather))
+        .route("/api/sea-areas", get(triggers::list_sea_areas))
         .route("/api/storm-simulations", post(triggers::simulate_storm))
+        .route(
+            "/api/sailing-notices",
+            post(triggers::upload_sailing_notice)
+                .layer(DefaultBodyLimit::max(notice::MAX_NOTICE_BYTES + 1024 * 1024)),
+        )
+        .route(
+            "/api/sailing-notices/{id}/confirm",
+            post(triggers::confirm_sailing_notice),
+        )
+        .route("/api/cases", get(cases::list_cases))
+        .route("/api/cases/{id}", get(cases::get_case))
+        .route("/api/cases/{id}/submit", post(approval::submit_case))
+        .route("/api/cases/{id}/approve", post(approval::approve_case))
+        .route("/api/cases/{id}/reject", post(approval::reject_case))
+        .route("/api/outbox", get(followup::list_outbox))
+        .route("/api/outbox/{id}/sent", post(followup::mark_sent))
+        .route("/api/refund-obligations", get(followup::list_refunds))
+        .route(
+            "/api/refund-obligations/{id}/paid",
+            post(followup::mark_paid),
+        )
+        .route("/api/vouchers", get(followup::list_vouchers))
+        .route("/api/opsi/{token}", get(option_link::show_link))
+        .route(
+            "/api/opsi/{token}/choice",
+            put(option_link::choose_option),
+        )
         .route("/api/cases/{id}/events", get(trace::case_events))
         .with_state(state)
         .layer(session::layer(pool))

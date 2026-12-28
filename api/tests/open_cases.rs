@@ -1,5 +1,10 @@
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use seashift::cases::{open_case_for_simulation, open_cases_for_snapshot};
+use seashift::agent::{LlmResponse, ScriptedLlm, ToolCall};
+use seashift::approval::{ApproveInput, Decision, approve, submit};
+use seashift::cases::{open_case_for_simulation, open_cases_for_snapshot, redraft_on_trigger};
+use seashift::session::SessionUser;
+use seashift::tenant::Role;
+use seashift::tools::AgentTools;
 use seashift::trace::CaseStatus;
 use seashift::weather::{FixtureSource, Warning, poll};
 use serde_json::json;
@@ -60,13 +65,21 @@ async fn add_trip(pool: &PgPool, op_id: Uuid, route_id: Uuid, vessel_id: Uuid, h
     .unwrap()
 }
 
-async fn seed_bmkg_snapshot(pool: &PgPool, category: &str) -> Uuid {
-    let warning = std::collections::HashMap::from([(category, vec![SABANG])]);
+async fn seed_snapshot_window(
+    pool: &PgPool,
+    category: &str,
+    from_wib: &str,
+    until_wib: &str,
+) -> Uuid {
+    let warning = std::collections::HashMap::from([(
+        category,
+        vec![json!({ "code": "P.A.04", "id": SABANG })],
+    )]);
     let raw = json!({
-        "aceh": {
-            "data": {
-                "valid_from": "2027-01-10T07:00",
-                "valid_until": "2027-01-13T07:00",
+        "regions": {
+            "Aceh": {
+                "valid_from": from_wib,
+                "valid_until": until_wib,
                 "time_zone": "WIB",
                 "warning": warning
             }
@@ -77,6 +90,45 @@ async fn seed_bmkg_snapshot(pool: &PgPool, category: &str) -> Uuid {
         .unwrap()
         .unwrap()
         .id
+}
+
+async fn seed_bmkg_snapshot(pool: &PgPool, category: &str) -> Uuid {
+    seed_snapshot_window(pool, category, "2027-01-10T07:00", "2027-01-13T07:00").await
+}
+
+async fn seed_owner_and_policy(pool: &PgPool, op_id: Uuid, email: &str) -> SessionUser {
+    sqlx::query("INSERT INTO cancellation_policies (operator_id) VALUES ($1)")
+        .bind(op_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let user_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (operator_id, email, password_hash, role)
+         VALUES ($1, $2, 'hash', 'owner') RETURNING id",
+    )
+    .bind(op_id)
+    .bind(email)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    SessionUser {
+        user_id,
+        operator_id: op_id,
+        role: Role::Owner,
+    }
+}
+
+async fn add_cancel_option(pool: &PgPool, op_id: Uuid, case_id: Uuid, trip_id: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO trip_options (operator_id, case_id, trip_id, kind, cash_simulation, summary)
+         VALUES ($1, $2, $3, 'cancel', '{}', 'Batal') RETURNING id",
+    )
+    .bind(op_id)
+    .bind(case_id)
+    .bind(trip_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 #[sqlx::test]
@@ -115,12 +167,14 @@ async fn two_operators_get_separate_cases_and_two_trips_share_one_case(pool: PgP
 #[sqlx::test]
 async fn trip_stays_in_one_active_case_and_same_snapshot_is_idempotent(pool: PgPool) {
     let (op_a, route_a, vessel_a) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let owner = seed_owner_and_policy(&pool, op_a, "owner@idempotent.id").await;
     let t1 = add_trip(&pool, op_a, route_a, vessel_a, 12).await;
 
     let snap1 = seed_bmkg_snapshot(&pool, "sedang").await;
     let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap();
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].trip_ids, vec![t1]);
+    assert!(!first[0].updated);
     assert!(
         open_cases_for_snapshot(&pool, snap1, now())
             .await
@@ -128,11 +182,48 @@ async fn trip_stays_in_one_active_case_and_same_snapshot_is_idempotent(pool: PgP
             .is_empty()
     );
 
+    let opt1 = add_cancel_option(&pool, op_a, first[0].id, t1).await;
+    approve(
+        &pool,
+        owner,
+        first[0].id,
+        &ApproveInput {
+            decisions: vec![Decision {
+                trip_id: t1,
+                trip_option_id: opt1,
+            }],
+            response_deadline: now() + TimeDelta::hours(24),
+            message_template: None,
+        },
+        now(),
+    )
+    .await
+    .unwrap();
+
     let t2 = add_trip(&pool, op_a, route_a, vessel_a, 24).await;
     let snap2 = seed_bmkg_snapshot(&pool, "tinggi").await;
     let second = open_cases_for_snapshot(&pool, snap2, now()).await.unwrap();
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].trip_ids, vec![t2]);
+    assert!(!second[0].updated);
+
+    let opt2 = add_cancel_option(&pool, op_a, second[0].id, t2).await;
+    approve(
+        &pool,
+        owner,
+        second[0].id,
+        &ApproveInput {
+            decisions: vec![Decision {
+                trip_id: t2,
+                trip_option_id: opt2,
+            }],
+            response_deadline: now() + TimeDelta::hours(24),
+            message_template: None,
+        },
+        now(),
+    )
+    .await
+    .unwrap();
 
     let snap3 = seed_bmkg_snapshot(&pool, "tinggi").await;
     assert!(
@@ -148,6 +239,210 @@ async fn trip_stays_in_one_active_case_and_same_snapshot_is_idempotent(pool: PgP
         .await
         .unwrap();
     assert_eq!(total_cases, 2);
+}
+
+#[sqlx::test]
+async fn new_trigger_updates_unapproved_case_and_redrafts(pool: PgPool) {
+    let (op_a, route_a, vessel_a) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let owner = seed_owner_and_policy(&pool, op_a, "owner@unapproved.id").await;
+    let t1 = add_trip(&pool, op_a, route_a, vessel_a, 12).await;
+
+    let snap1 = seed_bmkg_snapshot(&pool, "sedang").await;
+    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap();
+    assert_eq!(first.len(), 1);
+    let case_id = first[0].id;
+
+    add_cancel_option(&pool, op_a, case_id, t1).await;
+    submit(&pool, owner, case_id).await.unwrap();
+
+    let t2 = add_trip(&pool, op_a, route_a, vessel_a, 24).await;
+    let snap2 = seed_bmkg_snapshot(&pool, "tinggi").await;
+    let updated = open_cases_for_snapshot(&pool, snap2, now()).await.unwrap();
+    assert_eq!(updated.len(), 1);
+    assert_eq!(updated[0].id, case_id);
+    assert!(updated[0].updated);
+    assert_eq!(updated[0].status, CaseStatus::Draft);
+    assert_eq!(updated[0].trip_ids, vec![t1, t2]);
+
+    let (total_cases, stale_options): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM cases WHERE operator_id = $1),
+                (SELECT count(*) FROM trip_options WHERE operator_id = $1 AND case_id = $2)",
+    )
+    .bind(op_a)
+    .bind(case_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(total_cases, 1);
+    assert_eq!(stale_options, 0);
+
+    let llm = ScriptedLlm::new(vec![
+        Ok(LlmResponse {
+            content: Some("Cek Trip Terdampak terbaru.".into()),
+            tool_calls: vec![ToolCall {
+                id: "c1".into(),
+                name: "find_affected_trips".into(),
+                arguments: json!({"horizon_hours": 72}),
+            }],
+        }),
+        Ok(LlmResponse {
+            content: Some("Simpan draf ulang untuk semua Trip.".into()),
+            tool_calls: vec![ToolCall {
+                id: "c2".into(),
+                name: "submit_for_approval".into(),
+                arguments: json!({"options": [
+                    {"trip_id": t1, "kind": "cancel", "summary": "Batal gelombang tinggi"},
+                    {"trip_id": t2, "kind": "cancel", "summary": "Batal gelombang tinggi"}
+                ]}),
+            }],
+        }),
+        Ok(LlmResponse {
+            content: Some("Draf diperbarui.".into()),
+            tool_calls: vec![],
+        }),
+    ]);
+    let tools = AgentTools::new(pool.clone(), now());
+    let status = redraft_on_trigger(&pool, &llm, &tools, op_a, case_id)
+        .await
+        .unwrap();
+    assert_eq!(status, CaseStatus::Draft);
+
+    let new_options: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM trip_options WHERE operator_id = $1 AND case_id = $2",
+    )
+    .bind(op_a)
+    .bind(case_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(new_options, 2);
+
+    // Jika agen gagal menyimpan draf baru setelah Pemicu berikutnya, Kasus jadi Perlu Penanganan Manual.
+    let snap3 = seed_bmkg_snapshot(&pool, "ekstrem").await;
+    let again = open_cases_for_snapshot(&pool, snap3, now()).await.unwrap();
+    assert_eq!(again[0].id, case_id);
+    assert!(again[0].updated);
+
+    let failing_llm = ScriptedLlm::new(vec![Ok(LlmResponse {
+        content: Some("Tidak jadi menyimpan opsi.".into()),
+        tool_calls: vec![],
+    })]);
+    let failed_status = redraft_on_trigger(&pool, &failing_llm, &tools, op_a, case_id)
+        .await
+        .unwrap();
+    assert_eq!(failed_status, CaseStatus::NeedsManualHandling);
+}
+
+#[sqlx::test]
+async fn approved_case_skips_handled_trips_unless_postponed_date_is_affected(pool: PgPool) {
+    let (op_a, route_a, vessel_small) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let owner = seed_owner_and_policy(&pool, op_a, "owner@approved.id").await;
+    let vessel_big: Uuid = sqlx::query_scalar(
+        "INSERT INTO vessels (operator_id, name, vessel_type, capacity, max_wave_m)
+         VALUES ($1, 'KM Weh Besar', 'cabin', 20, 3.0) RETURNING id",
+    )
+    .bind(op_a)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let t_swap = add_trip(&pool, op_a, route_a, vessel_small, 12).await;
+    let t_postpone = add_trip(&pool, op_a, route_a, vessel_small, 12).await;
+
+    let snap1 =
+        seed_snapshot_window(&pool, "sedang", "2027-01-10T07:00", "2027-01-11T07:00").await;
+    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap();
+    assert_eq!(first.len(), 1);
+    let case1_id = first[0].id;
+
+    let opt_swap: Uuid = sqlx::query_scalar(
+        "INSERT INTO trip_options (operator_id, case_id, trip_id, kind, new_vessel_id, cash_simulation, summary)
+         VALUES ($1, $2, $3, 'swap_vessel', $4, '{}', 'Ganti kapal besar') RETURNING id",
+    )
+    .bind(op_a)
+    .bind(case1_id)
+    .bind(t_swap)
+    .bind(vessel_big)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let postponed_at = now() + TimeDelta::hours(48);
+    let opt_postpone: Uuid = sqlx::query_scalar(
+        "INSERT INTO trip_options (operator_id, case_id, trip_id, kind, new_departure_at, cash_simulation, summary)
+         VALUES ($1, $2, $3, 'postpone', $4, '{}', 'Tunda 2 hari') RETURNING id",
+    )
+    .bind(op_a)
+    .bind(case1_id)
+    .bind(t_postpone)
+    .bind(postponed_at)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    approve(
+        &pool,
+        owner,
+        case1_id,
+        &ApproveInput {
+            decisions: vec![
+                Decision {
+                    trip_id: t_swap,
+                    trip_option_id: opt_swap,
+                },
+                Decision {
+                    trip_id: t_postpone,
+                    trip_option_id: opt_postpone,
+                },
+            ],
+            response_deadline: now() + TimeDelta::hours(24),
+            message_template: None,
+        },
+        now(),
+    )
+    .await
+    .unwrap();
+
+    // Pemicu baru mengenai tanggal awal (4.0m > 3.0m), bukan tanggal tunda (+48h): semua Trip dilewati.
+    let snap2 =
+        seed_snapshot_window(&pool, "tinggi", "2027-01-10T07:00", "2027-01-11T07:00").await;
+    assert!(
+        open_cases_for_snapshot(&pool, snap2, now())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Pemicu baru ikut mengenai tanggal tunda (+48h): dibuka Kasus baru khusus t_postpone, t_swap tetap dilewati.
+    let snap3 =
+        seed_snapshot_window(&pool, "tinggi", "2027-01-10T07:00", "2027-01-13T07:00").await;
+    let reopened = open_cases_for_snapshot(&pool, snap3, now()).await.unwrap();
+    assert_eq!(reopened.len(), 1);
+    assert_ne!(reopened[0].id, case1_id);
+    assert!(!reopened[0].updated);
+    assert_eq!(reopened[0].status, CaseStatus::Draft);
+    assert_eq!(reopened[0].trip_ids, vec![t_postpone]);
+
+    let old_status: CaseStatus =
+        sqlx::query_scalar("SELECT status FROM cases WHERE operator_id = $1 AND id = $2")
+            .bind(op_a)
+            .bind(case1_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(old_status, CaseStatus::AwaitingResponses);
+
+    let (swap_still_active, postpone_old_active): (bool, bool) = sqlx::query_as(
+        "SELECT (SELECT active FROM case_trips WHERE case_id = $1 AND trip_id = $2),
+                (SELECT active FROM case_trips WHERE case_id = $1 AND trip_id = $3)",
+    )
+    .bind(case1_id)
+    .bind(t_swap)
+    .bind(t_postpone)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(swap_still_active);
+    assert!(!postpone_old_active);
 }
 
 #[sqlx::test]

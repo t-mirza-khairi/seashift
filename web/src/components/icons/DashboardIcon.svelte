@@ -28,6 +28,10 @@
     | "arrow-up-right"
     | "check"
     | "clock"
+    | "calendar"
+    | "upload"
+    | "compass"
+    | "map-pin"
     | "document"
     | "close";
 
@@ -136,6 +140,19 @@
   {:else if name === "clock"}
     <circle cx="12" cy="12" r="9" />
     <path d="M12 7v5l3 2" />
+  {:else if name === "calendar"}
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <path d="M16 2v4M8 2v4M3 10h18" />
+  {:else if name === "upload"}
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <path d="m17 8-5-5-5 5" />
+    <path d="M12 3v12" />
+  {:else if name === "compass"}
+    <circle cx="12" cy="12" r="9" />
+    <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+  {:else if name === "map-pin"}
+    <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z" />
+    <circle cx="12" cy="11" r="2.2" />
   {:else if name === "document"}
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
     <path d="M14 3v5h5" />

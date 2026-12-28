@@ -1,1 +1,1351 @@
-{"Maluku Utara":{"data":{"region":"Maluku Utara","synoptic":"Pola angin di utara ekuator Indonesia umumnya bertiup dari Barat Laut hingga Timur Laut dengan kecepatan 6 – 25 knot, sedangkan di selatan ekuator Indonesia bertiup dari Timur Laut hingga Tenggara dengan kecepatan 6 – 25 knot.","valid_from":"2026-11-29T09:00","valid_until":"2026-12-02T09:00","time_zone":"WIT","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Barat Laut Morotai","Perairan Timur Laut Morotai","Perairan Kep. Loloda","Perairan Tenggara Morotai","Perairan Timur Kep. Halmahera","Perairan Barat Daya Morotai","Perairan Gebe"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"maluku-utara.pdf"},"DK Jakarta dan Jawa Barat":{"data":{"region":"DKI & Jawa Barat","synoptic":"Pola angin di wilayah Jakarta dan Jawa Barat bagian Utara umumnya bergerak dari Timur laut - Tenggara dengan kecepatan angin berkisar 4 - 20 knot, sedangkan di wilayah Jawa Barat bagian Selatan umumnya bergerak dari Timur - Selatan dengan kecepatan angin berkisar 6 - 20 knot. Kecepatan angin maksimum mencapai 20 knot diprediksi terjadi di Perairan Kep.Seribu, Perairan Sukabumi, Perairan Cianjur, dan Perairan Garut.","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Sukabumi","Perairan Cianjur","Perairan Garut","Perairan Tasikmalaya","Perairan Pangandaran"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"dk-jakarta-dan-jawa-barat.pdf"},"Banten":{"data":{"region":"Banten","synoptic":"Pola angin di wilayah Perairan Utara Tangerang bergerak dari arah Selatan - Barat dengan kecepatan 5 – 15 knots. Untuk wilayah Perairan Utara Serang dan Selat Sunda Bagian Utara bergerak dari arah Selatan - Barat dengan kecepatan 5 – 20 knots. Sedangkan wilayah Selat Sunda Barat Pandeglang, Perairan Selatan Pandeglang, dan Perairan Selatan Lebak dari arah Tenggara -  dengan kecepatan 5 – 15 knots.","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Selat Sunda Barat Pandeglang","Perairan Selatan Pandeglang","Perairan Selatan Lebak"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"banten.pdf"},"Jawa Timur":{"data":{"region":"Jawa Timur","synoptic":"Secara umum kondisi angin di wilayah Perairan Jawa Timur didominasi dari arah Timur - Tenggara dengan kecepatan antara 5-20 knots. Kondisi cuaca berawan hingga hujan ringan di wilayah prakiraan.","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Tulungagung","Perairan Blitar","Perairan Malang","Perairan Lumajang","Perairan Jember","Perairan Banyuwangi","Perairan Pacitan","Perairan Trenggalek"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"jawa-timur.pdf"},"Papua Barat Daya":{"data":{"region":"Papua Barat Daya","synoptic":"Kondisi cuaca secara umum berawan dan berpotensi hujan ringan hingga sedang pada sore dan malam hari.\n","valid_from":"2026-11-30T09:00","valid_until":"2026-12-03T09:00","time_zone":"WIT","tinggi_on_second_post":true,"warning":{"sedang":["Perairan Raja Ampat Bagian Utara"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"papua-barat-daya.pdf"},"Bali":{"data":{"region":"Bali","synoptic":"Pola angin permukaan di Perairan utara Bali umumnya bergerak dari arah barat daya - barat laut dengan kecepatan berkisar antara 2 - 20 knot. Sementara Pola angin permukaan di Perairan selatan Bali umumnya bergerak dari arah tenggara - barat daya dengan kecepatan berkisar antara 2 - 20 knot. ","valid_from":"2026-12-01T08:00","valid_until":"2026-12-04T08:00","time_zone":"WITA","tinggi_on_second_post":true,"warning":{"sedang":["Selat Bali Bagian Selatan","Perairan Selatan P. Bali","Selat Badung","Selat Lombok Bagian Selatan"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"bali.pdf"},"Bangka Belitung":{"data":{"region":"Bangka Belitung","synoptic":"Pola angin di wilayah Kep. Bangka Belitung umumnya bergerak dari arah Barat Laut - Timur dengan kecepatan angin antara 3 - 15 knot. Kecepatan angin tertinggi terpantau di Selat Gelasa.","valid_from":"2026-11-29T07:00","valid_until":"2026-12-02T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Bangka Bagian Utara","Selat Gelasa","Perairan Bangka Selatan Bagian Timur","Perairan P. Belitung Bagian Timur","Perairan Bangka Tengah Bagian Timur","Perairan P. Belitung Bagian Utara","Perairan P. Belitung Bagian Selatan"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"bangka-belitung.pdf"},"NTB":{"data":{"region":"NTB","synoptic":"Berdasarkan analisis data kondisi fisis dinamika atmosfer wilayah Indonesia: Terpantau adanya Bibit Siklon Tropis \"91W\" (1009 hPa, W Max 20 KT) di Laut Andaman, Bibit Siklon Tropis \"90S\" (1009 hPa, WSW Max 20 KT) di Samudra Hindia barat Bengkulu, dan 2 (dua) Sirkulasi Siklonik di Samudra Pasifik timur laut Papua dan Perairan Timur Laut Australia.  Angin permukaan di wilayah NTB bertiup dengan variasi arah dominan dari Selatan – Barat Laut dengan kecepatan angin maksimum mencapai 28 Knot. Peningkatan kecepatan angin berpotensi terjadi di Perairan Utara dan Selatan Pulau Lombok, Selat Alas bagian Utara dan Selatan, serta Perairan Utara dan Selatan P. Sumbawa pada siang hingga malam hari.","valid_from":"2026-12-01T08:00","valid_until":"2026-12-04T08:00","time_zone":"WITA","tinggi_on_second_post":false,"warning":{"sedang":["Selat Lombok Bagian Selatan","Perairan Selatan P. Lombok","Selat Alas Bagian Selatan","Perairan Selatan P. Sumbawa","Samudra Hindia selatan NTB"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"ntb.pdf"},"Sulawesi Selatan":{"data":{"region":"Sulawesi Selatan","synoptic":"Secara umum kondisi angin di sekitar perairan Sulawesi Selatan bertiup dari arah Selatan hingga Barat dengan kecepatan angin yang berkisar di antara 6 - 15 knot. Kecepatan angin dan gelombang tertinggi berpotensi terjadi di wilayah Perairan Kep. Takabonerate.","valid_from":"2026-11-28T08:00","valid_until":"2026-12-01T08:00","time_zone":"WITA","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Kep. Takabonerate"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"sulawesi-selatan.pdf"},"Maluku":{"data":{"region":"Maluku","synoptic":"Pola angin di wilayah Maluku umumnya bergerak dari arah Barat daya Hingga Barat Laut dengan kecepatan rata-rata 4 - 15 knot. Kecepatan Angin tertinggi mencapai 20 Knot terpantau di wilayah perairan Utara Maluku Tengah dan Laut Arafura.","valid_from":"2026-12-01T09:00","valid_until":"2026-12-04T09:00","time_zone":"WIT","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Kep. Sermata - Kep. Leti","Laut Arafuru bagian barat"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"maluku.pdf"},"Kep. Riau":{"data":{"region":"Kepulauan Riau","synoptic":"Pola Angin di Perairan Kepulauan Riau Bagian Utara secara umum bergerak dari Utara - Timur dengan kecepatan 04 - 10 knot. Untuk wilayah Perairan Kepulauan Riau Bagian Selatan secara umum bergerak dari arah Barat - Utara dengan kecepatan berkisar 04 - 10 knot.","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Barat Kep. Natuna","Perairan Kep. Natuna - Anambas","Perairan Selatan Kep. Natuna","Perairan Timur Kep. Natuna","Perairan Utara Kep. Natuna","Perairan Kep. Subi - Serasan","Perairan Utara Kep. Anambas"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"kep-riau.pdf"},"Lampung":{"data":{"region":"Lampung","synoptic":"Pola angin di wilayah perairan Lampung pada umumnya bergerak dari arah Tenggara hingga Barat Daya dengan kecepatan berkisar antara 2 - 20 knot.  Kecepatan angin tertinggi terpantau di daerah Perairan Barat Lampung, Selat Sunda Selatan Lampung, dan Teluk Lampung bagian Selatan.","valid_from":"2026-11-01T07:00","valid_until":"2026-12-03T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Barat Lampung","Selat Sunda Selatan Lampung"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"lampung.pdf"},"Jawa Tengah Bagian Selatan":{"data":{"region":"Jawa Tengah","synoptic":"Pada perairan selatan Cilacap, Kebumen, dan Purworejo, cuaca diprakirakan berawan - berawan tebal berpotensi hujan ringan hingga sedang. Ketinggian gelombang laut berkisar antara 1,25 hingga 2,5 meter (Kategori Sedang). Angin umumnya bertiup dari arah Timur Laut hingga Tenggara dengan kecepatan berkisar antara 4 hingga 15 knot.","valid_from":"2026-11-30T07:00","valid_until":"2026-12-03T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Cilacap","Perairan Kebumen","Perairan Purworejo"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"jawa-tengah-bagian-selatan.pdf"},"Kalimantan Barat":{"data":{"region":"Kalimantan Barat","synoptic":"Secara umum kondisi angin di wilayah perairan Kalimantan Barat, angin di utara khatulistiwa bertiup dari Tenggara - Barat Daya dan selatan khatulistiwa bertiup dari Barat Laut - Timur Laut dengan kecepatan berkisar antara 2 - 15 knots. ","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Sambas"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"kalimantan-barat.pdf"},"Indonesia":{"data":{"region":"Indonesia","synoptic":"Bibit Siklon Tropis 90S di 4.7°LS 99.7°BT (Samudra Hinida barat Bengkulu) dan Bibit Siklon Tropis 91W di 7.9°LU 99.9°BT (Daratan Thailand) memicu peningkatan kecepatan angin dan tinggi gelombang. Pola angin di utara ekuator Indonesia umumnya bertiup dari Barat Laut hingga Timur Laut dengan kecepatan 4 - 25 knot, sedangkan di selatan ekuator Indonesia bertiup dari Barat Laut hingga Timur Laut dengan kecepatan 4 - 20 knot. Kecepatan angin tertinggi terpantau di Samudra Hindia barat Bengkulu hingga Lampung, Samudra Hindia selatan Banten hingga Jawa Barat, Laut Natuna Utara, Laut Sulawesi bagian timur dan Samudra Pasifik utara Maluku hingga Papua Barat Daya.","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":true,"warning":{"sedang":["Selat Malaka bagian utara","Samudra Hindia barat Aceh","Samudra Hindia barat Kep. Nias","Samudra Hindia barat Kep. Mentawai","Samudra Hindia barat Bengkulu","Samudra Hindia barat Lampung","Samudra Hindia selatan Banten","Samudra Hindia selatan Jawa Barat","Samudra Hindia selatan Jawa Tengah","Samudra Hindia selatan DI Yogyakarta","Samudra Hindia selatan Jawa Timur","Samudra Hindia selatan Bali","Samudra Hindia selatan NTB","Samudra Hindia selatan NTT","Laut Natuna Utara","Selat Karimata bagian utara","Laut Jawa bagian timur","Laut Jawa bagian tengah","Laut Sulawesi bagian timur","Laut Maluku","Samudra Pasifik utara Papua Barat","Samudra Pasifik utara Papua"],"tinggi":["Samudra Pasifik utara Maluku","Samudra Pasifik utara Papua Barat Daya"],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"indonesia.pdf"},"NTT":{"data":{"region":"NTT","synoptic":"Pola angin di wilayah Nusa Tenggara Timur umumnya bergerak dari Selatan - Barat Laut dengan kecepatan angin berkisar 6 - 20 Knot. Kecepatan angin tertinggi terpantau di Selat Sape, Selat Sumba Bagian Barat, Perairan Selatan Sumba, Selat Ombai, Selat Pantar, Perairan Utara Kupang-Rote, Selat Pukuafu, Perairan Labuan Bajo dan Perairan Taman Nasional Komodo yang berpotensi meningkatkan tinggi gelombang laut diwilayah perairan tersebut.","valid_from":"2026-12-01T08:00","valid_until":"2026-12-04T08:00","time_zone":"WITA","tinggi_on_second_post":false,"warning":{"sedang":["Selat Sape Bagian Selatan","Selat Sumba Bagian Barat","Laut Sawu","Perairan Selatan Sumba","Perairan Utara Sabu - Raijua","Perairan Utara Timor","Perairan Utara Kupang - Rote","Selat Pukuafu","Perairan Selatan Sabu - Raijua","Perairan Selatan Timor - Rote"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"ntt.pdf"},"Papua":{"data":{"region":"Papua","synoptic":"Pola angin di wilayah Perairan utara Papua umumnya bergerak dari arah Barat-Utara dengan kecepatan angin berkisar 4-30 knot. Kecepatan angin tertinggi terpantau di wilayah Perairan Biak, Perairan Serui-Waropen dan Perairan Sarmi-Mamberamo. Peningkatan tinggi gelombang dapat terjadi pada wilayah dengan kondisi angin kencang.","valid_from":"2026-12-01T09:00","valid_until":"2026-12-04T09:00","time_zone":"WIT","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Jayapura","Perairan Sarmi - Mamberamo","Perairan Timur P. Biak","Perairan Utara P. Biak","Perairan Barat P. Biak","Perairan Utara Serui","Perairan Kep. Mapia","Perairan Utara Manokwari","Samudra Pasifik utara Papua","Samudra Pasifik utara Papua Barat"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"papua.pdf"},"Kalimantan Selatan":{"data":{"region":"Kalimantan Selatan","synoptic":"Secara umum kondisi cuaca di wilayah Kalimantan Selatan diprakirakan hujan ringan hingga sedang yang dapat disertai kilat/petir dan angin kencang. Angin permukaan di wilayah Kalimantan Selatan umumnya dari arah Tenggara hingga Barat Daya dengan kecepatan 5 - 10 km/jam.","valid_from":"2026-12-01T02:00","valid_until":"2026-12-02T02:00","time_zone":"WITA","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Tanah Laut"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"kalimantan-selatan.pdf"},"DI Yogyakarta":{"data":{"region":"DI Yogyakarta","synoptic":"Terdapat bibit siklon '91W' di Laut Cina Selatan sebelah Barat Laut Kepulauan Natuna dan bibit siklon '90S' di Samudra Hindia sebelah Barat Bengkulu menyebabkan pertemuan arus angin/konvergensi di wilayah Jawa khususnya DIY yang bertiup dari arah Timur-Tenggara. Kondisi tersebut mempengaruhi cuaca di wilayah Perairan Selatan DIY yang diperkirakan berpotensi hujan ringan-sedang.","valid_from":"2026-11-30T07:00","valid_until":"2026-12-03T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Kulonprogo","Perairan Bantul","Perairan Gunungkidul"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"di-yogyakarta.pdf"},"Bengkulu":{"data":{"region":"Bengkulu","synoptic":"Kondisi angin di wilayah Provinsi Bengkulu pada umumnya berhembus dari arah Timur Laut - Barat Daya dengan kecepatan berkisar antara 2 - 20 knot atau 2 - 40 km/jam. Kecepatan angin permuakaan yang cukup kuat dapat berpotensi meningkatkan tinggi gelombang laut di wilayah perairan Provinsi Bengkulu, serta adanya wilayah belokan angin dan konvergensi dapat meningkatkan potensi pertumbuhan awan hujan sehingga bertambahnya potensi kenaikan gelombang laut dan kecepatan angin di wilayah perairan Provinsi Bengkulu.","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Bengkulu Bagian Utara","Perairan Bengkulu","Perairan Bengkulu Bagian Selatan","Perairan P. Enggano","Samudra Hindia barat Bengkulu"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"bengkulu.pdf"},"Sulawesi Utara":{"data":{"region":"Sulawesi Utara","synoptic":"Pada umumnya angin dominan bertiup dari arah  Utara - Timur dengan kecepatan rata-rata 8 - 20 knots. ","valid_from":"2026-12-01T08:00","valid_until":"2026-12-04T08:00","time_zone":"WITA","tinggi_on_second_post":true,"warning":{"sedang":["Perairan Kep. Talaud","Perairan Kep. Sangihe","Perairan Kep. Sitaro","Laut Maluku","Laut Sulawesi bagian timur","Perairan Minahasa Utara"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"sulawesi-utara.pdf"},"Aceh":{"data":{"region":"Aceh","synoptic":"Terpantau aktifnya gelombang Rossby Ekuatorial di sebagian Pulau Sumatra, gelombang Kelvin, serta gelombang MJO (Madden-Julian Oscillation) yang juga didukung oleh daerah belokan angin dan konvergensi dapat memicu aktivitas konvektif di wilayah Aceh. Selain itu, suhu muka laut yang hangat di Samudra Hindia Barat Aceh dan perairan Timur Aceh juga berpotensi menambah kandungan uap air di atmosfer. Pola angin umumnya bergerak dari Barat Laut hingga Timur Laut dengan kecepatan angin berkisar 06-22 knot.","valid_from":"2026-12-01T07:00","valid_until":"2026-12-04T07:00","time_zone":"WIB","tinggi_on_second_post":false,"warning":{"sedang":["Perairan Aceh Besar - Meulaboh","Perairan Selatan Simeulue"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"aceh.pdf"},"Papua Barat":{"data":{"region":"Papua Barat","synoptic":"Kondisi cuaca secara umum berawan dan berpotensi terjadi hujan ringan hingga sedang pada sore hingga malam hari. Pola angin di Samudera Pasifik Utara Papua Barat, Perairan Utara Manokwari, Perairan Timur Manokwari, dan Perairan Teluk Cenderawasih Bagian Barat bertiup dari arah Utara hingga Timur.  Perairan Teluk Bintuni dan Perairan Utara Fak-Fak bertiup dari arah Barat Daya hingga Barat Laut. Perairan Selatan Fak-Fak, dan Perairan Kaimana umumnya bertiup dari arah Barat Daya hingga Barat Laut. Kecepatan angin di seluruh wilayah perairan berkisar 5 - 25 knots.","valid_from":"2026-12-01T09:00","valid_until":"2026-12-04T09:00","time_zone":"WIT","tinggi_on_second_post":false,"warning":{"sedang":["Samudra Pasifik utara Papua Barat","Perairan Utara Manokwari","Perairan Timur Manokwari","Teluk Cenderawasih Bagian Barat"],"tinggi":[],"sangat_tinggi":[],"ekstrem":[]}},"pdf":"papua-barat.pdf"}}
+{
+  "title": {
+    "id": "Peringatan Gelombang Tinggi",
+    "en": "High wave early warning"
+  },
+  "subjudul": {
+    "id": "Peringatan dini gelombang tinggi di wilayah perairan Indonesia dalam 3 hari ke depan",
+    "en": "Wave Height Information for Indonesian waters for the next 3 days"
+  },
+  "regions": {
+    "Aceh": {
+      "region": "Aceh",
+      "synoptic": {
+        "id": "Pola angin di Wilayah Perairan Aceh umumnya bergerak dari Barat Laut - Timur Laut dengan kecepatan angin berkisar  05 - 33 Knot. Kecepatan angin tertinggi terpantau di Perairan Sabang - Banda Aceh dan Perairan Aceh Besar - Meulaboh",
+        "en": "Wind patterns over the waters surrounding Aceh generally move from the Northeast to the Northeast with wind speeds ranging from 5 to 33 knots. The highest wind speeds are observed over the waters south of Sabang - Banda Acehj  Island and Aceh Besar - Meulaboh Island"
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.A.04",
+            "id": "Perairan Sabang Banda Aceh",
+            "en": "Sabang - Banda Aceh Waters"
+          },
+          {
+            "code": "P.A.05",
+            "id": "Perairan Aceh Besar - Meulaboh",
+            "en": "Aceh Besar - Meulaboh Waters"
+          },
+          {
+            "code": "P.A.03",
+            "id": "Perairan Utara Pidie Jaya - Aceh Besar",
+            "en": "Northern Pidie Jaya - Aceh Besar Waters"
+          },
+          {
+            "code": "P.A.02",
+            "id": "Perairan Aceh Utara - Aceh Timur",
+            "en": "Aceh Utara - Aceh Timur Waters"
+          },
+          {
+            "code": "P.A.08",
+            "id": "Perairan Selatan Simeulue",
+            "en": "Southern Simeulue Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Bali": {
+      "region": "Bali",
+      "synoptic": {
+        "id": "Pola angin permukaan di Perairan Utara Bali umumnya bergerak dari Utara - Selatan dengan kecepatan angin berkisar antara 2 - 25 knot, sedangkan angin di Perairan Selatan Bali umumnya bergerak dari Barat Daya - Barat Laut dengan kecepatan angin berkisar antara 3 - 25 knot. ",
+        "en": "Surface winds in the Northern Bali Waters generally blow from the north to the south, with wind speeds ranging from 2 to 25 knots, while surface winds in the Southern Bali Waters generally blow from the southwest to the northwest, with wind speeds ranging from 3 to 25 knots."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.P.04",
+            "id": "Perairan Selatan P. Bali",
+            "en": "Southern Bali Island Waters"
+          },
+          {
+            "code": "P.P.06",
+            "id": "Selat Lombok Bagian Selatan",
+            "en": "Southern Lombok Strait"
+          },
+          {
+            "code": "P.P.03",
+            "id": "Selat Bali Bagian Selatan",
+            "en": "Southern Bali Strait"
+          },
+          {
+            "code": "P.P.02",
+            "id": "Selat Badung",
+            "en": "Badung Strait"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Bangka Belitung": {
+      "region": "Bangka Belitung",
+      "synoptic": {
+        "id": "Pola angin di wilayah Kep. Bangka Belitung umumnya bergerak dari Barat - Barat Laut dengan kecepatan angin antara 5 - 13 knot. Kecepatan angin tertinggi terpantau di Perairan Bangka Selatan Bagian Timur dan Selat Gelasa.",
+        "en": "Wind across the Bangka Belitung Islands generally blows from the west to the northwest at speeds ranging from 4 to 13 knots. The highest wind speeds were observed in the Gelasa Strait Waters, Eastern and Western Waters of South Bangka."
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.S.01",
+            "id": "Perairan Bangka Barat Bagian Utara",
+            "en": "Northern Bangka Barat Waters"
+          },
+          {
+            "code": "P.S.02",
+            "id": "Perairan Bangka Bagian Utara",
+            "en": "Northern Bangka Waters"
+          },
+          {
+            "code": "P.S.03",
+            "id": "Perairan Bangka Tengah Bagian Timur",
+            "en": "Eastern Bangka Tengah Waters"
+          },
+          {
+            "code": "P.S.09",
+            "id": "Selat Gelasa",
+            "en": "Gelasa Strait"
+          },
+          {
+            "code": "P.S.11",
+            "id": "Perairan P. Belitung Bagian Timur",
+            "en": "Eastern Belitung Island Waters"
+          },
+          {
+            "code": "P.S.12",
+            "id": "Perairan P. Belitung Bagian Selatan",
+            "en": "Southern Belitung Island Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Banten": {
+      "region": "Banten",
+      "synoptic": {
+        "id": "Pola angin di wilayah Perairan Utara Tangerang, Perairan Utara Serang, dan Selat Sunda Bagian Utara bergerak dari arah Barat Daya – Barat Laut dengan kecepatan 10 – 20 knots. Sedangkan untuk wilayah Selat Sunda Barat Pandeglang, Perairan Selatan Pandeglang, dan Perairan Selatan Lebak pola angin bergerak dari arah Selatan – Barat Laut dengan kecepatan 10 – 20 knots.",
+        "en": "Wind patterns in the Northern Tangerang Waters, Northern Serang Waters, and Northern Sunda Strait generally blow from the southwest to the northwest at speeds of 10 – 20 knots. Meanwhile, in the Western Sunda Strait off Pandeglang, Southern Pandeglang Waters, and Southern Lebak Waters, winds blow from the south to the northwest at speeds of 10 – 20 knots."
+      },
+      "valid_from": "2026-12-26T07:00",
+      "valid_until": "2026-12-29T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.I.04",
+            "id": "Selat Sunda Barat Pandeglang",
+            "en": "Sunda Strait west of Pandeglang"
+          },
+          {
+            "code": "P.I.05",
+            "id": "Perairan Selatan Pandeglang",
+            "en": "Southern Pandeglang Waters"
+          },
+          {
+            "code": "P.I.06",
+            "id": "Perairan Selatan Lebak",
+            "en": "Southern Lebak Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Bengkulu": {
+      "region": "Bengkulu",
+      "synoptic": {
+        "id": "Kondisi angin di wilayah Provinsi Bengkulu pada umumnya berhembus dari arah Timur Laut – Barat Daya dengan kecepatan berkisar antara 2 – 25 knot atau 4 – 50 km/jam. Kecepatan angin permukaan yang cukup kuat dapat berpotensi meningkatkan tinggi gelombang laut di wilayah perairan Provinsi Bengkulu. \n\nAdanya wilayah belokan angin dan konvergensi juga dapat meningkatkan potensi pertumbuhan awan hujan sehingga menaikkan potensi gelombang laut dan kecepatan angin di wilayah perairan Provinsi Bengkulu.",
+        "en": "In the Bengkulu Province region, winds generally blow from the northeast to the southwest at speeds ranging from 2 – 25 knots (4 – 50 km/h). Strong surface winds have the potential to increase wave heights in the waters off Bengkulu Province. Furthermore, the presence of wind shifts and convergence zones may enhance the development of rain clouds, which in turn increases the likelihood of higher waves and stronger winds in these waters."
+      },
+      "valid_from": "2026-12-26T07:00",
+      "valid_until": "2026-12-29T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": true,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.G.01",
+            "id": "Perairan Bengkulu Bagian Utara",
+            "en": "Northern Bengkulu Waters"
+          },
+          {
+            "code": "P.G.02",
+            "id": "Perairan Bengkulu",
+            "en": "Bengkulu Waters"
+          },
+          {
+            "code": "P.G.03",
+            "id": "Perairan Bengkulu Bagian Selatan",
+            "en": "Southern Bengkulu Waters"
+          },
+          {
+            "code": "P.G.04",
+            "id": "Perairan P. Enggano",
+            "en": "Enggano Island Waters"
+          },
+          {
+            "code": "M.06",
+            "id": "Samudra Hindia barat Bengkulu",
+            "en": "Indian Ocean west of Bengkulu"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "DI Yogyakarta": {
+      "region": "DI Yogyakarta",
+      "synoptic": {
+        "id": "Pola angin di selatan ekuator Indonesia bertiup dari Barat Daya - Barat Laut dengan kecepatan 9 – 31 knot, adanya pertemuan massa udara di sekitar wilayah jawa, meningkatkan pertumbuhan awan dan potensi hujan di wilayah DIY khususnya",
+        "en": "Wind patterns south of the Indonesian equator blow from the southwest to the northwest at speeds of 9–31 knots; the convergence of air masses around the Java region enhances cloud formation and the potential for rain, particularly in the Special Region of Yogyakarta (DIY)."
+      },
+      "valid_from": "2026-12-27T07:00",
+      "valid_until": "2026-12-30T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.N.01",
+            "id": "Perairan Kulonprogo",
+            "en": "Kulonprogo Waters"
+          },
+          {
+            "code": "P.N.02",
+            "id": "Perairan Bantul",
+            "en": "Bantul Waters"
+          },
+          {
+            "code": "P.N.03",
+            "id": "Perairan Gunungkidul",
+            "en": "Gunungkidul Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "DKI & Jawa Barat": {
+      "region": "DKI & Jawa Barat",
+      "synoptic": {
+        "id": "Pola angin di wilayah Jakarta dan Jawa Barat bagian Utara umumnya bergerak dari Barat Daya - Barat Laut dengan kecepatan angin berkisar 8 - 25 knot, sedangkan di wilayah Jawa Barat bagian Selatan umumnya bergerak dari Barat - Barat Laut dengan kecepatan angin berkisar 8 - 20 knot. Kecepatan angin maksimum mencapai 20 - 25 knot diprediksi terjadi di Teluk Jakarta, Perairan Kep. Seribu, Perairan Bekasi-Karawang, Perairan Subang, Perairan Indramayu, Perairan Cirebon, Perairan Sukabumi, Perairan Cianjur, Perairan Garut, Perairan Tasikmalaya dan Perairan Pangandaran.",
+        "en": "The wind pattern over Jakarta and the northern waters of West Java is generally from the Southwest to Northwest, with wind speeds ranging from 8 – 25 knots, while over the southern waters of West Java, winds are generally from the West to Northwest, with wind speeds ranging from 8 – 20 knots. Maximum wind speeds of 20 – 25 knots are forecast over Teluk Jakarta, Waters of Kepulauan Seribu, Bekasi–Karawang, Subang, Indramayu, Cirebon, Sukabumi, Cianjur, Garut, Tasikmalaya and Pangandaran."
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.J.01",
+            "id": "Perairan Kep. Seribu Bagian Utara",
+            "en": "Northern Thousand Islands Waters"
+          },
+          {
+            "code": "P.J.02",
+            "id": "Perairan Kep. Seribu Bagian Selatan",
+            "en": "Southern Thousand Islands Waters"
+          },
+          {
+            "code": "P.J.04",
+            "id": "Perairan Bekasi - Karawang",
+            "en": "Bekasi - Karawang Waters"
+          },
+          {
+            "code": "P.J.05",
+            "id": "Perairan Subang",
+            "en": "Subang Waters"
+          },
+          {
+            "code": "P.J.06",
+            "id": "Perairan Indramayu",
+            "en": "Indramayu Waters"
+          },
+          {
+            "code": "P.J.07",
+            "id": "Perairan Cirebon",
+            "en": "Cirebon Waters"
+          },
+          {
+            "code": "P.J.08",
+            "id": "Perairan Sukabumi",
+            "en": "Sukabumi Waters"
+          },
+          {
+            "code": "P.J.11",
+            "id": "Perairan Tasikmalaya",
+            "en": "Tasikmalaya Waters"
+          },
+          {
+            "code": "P.J.10",
+            "id": "Perairan Garut",
+            "en": "Garut Waters"
+          },
+          {
+            "code": "P.J.09",
+            "id": "Perairan Cianjur",
+            "en": "Cianjur Waters"
+          },
+          {
+            "code": "P.J.12",
+            "id": "Perairan Pangandaran",
+            "en": "Pangandaran Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Indonesia": {
+      "region": "Indonesia",
+      "synoptic": {
+        "id": "Terdapat Bibit Siklon Tropis 96P di Perairan Timur Laut Australia. Terdapat pola tekanan rendah di  Samudra Hindia barat Australia.  Pola angin di utara ekuator Indonesia umumnya bertiup dari Barat Laut - Timur Laut dengan kecepatan 10 – 30 knot, sedangkan di selatan ekuator Indonesia bertiup dari Barat Daya - Barat Laut dengan kecepatan 9 – 31 knot. Kecepatan tertinggi terpantau di Samudera Hindia barat Aceh, Selat Malaka bagian Utara, Laut Natuna Utara, Laut Jawa bagian Barat dan Timur, Laut Timor dan Laut Arafuru",
+        "en": "Tropical Low 96P was identified over the northeastern waters of Australia; meanwhile, a low-pressure system was identified over the western Indian Ocean off the coast of Australia. Wind patterns across Indonesia generally blow from northwest to northeast over the northern equatorial region, with speeds ranging from 10 - 30 knots. Meanwhile, south of the equator, winds generally blow from the southwest to northwest, with speeds ranging from 9 - 31 knots. The highest wind speeds are observed over the western Indian Ocean of Aceh, the northern Malacca Strait, the North Natuna Sea, the western and eastern Java Sea, the Timor Sea, and the Arafura Sea."
+      },
+      "valid_from": "2026-12-27T07:00",
+      "valid_until": "2026-12-30T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": true,
+      "warning": {
+        "sedang": [
+          {
+            "code": "M.01",
+            "id": "Selat Malaka bagian utara",
+            "en": "Northern Malacca Strait"
+          },
+          {
+            "code": "M.03",
+            "id": "Samudra Hindia barat Aceh",
+            "en": "Indian Ocean west of Aceh"
+          },
+          {
+            "code": "M.04",
+            "id": "Samudra Hindia barat Kep. Nias",
+            "en": "Indian Ocean west of Nias Islands"
+          },
+          {
+            "code": "M.05",
+            "id": "Samudra Hindia barat Kep. Mentawai",
+            "en": "Indian Ocean west of Mentawai Islands"
+          },
+          {
+            "code": "M.06",
+            "id": "Samudra Hindia barat Bengkulu",
+            "en": "Indian Ocean west of Bengkulu"
+          },
+          {
+            "code": "M.07",
+            "id": "Samudra Hindia barat Lampung",
+            "en": "Indian Ocean west of Lampung"
+          },
+          {
+            "code": "M.08",
+            "id": "Samudra Hindia selatan Banten",
+            "en": "Indian Ocean south of Banten"
+          },
+          {
+            "code": "M.09",
+            "id": "Samudra Hindia selatan Jawa Barat",
+            "en": "Indian Ocean south of West Java"
+          },
+          {
+            "code": "M.10",
+            "id": "Samudra Hindia selatan Jawa Tengah",
+            "en": "Indian Ocean south of Central Java"
+          },
+          {
+            "code": "M.13",
+            "id": "Samudra Hindia selatan Bali",
+            "en": "Indian Ocean south of Bali"
+          },
+          {
+            "code": "M.14",
+            "id": "Samudra Hindia selatan NTB",
+            "en": "Indian Ocean south of West Nusa Tenggara"
+          },
+          {
+            "code": "M.15",
+            "id": "Samudra Hindia selatan NTT",
+            "en": "Indian Ocean south of East Nusa Tenggara"
+          },
+          {
+            "code": "M.18",
+            "id": "Selat Karimata bagian selatan",
+            "en": "Southern Karimata Strait"
+          },
+          {
+            "code": "M.19",
+            "id": "Laut Jawa bagian barat",
+            "en": "Western Java Sea"
+          },
+          {
+            "code": "M.20",
+            "id": "Laut Jawa bagian tengah",
+            "en": "Central Java Sea"
+          },
+          {
+            "code": "M.21",
+            "id": "Laut Jawa bagian timur",
+            "en": "Eastern Java Sea"
+          },
+          {
+            "code": "M.24",
+            "id": "Selat Makassar bagian selatan",
+            "en": "Southern Makassar Strait"
+          },
+          {
+            "code": "M.22",
+            "id": "Selat Makassar bagian utara",
+            "en": "Northern Makassar Strait"
+          },
+          {
+            "code": "M.35",
+            "id": "Laut Sulawesi bagian barat",
+            "en": "Western Celebes Sea"
+          },
+          {
+            "code": "M.36",
+            "id": "Laut Sulawesi bagian tengah",
+            "en": "Central Celebes Sea"
+          },
+          {
+            "code": "M.37",
+            "id": "Laut Sulawesi bagian timur",
+            "en": "Eastern Celebes Sea"
+          },
+          {
+            "code": "M.38",
+            "id": "Laut Maluku",
+            "en": "Molucca Sea"
+          },
+          {
+            "code": "M.32",
+            "id": "Laut Arafuru bagian barat",
+            "en": "Western Arafura Sea"
+          }
+        ],
+        "tinggi": [
+          {
+            "code": "M.11",
+            "id": "Samudra Hindia selatan DI Yogyakarta",
+            "en": "Indian Ocean south of DI Yogyakarta"
+          },
+          {
+            "code": "M.12",
+            "id": "Samudra Hindia selatan Jawa Timur",
+            "en": "Indian Ocean south of East Java"
+          },
+          {
+            "code": "M.16",
+            "id": "Laut Natuna Utara",
+            "en": "North Natuna Sea"
+          },
+          {
+            "code": "M.17",
+            "id": "Selat Karimata bagian utara",
+            "en": "Northern Karimata Strait"
+          },
+          {
+            "code": "M.39",
+            "id": "Samudra Pasifik utara Maluku",
+            "en": "Pacific Ocean north of Maluku"
+          },
+          {
+            "code": "M.40",
+            "id": "Samudra Pasifik utara Papua Barat Daya",
+            "en": "Pacific Ocean north of Southwest Papua"
+          },
+          {
+            "code": "M.41",
+            "id": "Samudra Pasifik utara Papua Barat",
+            "en": "Pacific Ocean north of West Papua"
+          },
+          {
+            "code": "M.42",
+            "id": "Samudra Pasifik utara Papua",
+            "en": "Pacific Ocean north of Papua"
+          }
+        ],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Jawa Tengah": {
+      "region": "Jawa Tengah",
+      "synoptic": {
+        "id": "Pola angin di wilayah Perairan Kepulauan Karimunjawa Bagian Barat, Perairan Kepulauan Karimunjawa Bagian Timur, Perairan Pekalongan - Kendal, Perairan Semarang- Demak, Perairan Jepara, dan Perairan Pati - Rembang umumnya bergerak dari Barat Daya hingga Barat Laut dengan kecepatan 2 - 20 knot.",
+        "en": "Wind patterns in the waters of the western and eastern Karimunjawa Islands, as well as the waters off Pekalongan–Kendal, Semarang–Demak, Jepara, and Pati–Rembang, generally move from the Southwest to Northwest at speeds of 2–20 knots."
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.K.01",
+            "id": "Perairan Kep. Karimunjawa Bagian Barat",
+            "en": "Western Karimunjawa Islands Waters"
+          },
+          {
+            "code": "P.K.02",
+            "id": "Perairan Kep. Karimunjawa Bagian Timur",
+            "en": "Eastern Karimunjawa Islands Waters"
+          },
+          {
+            "code": "P.K.03",
+            "id": "Perairan Pekalongan - Kendal",
+            "en": "Pekalongan - Kendal Waters"
+          },
+          {
+            "code": "P.K.04",
+            "id": "Perairan Semarang - Demak",
+            "en": "Semarang - Demak Waters"
+          },
+          {
+            "code": "P.K.05",
+            "id": "Perairan Jepara",
+            "en": "Jepara Waters"
+          },
+          {
+            "code": "P.K.06",
+            "id": "Perairan Pati - Rembang",
+            "en": "Pati - Rembang Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Jawa Timur": {
+      "region": "Jawa Timur",
+      "synoptic": {
+        "id": "Arah angin dominan berasal dari Barat Daya hingga Barat Laut dengan kecepatan 6–28 knot dan adanya daerah konvergensi di Laut Jawa dapat mendukung pertumbuhan awan konvektif secara signifikan di wilayah prakiraan. Kondisi cuaca berawan tebal hingga hujan dengan intensitas sedang dan lebat yang dapat disertai angin kencang berdurasi singkat dan petir.",
+        "en": "The prevailing wind direction is from Southwest to Northwesterly, with speeds from 6 to 28 knots. A convergence zone over the Java Sea leads to the development of convective clouds within the forecast area. Weather conditions are expected to range from cloudy to rain of moderate to heavy intensity, followed with strong gusts of wind and lightning."
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.O.26",
+            "id": "Perairan Pacitan",
+            "en": "Pacitan Waters"
+          },
+          {
+            "code": "P.O.27",
+            "id": "Perairan Trenggalek",
+            "en": "Trenggalek Waters"
+          },
+          {
+            "code": "P.O.28",
+            "id": "Perairan Tulungagung",
+            "en": "Tulungagung Waters"
+          },
+          {
+            "code": "P.O.29",
+            "id": "Perairan Blitar",
+            "en": "Blitar Waters"
+          },
+          {
+            "code": "P.O.30",
+            "id": "Perairan Malang",
+            "en": "Malang Waters"
+          },
+          {
+            "code": "P.O.31",
+            "id": "Perairan Lumajang",
+            "en": "Lumajang Waters"
+          },
+          {
+            "code": "P.O.32",
+            "id": "Perairan Jember",
+            "en": "Jember Waters"
+          },
+          {
+            "code": "P.O.33",
+            "id": "Perairan Banyuwangi",
+            "en": "Banyuwangi Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Kalimantan Barat": {
+      "region": "Kalimantan Barat",
+      "synoptic": {
+        "id": "Secara umum kondisi angin di wilayah perairan Kalimantan Barat, angin di utara khatulistiwa bertiup dari Barat - Timur Laut dan selatan khatulistiwa bertiup dari Barat Daya - Barat Laut dengan kecepatan berkisar antara 2 - 25 knots. Kecepatan Angin lebih dari sama dengan 25 knots berpeluang terjadi di  Perairan Sambas, Singkawang - Benggkayang, Pontianak - Mempawah dan Ketapang.",
+        "en": "In general, wind conditions in the waters of West Kalimantan are as follows: north of the equator, winds blow from the West to Northeasterly, and south of the equator, winds blow from the Southwest to Northwesterly, with speeds ranging from 2 to 25 knots. Wind speeds of 25 knots or higher are likely to occur of Sambas Sea, Singkawang - Bengkayang Sea, Pontianak - Mempawah sea and Ketapang sea."
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.V.02",
+            "id": "Perairan Singkawang - Bengkayang",
+            "en": "Singkawang - Bengkayang Waters"
+          },
+          {
+            "code": "P.V.03",
+            "id": "Perairan Pontianak - Mempawah",
+            "en": "Pontianak - Mempawah Waters"
+          }
+        ],
+        "tinggi": [
+          {
+            "code": "P.V.01",
+            "id": "Perairan Sambas",
+            "en": "Sambas Waters"
+          }
+        ],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Kalimantan Selatan": {
+      "region": "Kalimantan Selatan",
+      "synoptic": {
+        "id": "Cuaca di wilayah Kalimantan Selatan secara umum diprakirakan hujan ringan hingga hujan sedang dan terdapat beberapa daerah yang berpotensi hujan lebat yang dapat disertai kilat/petir dan angin kencang. Angin permukaan bertiup dari Barat Laut hingga Timur Laut dengan kecepatan 5-20 knot.",
+        "en": "."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.X.02",
+            "id": "Perairan Tanah Laut",
+            "en": "Tanah Laut Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Kalimantan Tengah": {
+      "region": "Kalimantan Tengah",
+      "synoptic": {
+        "id": "Terdapat pola belokan angin dengan daerah pertemuan angin (konvergensi) memanjang di bagian Selatan wilayah Kalimantan Tengah, Kalimantan Selatan dan Laut Jawa. Pola angin di wilayah Perairan Kalimantan Tengah umumnya bergerak dari arah Barat hingga Barat Laut dengan kecepatan berkisar antara 8 - 14 knot dan kecepatan angin maksimum dapat mencapai 17 knot. Kondisi cuaca di wilayah perairan Kalimantan Tengah berpotensi hujan ringan hingga sedang pada siang hingga malam hari dan pagi hari. Sementara itu, ketinggian gelombang laut berkisar antara 1,25 hingga 2,5 meter (Kategori Sedang).",
+        "en": "Wind shear pattern with a convergence zone extends across the southern part of Central Kalimantan, South Kalimantan, and the Java Sea. Wind over the waters of Central Kalimantan generally blow from the west and the northwest at speeds of 8 to 14 knots, with maximum speeds reaching up to 17 knots. Light to moderate rain is expected in these waters from afternoon to night, as well as in the the morning. Meanwhile, significant wave heights range between 1.25 and 2,5 meters (Moderate Seas)."
+      },
+      "valid_from": "2026-12-27T07:00",
+      "valid_until": "2026-12-30T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.W.01",
+            "id": "Perairan Kuala Jelai",
+            "en": "Kuala Jelai Waters"
+          },
+          {
+            "code": "P.W.02",
+            "id": "Perairan Pangkalan Bun",
+            "en": "Pangkalan Bun Waters"
+          },
+          {
+            "code": "P.W.03",
+            "id": "Perairan Kumai",
+            "en": "Kumai Waters"
+          },
+          {
+            "code": "P.W.04",
+            "id": "Perairan Kuala Pembuang",
+            "en": "Kuala Pembuang Waters"
+          },
+          {
+            "code": "P.W.05",
+            "id": "Perairan Teluk Sampit",
+            "en": "Sampit Bay Waters"
+          },
+          {
+            "code": "P.W.06",
+            "id": "Perairan Kuala Kapuas",
+            "en": "Kuala Kapuas Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Kalimantan Timur": {
+      "region": "Kalimantan Timur",
+      "synoptic": {
+        "id": "Kondisi  angin  di  wilayah  prakiraan  secara  umum  dari  Utara - Timur Laut dengan  kecepatan  5 - 20  knots;  Daerah  Pumpunan  Antar­ Tropis: Nil; Daerah  Konvergensi: Selat Makassar bagian selatan; Area  Tekanan Rendah: Nil.",
+        "en": "The wind conditions in the forecast area generally blow from the North to Northeasterly at speeds of 5 – 20 knots; Intertropical Convergence Zone (ITCZ): Nil; Convergence Zone: Southern Makassar Strait; Low Pressure Areas: Nil."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.Y.01",
+            "id": "Perairan Maratua",
+            "en": "Maratua Waters"
+          },
+          {
+            "code": "P.Y.02",
+            "id": "Perairan Berau",
+            "en": "Berau Waters"
+          },
+          {
+            "code": "P.Y.03",
+            "id": "Perairan Kutai Timur",
+            "en": "Kutai Timur Waters"
+          },
+          {
+            "code": "P.Y.04",
+            "id": "Perairan Kutai Kartanegara - Bontang",
+            "en": "Kutai Kartanegara - Bontang Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Kepulauan Riau": {
+      "region": "Kepulauan Riau",
+      "synoptic": {
+        "id": "Aktifnya Seruakan Dingin dan Gelmbang MJO Berpotensi meningkatkan Curah hujan di sekitar wilayah Kepulauan Riau. Pola Angin di Perairan Kepulauan Riau Bagian Utara secara umum bergerak dari Utara - Timur dengan kecepatan 10 - 25 knot. Untuk wilayah Perairan Kepulauan Riau Bagian Selatan secara umum bergerak dari arah Barat Laut - Timur Laut dengan kecepatan berkisar 06 - 20 knot.",
+        "en": "The activity of cold surges and the Madden-Julian Oscillation (MJO) has the potential to increase rainfall in the vicinity of the Riau Islands region. In the waters of the northern Riau Islands, wind patterns generally move from the north to the east at speeds of 10 - 25 knots. In the waters of the southern Riau Islands, wind patterns generally move from the northwest to the northeast at speeds of approximately 06 - 20 knots."
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.R.02",
+            "id": "Perairan Kep. Batam",
+            "en": "Batam Islands Waters"
+          },
+          {
+            "code": "P.R.04",
+            "id": "Perairan Kep. Lingga",
+            "en": "Lingga Islands Waters"
+          },
+          {
+            "code": "P.R.03",
+            "id": "Perairan Kep. Bintan",
+            "en": "Bintan Islands Waters"
+          }
+        ],
+        "tinggi": [
+          {
+            "code": "P.Q.01",
+            "id": "Perairan Selatan Kep. Anambas",
+            "en": "Southern Anambas Islands Waters"
+          },
+          {
+            "code": "P.Q.02",
+            "id": "Perairan Utara Kep. Anambas",
+            "en": "Northern Anambas Islands Waters"
+          },
+          {
+            "code": "P.Q.03",
+            "id": "Perairan Kep. Natuna - Anambas",
+            "en": "Natuna - Anambas Islands Waters"
+          },
+          {
+            "code": "P.Q.05",
+            "id": "Perairan Barat Kep. Natuna",
+            "en": "Western Natuna Islands Waters"
+          },
+          {
+            "code": "P.Q.04",
+            "id": "Perairan Utara Kep. Natuna",
+            "en": "Northern Natuna Islands Waters"
+          },
+          {
+            "code": "P.Q.07",
+            "id": "Perairan Timur Kep. Natuna",
+            "en": "Eastern Natuna Islands Waters"
+          },
+          {
+            "code": "P.Q.06",
+            "id": "Perairan Selatan Kep. Natuna",
+            "en": "Southern Natuna Islands Waters"
+          },
+          {
+            "code": "P.Q.08",
+            "id": "Perairan Kep. Subi - Serasan",
+            "en": "Subi - Serasan Islands Waters"
+          },
+          {
+            "code": "P.R.05",
+            "id": "Perairan Kep. Tambelan",
+            "en": "Tambelan Islands Waters"
+          }
+        ],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Lampung": {
+      "region": "Lampung",
+      "synoptic": {
+        "id": "Pola angin di wilayah perairan Lampung pada umumnya bergerak dari arah Barat Daya hingga Barat Laut dengan kecepatan berkisar antara 2 - 15  knot.  Kecepatan angin tertinggi terpantau di daerah Perairan Barat Lampung, Selat Sunda Selatan Lampung, Perairan Teluk Lampung bagian Selatan, dan Perairan Teluk Lampung bagian Utara.",
+        "en": "Winds generally blow from the Southwest to Northwest at speeds of 2 to 155 knots. The highest wind speeds are expected over The waters west of Lampung, the southern part of the Sunda Strait off Lampung, the southern part of Lampung Bay, and the northern part of Lampung Bay."
+      },
+      "valid_from": "2026-12-28T07:00",
+      "valid_until": "2026-12-31T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.H.01",
+            "id": "Perairan Barat Lampung",
+            "en": "Western Lampung Waters"
+          },
+          {
+            "code": "P.H.02",
+            "id": "Selat Sunda Selatan Lampung",
+            "en": "Sunda Strait south of Lampung"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Maluku": {
+      "region": "Maluku",
+      "synoptic": {
+        "id": "Pola angin di wilayah Maluku umumnya bertiup dari arah Barat hingga Barat Laut dengan kecepatan 6 – 15 knot. Kecepatan angin tertinggi diprakirakan ≥ 20 knot terpantau di wilayah Perairan Seram Bagian Timur (P. Gorong), Perairan Kep. Kai, Perairan Kep. Aru, Perairan Kep. Tanimbar, Perairan Kep. Babar, Perairan Kep. Sermata – Kep. Leti, Perairan Wetar, Laut Banda, dan Laut Arafuru yang mampu meningkatkan ketinggian gelombang laut di sekitar wilayah perairan tersebut.",
+        "en": "The prevailing wind in the Maluku region is generally blow from the West to the North West, with wind speeds ranging from 6 to 15 knots. Maximum wind speed up to ≥ 20 knot, are forecasted over th East Seram (Gorong Island) waters, the Kei Islands waters, Aru Islands waters, Tanimbar Islands waters, Babar Islands waters, Sermata–Leti Islands waters, the Banda Sea, and the Arafura Sea.These stronger winds may contribute to increase wave heights in the surrounding area."
+      },
+      "valid_from": "2026-12-28T09:00",
+      "valid_until": "2026-12-31T09:00",
+      "time_zone": "WIT",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.AH.11",
+            "id": "Perairan Kep. Kai",
+            "en": "Kai Islands Waters"
+          },
+          {
+            "code": "P.AH.12",
+            "id": "Perairan Utara Kep. Aru",
+            "en": "Northern Aru Islands Waters"
+          },
+          {
+            "code": "P.AH.13",
+            "id": "Perairan Selatan Kep. Aru",
+            "en": "Southern Aru Islands Waters"
+          },
+          {
+            "code": "P.AH.14",
+            "id": "Perairan Barat Kep. Tanimbar",
+            "en": "Western Tanimbar Islands Waters"
+          },
+          {
+            "code": "P.AH.15",
+            "id": "Perairan Timur Kep. Tanimbar",
+            "en": "Eastern Tanimbar Islands Waters"
+          },
+          {
+            "code": "P.AH.16",
+            "id": "Perairan Kep. Babar",
+            "en": "Babar Islands Waters"
+          },
+          {
+            "code": "P.AH.17",
+            "id": "Perairan Kep. Sermata - Kep. Leti",
+            "en": "Sermata Islands - Leti Islands Waters"
+          },
+          {
+            "code": "P.AH.18",
+            "id": "Perairan Wetar",
+            "en": "Wetar Waters"
+          },
+          {
+            "code": "M.29",
+            "id": "Laut Banda",
+            "en": "Banda Sea"
+          },
+          {
+            "code": "M.33",
+            "id": "Laut Arafuru bagian tengah",
+            "en": "Central Arafura Sea"
+          },
+          {
+            "code": "M.32",
+            "id": "Laut Arafuru bagian barat",
+            "en": "Western Arafura Sea"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "NTB": {
+      "region": "NTB",
+      "synoptic": {
+        "id": "Berdasarkan hasil analisis kondisi atmosfer di wilayah Indonesia, saat ini terpantau Bibit Siklon Tropis 96P di perairan sebelah timur laut Australia, dengan tekanan udara 1002 hPa dan kecepatan angin maksimum 35 knot (sekitar 65 km/jam). Selain itu, terdapat satu daerah tekanan rendah di sekitar Samudra Hindia sebelah selatan Nusa Tenggara Barat (NTB) hingga perairan utara Australia. Di wilayah NTB, angin umumnya bertiup dari arah barat hingga utara dengan kecepatan mencapai 20 knot (sekitar 37 km/jam). Masyarakat diimbau untuk mewaspadai potensi peningkatan kecepatan angin di perairan selatan Pulau Lombok, Selat Alas bagian selatan, serta Perairan utara dan selatan Pulau Sumbawa.",
+        "en": "Based on an analysis of atmospheric conditions over Indonesia, Tropical Cyclone Seed 96P is currently being monitored in the waters northeast of Australia, with an air pressure of 1002 hPa and maximum wind speeds of 35 knots (about 65 km/h). In addition, there is low-pressure area extending from the Indian Ocean south of West Nusa Tenggara (NTB) to the waters north of Australia. In NTB, winds are generally blowing from the west to the north, with speeds of up to 20 knots (about 37 km/h). The public is advised to stay alert to potentially stronger winds in the waters south of Lombok Island, the southern part of the Alas Strait, and the waters north and south of Sumbawa Island."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.T.04",
+            "id": "Selat Alas Bagian Selatan",
+            "en": "Southern Alas Strait"
+          },
+          {
+            "code": "P.T.05",
+            "id": "Perairan Selatan P. Lombok",
+            "en": "Southern Lombok Island Waters"
+          },
+          {
+            "code": "P.T.06",
+            "id": "Perairan Selatan P. Sumbawa",
+            "en": "Southern Sumbawa Island Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "NTT": {
+      "region": "NTT",
+      "synoptic": {
+        "id": "Terdapat sistem tekanan rendah di Samudra Hindia barat Australia.  Sistem tersebut membentuk daerah konvergensi di wilayah NTT yang dapat meningkatkan pertumbuhan awan dan potensi Hujan di wilayah perairan Nusa Tenggara Timur. Pola angin di wilayah Nusa Tenggara Timur umumnya bergerak dari Barat Daya – Barat Laut dengan kecepatan angin berkisar 6 - 28 Knot. Kecepatan angin tertinggi terpantau di Selat Sape, Perairan Labuan Bajo, Perairan Taman Nasional Komodo, Perairan Utara Flores, Selat Flores - Lamakera, Selat Pantar, Selat Alor, Selat Sumba, Laut Sawu, Perairan Sabu - Raijua, Perairan Utara Timor, Perairan Utara Kupang - Rote, Selat Pukuafu, dan Perairan Selatan Timor – Rote yang berpotensi meningkatkan tinggi gelombang laut diwilayah perairan tersebut.",
+        "en": "A low-pressure system is observed in the Indian Ocean west of Australia. This system forms a convergence zone over the East Nusa Tenggara (NTT) region, which may enhance cloud development and the potential for rain over the waters of East Nusa Tenggara. The wind pattern in the East Nusa Tenggara region generally moves from the southwest to the northwest, with wind speeds ranging from 6 to 28 knots. The highest wind speeds are observed in the Sape Strait, Labuan Bajo waters, Komodo National Park waters, northern Flores waters, Flores–Lamakera Strait, Pantar Strait, Alor Strait, Sumba Strait, Savu Sea, Sabu–Raijua waters, northern Timor waters, northern Kupang–Rote waters, Pukuafu Strait, and southern Timor–Rote waters, which have the potential to increase sea wave heights in these areas."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.U.02",
+            "id": "Selat Sape Bagian Selatan",
+            "en": "Southern Sape Strait"
+          },
+          {
+            "code": "P.U.07",
+            "id": "Perairan Selatan Flores",
+            "en": "Southern Flores Waters"
+          },
+          {
+            "code": "P.U.09",
+            "id": "Selat Sumba Bagian Barat",
+            "en": "Western Sumba Strait"
+          },
+          {
+            "code": "P.U.11",
+            "id": "Laut Sawu",
+            "en": "Savu Sea"
+          },
+          {
+            "code": "P.U.13",
+            "id": "Perairan Selatan Sumba",
+            "en": "Southern Sumba Waters"
+          },
+          {
+            "code": "P.U.14",
+            "id": "Perairan Utara Sabu - Raijua",
+            "en": "Northern Sabu - Raijua Waters"
+          },
+          {
+            "code": "P.U.16",
+            "id": "Perairan Utara Kupang - Rote",
+            "en": "Northern Kupang - Rote Waters"
+          },
+          {
+            "code": "P.U.18",
+            "id": "Perairan Selatan Sabu - Raijua",
+            "en": "Southern Sabu - Raijua Waters"
+          },
+          {
+            "code": "P.U.19",
+            "id": "Perairan Selatan Timor - Rote",
+            "en": "Southern Timor - Rote Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Papua": {
+      "region": "Papua",
+      "synoptic": {
+        "id": "Pola angin secara umum bergerak dari Barat Laut - Timur Laut dengan kecepatan angin berkisar antara 6 - 30 knot. Kecepatan angin tertinggi terpantau terjadi di wilayah Perairan Utara Biak, Perairan Barat Biak, Perairan Timur Biak Perairan Utara Serui,  Perairan Sarmi - Mamberamo dan Perairan Jayapura.",
+        "en": "Wind prevailing blows from west-northwest up to 6 - 30 knots over the forecast area. Highest wind speeds are expected around Biak and Serui, Sarmi–Mamberamo and Jayapura."
+      },
+      "valid_from": "2026-12-27T09:00",
+      "valid_until": "2026-12-30T09:00",
+      "time_zone": "WIT",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.AL.01",
+            "id": "Perairan Kep. Mapia",
+            "en": "Mapia Islands Waters"
+          },
+          {
+            "code": "P.AL.02",
+            "id": "Perairan Barat P. Biak",
+            "en": "Western Biak Island Waters"
+          },
+          {
+            "code": "P.AL.03",
+            "id": "Perairan Utara P. Biak",
+            "en": "Northern Biak Island Waters"
+          },
+          {
+            "code": "P.AL.05",
+            "id": "Perairan Timur P. Biak",
+            "en": "Eastern Biak Island Waters"
+          },
+          {
+            "code": "P.AL.04",
+            "id": "Perairan Selatan P. Biak",
+            "en": "Southern Biak Island Waters"
+          },
+          {
+            "code": "P.AL.06",
+            "id": "Perairan Utara Serui",
+            "en": "Northern Serui Waters"
+          },
+          {
+            "code": "P.AL.08",
+            "id": "Perairan Sarmi - Mamberamo",
+            "en": "Sarmi - Mamberamo Waters"
+          },
+          {
+            "code": "P.AL.09",
+            "id": "Perairan Jayapura",
+            "en": "Jayapura Waters"
+          },
+          {
+            "code": "M.42",
+            "id": "Samudra Pasifik utara Papua",
+            "en": "Pacific Ocean north of Papua"
+          },
+          {
+            "code": "M.41",
+            "id": "Samudra Pasifik utara Papua Barat",
+            "en": "Pacific Ocean north of West Papua"
+          },
+          {
+            "code": "P.AJ.01",
+            "id": "Perairan Utara Manokwari",
+            "en": "Northern Manokwari Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Papua Barat": {
+      "region": "Papua Barat",
+      "synoptic": {
+        "id": "Kondisi cuaca secara umum berawan dan berpotensi terjadi hujan ringan hingga sedang pada sore hingga malam hari. Pola angin di Samudera Pasifik Utara Papua Barat, Perairan Utara Manokwari, Perairan Timur Manokwari, dan Perairan Teluk Cenderawasih Bagian Barat bertiup dari arah Utara hingga Timur.  Perairan Teluk Bintuni dan Perairan Utara Fak-Fak bertiup dari arah Barat Daya hingga Barat Laut. Perairan Selatan Fak-Fak, dan Perairan Kaimana umumnya bertiup dari arah Barat Daya hingga Barat Laut. Kecepatan angin di seluruh wilayah perairan berkisar 3 - 25 knots.",
+        "en": "Kondisi cuaca secara umum berawan dan berpotensi terjadi hujan ringan hingga sedang pada sore hingga malam hari. Pola angin di Samudera Pasifik Utara Papua Barat, Perairan Utara Manokwari, Perairan Timur Manokwari, dan Perairan Teluk Cenderawasih Bagian Barat bertiup dari arah Utara hingga Timur.  Perairan Teluk Bintuni dan Perairan Utara Fak-Fak bertiup dari arah Barat Daya hingga Barat Laut. Perairan Selatan Fak-Fak, dan Perairan Kaimana umumnya bertiup dari arah Barat Daya hingga Barat Laut. Kecepatan angin di seluruh wilayah perairan berkisar 5 - 25 knots."
+      },
+      "valid_from": "2026-12-27T09:00",
+      "valid_until": "2026-12-30T09:00",
+      "time_zone": "WIT",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "M.41",
+            "id": "Samudra Pasifik utara Papua Barat",
+            "en": "Pacific Ocean north of West Papua"
+          },
+          {
+            "code": "P.AJ.01",
+            "id": "Perairan Utara Manokwari",
+            "en": "Northern Manokwari Waters"
+          },
+          {
+            "code": "P.AJ.02",
+            "id": "Perairan Timur Manokwari",
+            "en": "Eastern Manokwari Waters"
+          },
+          {
+            "code": "P.AJ.03",
+            "id": "Teluk Cenderawasih Bagian Barat",
+            "en": "Western Cenderawasih Bay"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Papua Barat Daya": {
+      "region": "Papua Barat Daya",
+      "synoptic": {
+        "id": "Kondisi cuaca secara umum berawan dan berpotensi hujan ringan hingga sedang pada sore hari. \n",
+        "en": "Generally cloudy, with chance of slight to moderate rain in the afternoon."
+      },
+      "valid_from": "2026-12-28T09:00",
+      "valid_until": "2026-12-31T09:00",
+      "time_zone": "WIT",
+      "tinggi_on_second_post": true,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.AI.01",
+            "id": "Perairan Raja Ampat Bagian Utara",
+            "en": "Northern Raja Ampat Waters"
+          },
+          {
+            "code": "P.AI.02",
+            "id": "Perairan Raja Ampat Sorong",
+            "en": "Raja Ampat - Sorong Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Papua Selatan": {
+      "region": "Papua Selatan",
+      "synoptic": {
+        "id": "Terpantau adanya bibit siklon tropis 96 P di Utara Australia. Kondisi ini dapat mengakibatkan peningkatan ketinggian gelombang terutama di wilayah Laut Arafuru bagian Timur, Perairan Yos Sudara bagian Utara, Perairan Yos Sudarso bagian Selatan, Perairan Mappi, Perairan Merauke dan sekitarnya.",
+        "en": "A tropical cyclone seed, 96P, has been monitored north of Australia. This condition may lead to increased wave heights, particularly in the Eastern Arafura Sea, the northern waters of Yos Sudarso, the southern waters of Yos Sudarso, the waters of Mappi, the waters of Merauke, and surrounding areas."
+      },
+      "valid_from": "2026-12-26T09:00",
+      "valid_until": "2026-12-29T09:00",
+      "time_zone": "WIT",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "M.34",
+            "id": "Laut Arafuru bagian timur",
+            "en": "Eastern Arafura Sea"
+          },
+          {
+            "code": "P.AM.05",
+            "id": "Perairan Merauke",
+            "en": "Merauke Waters"
+          },
+          {
+            "code": "P.AM.04",
+            "id": "Perairan Yos Sudarso Bagian Selatan",
+            "en": "Southern Yos Sudarso Waters"
+          },
+          {
+            "code": "P.AM.02",
+            "id": "Perairan Mappi",
+            "en": "Mappi Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Sulawesi Barat": {
+      "region": "Sulawesi Barat",
+      "synoptic": {
+        "id": "Pola angin di wilayah Sulawesi Barat umumnya bergerak dari Barat Laut -  Timur Laut dengan kecepatan berkisar antara 2 - 20 knot. Kecepatan angin tertinggi berpotensi terjadi pada pagi - siang hari tanggal 28 Desember 2026 di wilayah Perairan Balanipa, Tapalang, Malunda, Sendana dan Majene.",
+        "en": "Wind patterns in the West Sulawesi region generally move from the northwest to the northeast, with speeds ranging from 2 to 20 knots. The highest wind speeds are likely to occur between the morning and afternoon of December 28, 2026, in the waters off Balanipa, Tapalang, Malunda, Sendana, and Majene."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": true,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.AD.04",
+            "id": "Perairan Mamuju",
+            "en": "Mamuju Waters"
+          },
+          {
+            "code": "P.AD.06",
+            "id": "Perairan Malunda",
+            "en": "Malunda Waters"
+          },
+          {
+            "code": "P.AD.05",
+            "id": "Perairan Tapalang",
+            "en": "Tapalang Waters"
+          },
+          {
+            "code": "P.AD.09",
+            "id": "Perairan Balanipa",
+            "en": "Balanipa Waters"
+          },
+          {
+            "code": "P.AD.10",
+            "id": "Perairan Polewali",
+            "en": "Polewali Waters"
+          },
+          {
+            "code": "P.AD.08",
+            "id": "Perairan Majene",
+            "en": "Majene Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Sulawesi Selatan": {
+      "region": "Sulawesi Selatan",
+      "synoptic": {
+        "id": "Terjadi belokan angin (shearline) di Selat Makassar yang memicu pertemuan angin (konvergensi) di Perairan Sulawesi Selatan. Kondisi ini mendukung pertumbuhan awan Cumulonimbus (awan gelap berbentuk seperti bunga kol) yang berpotensi meningkatkan tinggi gelombang serta menyebabkan perubahan arah dan kecepatan angin secara tiba-tiba dan signifikan. Secara umum, kecepatan angin bertiup dari Barat Daya hingga Barat Laut dengan kecepatan angin berkisar antara 10 - 25 knot.",
+        "en": "A wind shearline has formed over the Makassar Strait, triggering wind convergence over the waters of South Sulawesi. These conditions support the development of Cumulonimbus (Cb) clouds, which are dark, cauliflower-shaped clouds that may increase wave heights and cause sudden and significant changes in wind direction and speed. In general, winds are blowing from the Southwest to the Northwest, with speeds ranging from **10 to 25 knots*."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.AE.01",
+            "id": "Perairan Pinrang",
+            "en": "Pinrang Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Sulawesi Utara": {
+      "region": "Sulawesi Utara",
+      "synoptic": {
+        "id": "Pada umumnya angin dominan bertiup dari arah  Utara - Timur dengan kecepatan rata-rata 6 - 25 knots. ",
+        "en": "In general, the prevailing wind blows from north - east at an average speed of 6 – 25 knots."
+      },
+      "valid_from": "2026-12-28T08:00",
+      "valid_until": "2026-12-31T08:00",
+      "time_zone": "WITA",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": null,
+            "id": "Perairan Bitung - Minahasa Utara",
+            "en": "Perairan Bitung - Minahasa Utara"
+          },
+          {
+            "code": "P.AA.03",
+            "id": "Perairan Kep. Sitaro",
+            "en": "Sitaro Islands Waters"
+          },
+          {
+            "code": "P.AA.02",
+            "id": "Perairan Kep. Sangihe",
+            "en": "Sangihe Islands Waters"
+          },
+          {
+            "code": "P.AA.01",
+            "id": "Perairan Kep. Talaud",
+            "en": "Talaud Islands Waters"
+          },
+          {
+            "code": "M.38",
+            "id": "Laut Maluku",
+            "en": "Molucca Sea"
+          },
+          {
+            "code": "M.37",
+            "id": "Laut Sulawesi bagian timur",
+            "en": "Eastern Celebes Sea"
+          },
+          {
+            "code": "P.AA.05",
+            "id": "Perairan Utara Sulawesi Utara",
+            "en": "Northern North Sulawesi Waters"
+          },
+          {
+            "code": "M.36",
+            "id": "Laut Sulawesi bagian tengah",
+            "en": "Central Celebes Sea"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    },
+    "Sumatera Selatan": {
+      "region": "Sumatera Selatan",
+      "synoptic": {
+        "id": "Pola angin di wilayah Perairan Provinsi Sumatera Selatan umumnya bertiup dari arah Barat Daya hingga Barat Laut dengan kecepatan angin berkisar antara 4 - 25 knots.",
+        "en": "Wind patterns in the waters of South Sumatra Province generally blow from the southwest to the northwest, with wind speeds ranging from 4 to 25 knots."
+      },
+      "valid_from": "2026-12-26T07:00",
+      "valid_until": "2026-12-29T07:00",
+      "time_zone": "WIB",
+      "tinggi_on_second_post": false,
+      "warning": {
+        "sedang": [
+          {
+            "code": "P.F.01",
+            "id": "Perairan Banyuasin",
+            "en": "Banyuasin Waters"
+          }
+        ],
+        "tinggi": [],
+        "sangat_tinggi": [],
+        "ekstrem": []
+      }
+    }
+  }
+}

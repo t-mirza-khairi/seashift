@@ -36,9 +36,9 @@ async fn seed_trip(pool: &PgPool, op_name: &str) -> (Uuid, Uuid, Uuid) {
 }
 
 async fn seed_snapshot(pool: &PgPool) -> Uuid {
-    let raw = json!({"aceh": {"data": {
+    let raw = json!({"regions": {"Aceh": {
         "valid_from": "2027-01-10T07:00", "valid_until": "2027-01-13T07:00",
-        "time_zone": "WIB", "warning": {"sedang": [SABANG]}
+        "time_zone": "WIB", "warning": {"sedang": [{"code": "P.A.04", "id": SABANG}]}
     }}});
     poll(pool, &FixtureSource(Ok(raw)))
         .await

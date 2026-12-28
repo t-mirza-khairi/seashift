@@ -29,7 +29,7 @@ pub fn garage_from_env() -> object_store::Result<impl ObjectStore> {
 /// Simpan berkas di `notices/<operator_id>/<id>.<ext>` dan kembalikan key-nya
 /// untuk dicatat pemanggil di `sailing_notices.file_path` (tabelnya menyusul di #28).
 pub async fn put_notice(
-    store: &impl ObjectStore,
+    store: &(impl ObjectStore + ?Sized),
     operator_id: Uuid,
     id: Uuid,
     ext: &str,

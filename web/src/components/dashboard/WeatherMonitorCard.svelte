@@ -21,14 +21,6 @@
         ? "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
         : "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]"
   );
-
-  const dotClasses = $derived(
-    weather.statusTone === "danger"
-      ? "bg-[#DC2626]"
-      : weather.statusTone === "warning"
-        ? "bg-[#D97706]"
-        : "bg-[#059669]"
-  );
 </script>
 
 <section
@@ -46,7 +38,6 @@
         <span
           class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium {statusClasses}"
         >
-          <span class="h-1.5 w-1.5 rounded-full {dotClasses}"></span>
           {weather.statusLabel}
         </span>
       </div>

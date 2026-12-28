@@ -74,6 +74,10 @@ pub fn find_affected_trips(
     affected
 }
 
+pub fn is_trip_affected(trip: &Trip, warnings: &[Warning], notices: &[SailingNotice]) -> bool {
+    !wave_reasons(trip, warnings).is_empty() || !notice_reasons(trip, notices).is_empty()
+}
+
 fn in_period(at: DateTime<Utc>, from: DateTime<Utc>, until: DateTime<Utc>) -> bool {
     from <= at && at < until
 }

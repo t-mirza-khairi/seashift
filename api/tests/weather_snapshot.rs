@@ -12,7 +12,7 @@ async fn successful_poll_stores_snapshot_with_its_warnings(pool: PgPool) {
 
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM weather_warnings WHERE snapshot_id = $1")
         .bind(snapshot.id).fetch_one(&pool).await.unwrap();
-    assert_eq!(count, 121);
+    assert_eq!(count, 170);
 }
 
 #[sqlx::test]

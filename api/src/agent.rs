@@ -1,8 +1,15 @@
-use chrono::{DateTime, NaiveDate};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
-use std::{collections::VecDeque, sync::Mutex};
+use std::{
+    collections::{HashSet, VecDeque},
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+};
+
+use crate::trace::{TraceHub, TraceStep};
 
 pub const MAX_STEPS: usize = 15;
 pub const MAX_CONSECUTIVE_ERRORS: usize = 3;
@@ -94,6 +101,41 @@ impl LlmClient for ScriptedLlm {
     }
 }
 
+type BoxChatFuture<'a> = Pin<Box<dyn Future<Output = Result<LlmResponse, String>> + Send + 'a>>;
+
+trait ErasedLlm: Send + Sync {
+    fn chat_boxed<'a>(
+        &'a self,
+        message: &'a [LlmMessage],
+        tools: &'a [Value],
+    ) -> BoxChatFuture<'a>;
+}
+
+impl<T: LlmClient + Send + Sync> ErasedLlm for T {
+    fn chat_boxed<'a>(
+        &'a self,
+        message: &'a [LlmMessage],
+        tools: &'a [Value],
+    ) -> BoxChatFuture<'a> {
+        Box::pin(self.chat(message, tools))
+    }
+}
+
+#[derive(Clone)]
+pub struct SharedLlm(Arc<dyn ErasedLlm>);
+
+impl SharedLlm {
+    pub fn new<T: LlmClient + Send + Sync + 'static>(client: T) -> Self {
+        Self(Arc::new(client))
+    }
+}
+
+impl LlmClient for SharedLlm {
+    async fn chat(&self, message: &[LlmMessage], tools: &[Value]) -> Result<LlmResponse, String> {
+        self.0.chat_boxed(message, tools).await
+    }
+}
+
 pub struct DeepSeekClient {
     http: reqwest::Client,
     base_url: String,
@@ -103,12 +145,34 @@ pub struct DeepSeekClient {
 
 impl DeepSeekClient {
     pub fn new(api_key: String) -> Self {
+        Self::with_config(DEFAULT_BASE_URL.into(), api_key, DEFAULT_MODEL.into())
+    }
+
+    pub fn with_config(base_url: String, api_key: String, model: String) -> Self {
         Self {
             http: reqwest::Client::new(),
-            base_url: DEFAULT_BASE_URL.into(),
+            base_url: base_url.trim_end_matches('/').to_string(),
             api_key,
-            model: DEFAULT_MODEL.into(),
+            model,
         }
+    }
+
+    pub fn from_env() -> Option<Self> {
+        let api_key = std::env::var("LLM_API_KEY").ok()?.trim().to_string();
+        if api_key.is_empty() {
+            return None;
+        }
+        let base_url = std::env::var("LLM_BASE_URL")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| DEFAULT_BASE_URL.into());
+        let model = std::env::var("LLM_MODEL")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| DEFAULT_MODEL.into());
+        Some(Self::with_config(base_url, api_key, model))
     }
 }
 
@@ -330,33 +394,193 @@ pub async fn load_session(
 }
 
 async fn save_message(
-    pool: &PgPool, operator_id: Uuid, case_id: Uuid, seq: i32, role: &str, content: &Value,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO agent_messages (operator_id, case_id, seq, role, content) VALUES ($1, $2, $3, $4, $5)"
+    pool: &PgPool,
+    operator_id: Uuid,
+    case_id: Uuid,
+    seq: i32,
+    role: &str,
+    content: &Value,
+) -> Result<DateTime<Utc>, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO agent_messages (operator_id, case_id, seq, role, content)
+         VALUES ($1, $2, $3, $4, $5) RETURNING created_at",
     )
-        .bind(operator_id).bind(case_id).bind(seq).bind(role).bind(content)
-        .execute(pool).await?;
-    Ok(())
+    .bind(operator_id)
+    .bind(case_id)
+    .bind(seq)
+    .bind(role)
+    .bind(content)
+    .fetch_one(pool)
+    .await
+}
+
+fn pending_tool_calls(history: &[LlmMessage]) -> (String, Vec<ToolCall>) {
+    let mut answered = HashSet::new();
+    for msg in history.iter().rev() {
+        match msg {
+            LlmMessage::Tool { tool_call_id, .. } => {
+                answered.insert(tool_call_id.as_str());
+            }
+            LlmMessage::Assistant { content, tool_calls } if !tool_calls.is_empty() => {
+                let remaining: Vec<ToolCall> = tool_calls
+                    .iter()
+                    .filter(|tc| !answered.contains(tc.id.as_str()))
+                    .cloned()
+                    .collect();
+                return (content.clone().unwrap_or_default(), remaining);
+            }
+            _ => break,
+        }
+    }
+    (String::new(), Vec::new())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_tool_batch(
+    pool: &PgPool,
+    tools: &impl ToolExecutor,
+    trace_hub: Option<&TraceHub>,
+    operator_id: Uuid,
+    case_id: Uuid,
+    next_seq: &mut i32,
+    messages: &mut Vec<LlmMessage>,
+    consecutive_errors: &mut usize,
+    reason: &str,
+    calls: Vec<ToolCall>,
+) -> Result<Option<RunOutcome>, sqlx::Error> {
+    for call in calls {
+        let exec = match validate_tool_args(&call.name, &call.arguments) {
+            Ok(()) => tools.execute(operator_id, case_id, &call.name, &call.arguments).await,
+            Err(err) => Err(err),
+        };
+
+        let (output, args_summary, result_summary, failed) = match exec {
+            Ok(out) => {
+                *consecutive_errors = 0;
+                (out.output, out.args_summary, out.result_summary, None)
+            }
+            Err(err) => {
+                *consecutive_errors += 1;
+                (
+                    json!({"error": err}),
+                    "argumen/eksekusi gagal".into(),
+                    err.clone(),
+                    Some(err),
+                )
+            }
+        };
+        let step_seq = *next_seq;
+        let saved_at = save_message(
+            pool,
+            operator_id,
+            case_id,
+            step_seq,
+            "tool",
+            &json!({
+                "tool_call_id": call.id, "tool": call.name, "output": output,
+                "args_summary": args_summary, "result_summary": result_summary, "reason": reason,
+            }),
+        )
+        .await?;
+        *next_seq += 1;
+
+        if let Some(hub) = trace_hub {
+            hub.publish_step(
+                operator_id,
+                TraceStep {
+                    case_id,
+                    seq: step_seq,
+                    tool: call.name.clone(),
+                    args_summary,
+                    result_summary,
+                    reason: reason.to_string(),
+                    at: saved_at,
+                },
+            );
+        }
+
+        messages.push(LlmMessage::Tool {
+            tool_call_id: call.id,
+            name: call.name,
+            content: output,
+        });
+
+        if let Some(err) = failed
+            && *consecutive_errors >= MAX_CONSECUTIVE_ERRORS
+        {
+            return Ok(Some(RunOutcome::NeedsManualHandling {
+                reason: format!("error berulang: {err}"),
+            }));
+        }
+    }
+    Ok(None)
 }
 
 pub async fn run_agent(
-    pool: &PgPool, llm: &impl LlmClient, tools: &impl ToolExecutor,
-    operator_id: Uuid, case_id: Uuid, prompt: &str
+    pool: &PgPool,
+    llm: &impl LlmClient,
+    tools: &impl ToolExecutor,
+    operator_id: Uuid,
+    case_id: Uuid,
+    prompt: &str,
+) -> Result<RunOutcome, sqlx::Error> {
+    run_agent_with_trace(pool, llm, tools, None, operator_id, case_id, prompt).await
+}
+
+pub async fn run_agent_with_trace(
+    pool: &PgPool,
+    llm: &impl LlmClient,
+    tools: &impl ToolExecutor,
+    trace_hub: Option<&TraceHub>,
+    operator_id: Uuid,
+    case_id: Uuid,
+    prompt: &str,
 ) -> Result<RunOutcome, sqlx::Error> {
     let history = load_session(pool, operator_id, case_id).await?;
     let mut next_seq = history.len() as i32 + 1;
-    let mut messages = vec![LlmMessage::System {content: SYSTEM_PROMPT.into()}];
+    let (pending_reason, pending_calls) = pending_tool_calls(&history);
+    let mut messages = vec![LlmMessage::System {
+        content: SYSTEM_PROMPT.into(),
+    }];
     messages.extend(history);
 
+    let mut consecutive_errors = 0usize;
+
+    if !pending_calls.is_empty()
+        && let Some(outcome) = execute_tool_batch(
+            pool,
+            tools,
+            trace_hub,
+            operator_id,
+            case_id,
+            &mut next_seq,
+            &mut messages,
+            &mut consecutive_errors,
+            &pending_reason,
+            pending_calls,
+        )
+        .await?
+    {
+        return Ok(outcome);
+    }
+
     if !prompt.trim().is_empty() {
-        save_message(pool, operator_id, case_id, next_seq, "user", &json!({"text": prompt})).await?;
+        save_message(
+            pool,
+            operator_id,
+            case_id,
+            next_seq,
+            "user",
+            &json!({"text": prompt}),
+        )
+        .await?;
         next_seq += 1;
-        messages.push(LlmMessage::User {content: prompt.into()});
+        messages.push(LlmMessage::User {
+            content: prompt.into(),
+        });
     }
 
     let defs = tool_definitions();
-    let mut consecutive_errors = 0usize;
 
     for _ in 0..MAX_STEPS {
         let res = match llm.chat(&messages, &defs).await {
@@ -364,52 +588,53 @@ pub async fn run_agent(
             Err(err) => {
                 consecutive_errors += 1;
                 if consecutive_errors >= MAX_CONSECUTIVE_ERRORS {
-                    return Ok(RunOutcome::NeedsManualHandling {reason: format!("gagal panggil LLM: {err}")})
+                    return Ok(RunOutcome::NeedsManualHandling {
+                        reason: format!("gagal panggil LLM: {err}"),
+                    });
                 }
-                continue
+                continue;
             }
         };
         save_message(
-            pool, operator_id, case_id, next_seq, "assistant",
-            &json!({"text": res.content, "tool_calls": res.tool_calls})
-        ).await?;
+            pool,
+            operator_id,
+            case_id,
+            next_seq,
+            "assistant",
+            &json!({"text": res.content, "tool_calls": res.tool_calls}),
+        )
+        .await?;
         next_seq += 1;
-        messages.push(LlmMessage::Assistant {content: res.content.clone(), tool_calls: res.tool_calls.clone()});
+        messages.push(LlmMessage::Assistant {
+            content: res.content.clone(),
+            tool_calls: res.tool_calls.clone(),
+        });
 
         if res.tool_calls.is_empty() {
-            return Ok(RunOutcome::Done {reply: res.content.unwrap_or_default()});
+            return Ok(RunOutcome::Done {
+                reply: res.content.unwrap_or_default(),
+            });
         }
 
         let reason = res.content.as_deref().unwrap_or("");
-        for call in res.tool_calls {
-            let exec = match validate_tool_args(&call.name, &call.arguments) {
-                Ok(()) => tools.execute(operator_id, case_id, &call.name, &call.arguments).await,
-                Err(err) => Err(err)
-            };
-
-            let (output, args_summary, result_summary, failed) = match exec {
-                Ok(out) => {
-                    consecutive_errors = 0;
-                    (out.output, out.args_summary, out.result_summary, None)
-                }
-                Err(err) => {
-                    consecutive_errors += 1;
-                    (json!({"error": err}), "argumen/eksekusi gagal".into(), err.clone(), Some(err))
-                }
-            };
-            save_message(pool, operator_id, case_id, next_seq, "tool", &json!({
-                "tool_call_id": call.id, "tool": call.name, "output": output,
-                "args_summary": args_summary, "result_summary": result_summary, "reason": reason,
-            })).await?;
-            next_seq += 1;
-            messages.push(LlmMessage::Tool {tool_call_id: call.id, name: call.name, content: output});
-
-            if let Some(err) = failed {
-                if consecutive_errors >= MAX_CONSECUTIVE_ERRORS {
-                    return Ok(RunOutcome::NeedsManualHandling {reason: format!("error berulang: {err}")});
-                }
-            }
+        if let Some(outcome) = execute_tool_batch(
+            pool,
+            tools,
+            trace_hub,
+            operator_id,
+            case_id,
+            &mut next_seq,
+            &mut messages,
+            &mut consecutive_errors,
+            reason,
+            res.tool_calls,
+        )
+        .await?
+        {
+            return Ok(outcome);
         }
     }
-    Ok(RunOutcome::NeedsManualHandling {reason: format!("melewati batas {MAX_STEPS} langkah")})
+    Ok(RunOutcome::NeedsManualHandling {
+        reason: format!("melewati batas {MAX_STEPS} langkah"),
+    })
 }

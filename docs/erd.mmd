@@ -117,6 +117,7 @@ erDiagram
         uuid submitted_by FK
         uuid approved_by FK
         timestamptz approved_at
+        text message_template "nullable, teks pesan dari Owner"
     }
     case_trips {
         uuid case_id PK, FK
@@ -147,6 +148,7 @@ erDiagram
         text_array allowed_choices
         bigint refund_amount "terkunci saat approval"
         bigint voucher_amount "terkunci saat approval"
+        date voucher_valid_until "terkunci saat approval"
         text default_choice
         timestamptz expires_at
         text choice "join | voucher | refund, nullable"

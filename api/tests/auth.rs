@@ -146,3 +146,148 @@ async fn only_owner_can_invite(pool: PgPool) {
     let res = call(&pool, "POST", "/api/invitations", "", Value::Null).await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
 }
+
+#[sqlx::test]
+async fn demo_operator_can_switch_between_owner_and_admin_ops(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", chrono::Utc::now())
+        .await
+        .unwrap();
+
+    let owner = login(&pool, seashift::seed::DEMO.owner_email, "rahasia123").await;
+    assert_eq!(owner.status, StatusCode::OK);
+    assert_eq!(owner.body["operator"]["is_demo"], true);
+
+    let as_admin = call(
+        &pool,
+        "POST",
+        "/api/auth/demo-switch",
+        owner.cookie(),
+        json!({"role": "admin_ops"}),
+    )
+    .await;
+    assert_eq!(as_admin.status, StatusCode::OK);
+    assert_eq!(as_admin.body["user"]["role"], "admin_ops");
+    assert_eq!(as_admin.body["user"]["email"], seashift::seed::DEMO.admin_email);
+    assert_eq!(as_admin.body["operator"]["is_demo"], true);
+    let admin_cookie = as_admin.cookie();
+
+    let me = call(&pool, "GET", "/api/me", admin_cookie, Value::Null).await;
+    assert_eq!(me.body["user"]["role"], "admin_ops");
+    let forbidden = call(&pool, "POST", "/api/invitations", admin_cookie, Value::Null).await;
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+
+    let back_to_owner = call(
+        &pool,
+        "POST",
+        "/api/auth/demo-switch",
+        admin_cookie,
+        json!({"role": "owner"}),
+    )
+    .await;
+    assert_eq!(back_to_owner.status, StatusCode::OK);
+    assert_eq!(back_to_owner.body["user"]["role"], "owner");
+    assert_eq!(back_to_owner.body["user"]["email"], seashift::seed::DEMO.owner_email);
+
+    let allowed = call(
+        &pool,
+        "POST",
+        "/api/invitations",
+        back_to_owner.cookie(),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(allowed.status, StatusCode::CREATED);
+
+    let invalid = call(
+        &pool,
+        "POST",
+        "/api/auth/demo-switch",
+        back_to_owner.cookie(),
+        json!({"role": "peserta"}),
+    )
+    .await;
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid.body["error"]["code"], "invalid_input");
+}
+
+#[sqlx::test]
+async fn demo_switch_is_forbidden_for_other_operators_and_anonymous(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", chrono::Utc::now())
+        .await
+        .unwrap();
+
+    let owner = register(&pool, "budi@weh.id", "Weh Dive").await;
+    assert_eq!(owner.body["operator"]["is_demo"], false);
+    let token = invite(&pool, owner.cookie()).await;
+    let admin = join(&pool, &token, "ani@weh.id").await;
+    assert_eq!(admin.body["operator"]["is_demo"], false);
+
+    let owner_switch = call(
+        &pool,
+        "POST",
+        "/api/auth/demo-switch",
+        owner.cookie(),
+        json!({"role": "admin_ops"}),
+    )
+    .await;
+    assert_eq!(owner_switch.status, StatusCode::FORBIDDEN);
+    assert_eq!(owner_switch.body["error"]["code"], "demo_only");
+    assert!(owner_switch.set_cookie.is_none());
+
+    let admin_escalate = call(
+        &pool,
+        "POST",
+        "/api/auth/demo-switch",
+        admin.cookie(),
+        json!({"role": "owner"}),
+    )
+    .await;
+    assert_eq!(admin_escalate.status, StatusCode::FORBIDDEN);
+    assert_eq!(admin_escalate.body["error"]["code"], "demo_only");
+    assert!(admin_escalate.set_cookie.is_none());
+
+    let still_admin = call(&pool, "GET", "/api/me", admin.cookie(), Value::Null).await;
+    assert_eq!(still_admin.body["user"]["role"], "admin_ops");
+    assert_eq!(still_admin.body["operator"]["name"], "Weh Dive");
+
+    let anon = call(
+        &pool,
+        "POST",
+        "/api/auth/demo-switch",
+        "",
+        json!({"role": "owner"}),
+    )
+    .await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test]
+async fn deleted_demo_user_cannot_escalate_via_demo_switch(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", chrono::Utc::now())
+        .await
+        .unwrap();
+
+    let demo_owner = login(&pool, seashift::seed::DEMO.owner_email, "rahasia123").await;
+    let invite_token = invite(&pool, demo_owner.cookie()).await;
+    let temp_admin = join(&pool, &invite_token, "temp@demo.seashift.test").await;
+    assert_eq!(temp_admin.status, StatusCode::CREATED);
+
+    // Reset malam menghapus Admin Ops undangan di Operator demo.
+    seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", chrono::Utc::now())
+        .await
+        .unwrap();
+
+    let res = call(
+        &pool,
+        "POST",
+        "/api/auth/demo-switch",
+        temp_admin.cookie(),
+        json!({"role": "owner"}),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    assert!(res.set_cookie.is_none());
+}
