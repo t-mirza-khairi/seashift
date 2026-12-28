@@ -11,7 +11,7 @@
   const links: [string, DashboardIconName, string][] = [
     ["dashboard", "dashboard", "Beranda"],
     ["daftar-trip", "ship", "Trip"],
-    ["pusat-ai", "agent", "PakCek AI AI"],
+    ["pusat-ai", "agent", "AI Agent"],
   ];
 </script>
 
