@@ -1019,3 +1019,4 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/Choice' }
             - { type: 'null' }
+        is_default: { type: boolean, description: Bernilai true hanya jika pilihan diisi oleh Pilihan Bawaan saat tenggat }

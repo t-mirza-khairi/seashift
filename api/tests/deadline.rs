@@ -14,7 +14,7 @@ use seashift::{
     deadline::{run_due, run_worker},
     trace::{CaseStatus, TraceEvent, TraceHub},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 use tower::ServiceExt;
 
@@ -204,6 +204,16 @@ async fn deadline_applies_default_choice_and_finishes_case(pool: PgPool) {
     assert_eq!(outcomes(&pool, case_id).await, expected);
     assert_eq!(choose(&pool, &budi, "refund").await, StatusCode::GONE);
     assert_eq!(outcomes(&pool, case_id).await, expected);
+
+    let rina_view = call(&pool, "GET", &format!("/api/opsi/{rina}"), "", Value::Null).await;
+    assert_eq!(rina_view.status, StatusCode::OK);
+    assert_eq!(rina_view.body["current_choice"], "refund");
+    assert_eq!(rina_view.body["is_default"], false);
+
+    let budi_view = call(&pool, "GET", &format!("/api/opsi/{budi}"), "", Value::Null).await;
+    assert_eq!(budi_view.status, StatusCode::OK);
+    assert_eq!(budi_view.body["current_choice"], "voucher");
+    assert_eq!(budi_view.body["is_default"], true);
 }
 
 #[sqlx::test]

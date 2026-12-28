@@ -191,12 +191,13 @@ struct LinkRow {
     voucher_amount: i64,
     expires_at: DateTime<Utc>,
     choice: Option<ParticipantChoice>,
+    is_default: bool,
 }
 
 pub async fn view(pool: &PgPool, token: &str) -> Result<Value, OptionLinkError> {
     let row: LinkRow = sqlx::query_as(
         "SELECT p.name, o.kind, o.new_departure_at, l.allowed_choices, l.refund_amount,
-                l.voucher_amount, l.expires_at, l.choice
+                l.voucher_amount, l.expires_at, l.choice, l.is_default
          FROM option_links l
          JOIN participants p ON p.operator_id = l.operator_id AND p.id = l.participant_id
          JOIN case_trips ct ON ct.operator_id = l.operator_id AND ct.case_id = l.case_id AND ct.trip_id = p.trip_id
@@ -215,6 +216,7 @@ pub async fn view(pool: &PgPool, token: &str) -> Result<Value, OptionLinkError> 
         "voucher_amount": row.voucher_amount,
         "deadline": row.expires_at,
         "current_choice": row.choice,
+        "is_default": row.is_default,
     }))
 }
 
