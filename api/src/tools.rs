@@ -356,13 +356,12 @@ impl AgentTools {
         let mut items: Vec<Value> = Vec::new();
         // shortcut: dua query per tanggal (maks 30), gabungkan jika data Operator membesar.
         for w in windows {
+            // Geser Trip ke tanggal calon, jam keberangkatannya tetap.
             trip.departure_at += w.date - wib_date(trip.departure_at);
-            // Bukan w.wave_max_m: tanpa peringatan nilainya bawaan 1,25 m, bukan syarat Kapal.
-            let min_wave_m = required_wave_m(&trip, warnings);
-            let spare = self
-                .find_spare_vessels_for_operator(operator_id, w.date, min_wave_m, min_capacity)
-                .await?;
-            if spare.iter().any(|v| v.vessel_id == trip.vessel_id) {
+            if self
+                .trip_vessel_is_free(operator_id, &trip, warnings, min_capacity)
+                .await?
+            {
                 items.push(json!({
                     "date": w.date.format("%Y-%m-%d").to_string(),
                     "wave_max_m": w.wave_max_m
@@ -375,6 +374,25 @@ impl AgentTools {
             result_summary: format!("{} tanggal tidak terdampak dan Kapal kosong", items.len()),
             output: json!({"windows": items}),
         })
+    }
+
+    /// Dipakai saat menawarkan tanggal dan saat memvalidasi `postpone`, supaya syaratnya sama.
+    async fn trip_vessel_is_free(
+        &self,
+        operator_id: Uuid,
+        trip: &Trip,
+        warnings: &[Warning],
+        min_capacity: i32,
+    ) -> Result<bool, String> {
+        let spare = self
+            .find_spare_vessels_for_operator(
+                operator_id,
+                wib_date(trip.departure_at),
+                required_wave_m(trip, warnings),
+                min_capacity,
+            )
+            .await?;
+        Ok(spare.iter().any(|v| v.vessel_id == trip.vessel_id))
     }
 
     async fn find_spare_vessels_for_operator(
@@ -748,17 +766,11 @@ impl AgentTools {
                     return Err("waktu keberangkatan tunda masih terdampak Pemicu".into());
                 }
 
-                let min_wave_m = required_wave_m(&postponed, warnings);
                 let min_capacity = self.count_trip_participants(operator_id, trip_id).await?;
-                let spare = self
-                    .find_spare_vessels_for_operator(
-                        operator_id,
-                        target_date,
-                        min_wave_m,
-                        min_capacity,
-                    )
-                    .await?;
-                if !spare.iter().any(|v| v.vessel_id == postponed.vessel_id) {
+                if !self
+                    .trip_vessel_is_free(operator_id, &postponed, warnings, min_capacity)
+                    .await?
+                {
                     return Err("Kapal Trip tidak kosong pada tanggal tunda".into());
                 }
 

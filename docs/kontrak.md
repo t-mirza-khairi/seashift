@@ -83,7 +83,7 @@ Semua angka dihitung kode. Semua query dibatasi `operator_id` Kasus; agen tidak 
 | Tool | Input | Output |
 |---|---|---|
 | `find_affected_trips` | `{"horizon_hours":72}` | `{"trips":[{"trip_id","departure_at","vessel_id","reason":"wave"\|"notice_destination"\|"notice_vessel_type","wave_max_m":2.5,"vessel_max_wave_m":1.5}]}` |
-| `find_weather_window` | `{"trip_id","search_days":7}` | `{"windows":[{"date":"2027-01-12","wave_max_m":1.25}]}` (hanya tanggal saat Kapal Trip kosong; `[]` kalau tidak ada) |
+| `find_weather_window` | `{"trip_id","search_days":7}` | `{"windows":[{"date":"2027-01-12","wave_max_m":1.25}]}` (hanya tanggal saat Kapal Trip kosong dan muat semua Peserta; `[]` kalau tidak ada) |
 | `check_spare_vessels` | `{"date":"2027-01-10","min_wave_m":2.5,"min_capacity":12}` | `{"vessels":[{"vessel_id","name","max_wave_m":3.0,"capacity":20}]}` |
 | `list_alternative_routes` | `{"trip_id"}` | `{"routes":[{"route_id","name":"Rubiah–Iboih","extra_cost":150000}]}` (hanya Rute yang tidak terdampak) |
 | `simulate_cash` | `{"trip_id","option":{"kind":"postpone","new_departure_at":"…"}}` | `{"all_join":{"held":…,"out":…,"vendor_lost":…},"all_refund":{…},"mixed":{…},"per_participant":[{"participant_id","allowed_choices","refund_amount","voucher_amount"}]}` |
