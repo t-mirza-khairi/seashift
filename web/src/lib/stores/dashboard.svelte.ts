@@ -39,6 +39,9 @@ import type {
   WeatherSlide,
 } from "../types/dashboard";
 
+// Sama dengan HORIZON_HOURS di api/src/affected.rs.
+const HORIZON_MS = 72 * 60 * 60 * 1000;
+
 function caseIcon(kind: TriggerKind): "storm" | "document" | "waves" {
   if (kind === "storm_simulation") return "storm";
   if (kind === "sailing_notice") return "document";
@@ -197,8 +200,14 @@ export function createDashboardResource(): DashboardResource {
           .filter((d): d is Destination => Boolean(d));
         const areaNames = tripDests.map((d) => resolveSeaAreaName(d.sea_area_code));
         const worst = weather ? findWorstWarning(weather.warnings, areaNames) : null;
+        const untilDeparture = Date.parse(trip.departure_at) - now.getTime();
+        // shortcut: masa berlaku peringatan dan Maklumat belum dicek, ganti saat API mengirim status terdampak.
         const affected =
-          worst !== null && vessel !== undefined && worst.wave_max_m > vessel.max_wave_m;
+          untilDeparture >= 0 &&
+          untilDeparture <= HORIZON_MS &&
+          worst !== null &&
+          vessel !== undefined &&
+          worst.wave_max_m > vessel.max_wave_m;
 
         return {
           id: trip.id,
