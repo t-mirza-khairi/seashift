@@ -1,10 +1,10 @@
 use chrono::{DateTime, NaiveDateTime, Utc, TimeDelta};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use sqlx::{PgPool, types::Uuid};
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Warning {
     pub sea_area_name: String,
     pub category: String,
@@ -36,8 +36,8 @@ fn to_utc(local: &str, time_zone: &str) -> Result<DateTime<Utc>, String> {
 }
 
 #[derive(Deserialize)]
-struct Region {
-    data: RegionData,
+struct WaveWarningResponse {
+    regions: HashMap<String, RegionData>,
 }
 
 #[derive(Deserialize)]
@@ -45,32 +45,42 @@ struct RegionData {
     valid_from: String,
     valid_until: String,
     time_zone: String,
-    warning: HashMap<String, Vec<String>>
+    warning: HashMap<String, Vec<WarningArea>>,
+}
+
+#[derive(Deserialize)]
+struct WarningArea {
+    id: String,
 }
 
 pub fn parse_warnings(raw: &Value) -> Result<Vec<Warning>, String> {
-    let regions = HashMap::<String, Region>::deserialize(raw)
+    let parsed = WaveWarningResponse::deserialize(raw)
         .map_err(|e| format!("bentuk response BMKG berubah: {e}"))?;
 
     let mut warnings = Vec::new();
-    for (region, Region { data}) in regions {
+    for (region, data) in parsed.regions {
         let valid_from = to_utc(&data.valid_from, &data.time_zone)?;
         let valid_until = to_utc(&data.valid_until, &data.time_zone)?;
         if valid_from >= valid_until {
             return Err(format!("{region}: valid_from tidak lebih awal dari valid_until"));
         }
 
-        for (category, names) in data.warning {
+        for (category, areas) in data.warning {
             let wave_max_m = wave_max_m(&category)
                 .ok_or_else(|| format!("{region}: kategori tidak dikenal: {category}"))?;
 
-            for name in names {
-                let sea_area_name = name.trim().to_string();
+            for area in areas {
+                let sea_area_name = area.id.trim().to_string();
                 if sea_area_name.is_empty() {
-                    return Err(format!("{region}: nama Perairan kosong"))
+                    return Err(format!("{region}: nama Perairan kosong"));
                 }
-                warnings.push(Warning {sea_area_name, category: category.clone(),
-                wave_max_m, valid_from, valid_until});
+                warnings.push(Warning {
+                    sea_area_name,
+                    category: category.clone(),
+                    wave_max_m,
+                    valid_from,
+                    valid_until,
+                });
             }
         }
     }
@@ -81,7 +91,8 @@ pub trait WeatherSource {
     fn fetch(&self) -> impl Future<Output = Result<Value, String>> + Send;
 }
 
-const BMKG_WARNINGS_URL: &str = "https://maritim.bmkg.go.id/api/data/warnings";
+const BMKG_WARNINGS_URL: &str =
+    "https://dataweb.bmkg.go.id/maritim/fisp/multi-api/wave-warning.json";
 
 pub struct BmkgSource;
 

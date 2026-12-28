@@ -17,10 +17,13 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 
 fn sabang_bmkg(category: &str) -> Value {
-    let warning = std::collections::HashMap::from([(category, vec!["Perairan Sabang Banda Aceh"])]);
+    let warning = std::collections::HashMap::from([(
+        category,
+        vec![json!({ "code": "P.A.04", "id": "Perairan Sabang Banda Aceh" })],
+    )]);
     json!({
-        "aceh": {
-            "data": {
+        "regions": {
+            "Aceh": {
                 "valid_from": "2027-01-10T07:00",
                 "valid_until": "2027-01-13T07:00",
                 "time_zone": "WIB",

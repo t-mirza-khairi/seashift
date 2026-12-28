@@ -147,15 +147,43 @@ pub fn parse_notice_response(
     Ok(parsed)
 }
 
+#[derive(Debug)]
+pub(crate) enum UploadNoticeError {
+    InvalidInput(String),
+    Upstream(String),
+    Internal(String),
+}
+
+impl std::fmt::Display for UploadNoticeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidInput(msg) | Self::Upstream(msg) | Self::Internal(msg) => f.write_str(msg),
+        }
+    }
+}
+
 pub async fn read_and_save_notice(
     pool: &PgPool,
-    store: &impl ObjectStore,
+    store: &(impl ObjectStore + ?Sized),
     llm: &impl LlmClient,
     operator_id: Uuid,
     media_type: &str,
     bytes: Vec<u8>,
 ) -> Result<SailingNotice, String> {
-    let ext = validate_attachment(media_type, &bytes)?;
+    read_and_save_notice_typed(pool, store, llm, operator_id, media_type, bytes)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) async fn read_and_save_notice_typed(
+    pool: &PgPool,
+    store: &(impl ObjectStore + ?Sized),
+    llm: &impl LlmClient,
+    operator_id: Uuid,
+    media_type: &str,
+    bytes: Vec<u8>,
+) -> Result<SailingNotice, UploadNoticeError> {
+    let ext = validate_attachment(media_type, &bytes).map_err(UploadNoticeError::InvalidInput)?;
 
     let destinations: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, name FROM destinations WHERE operator_id = $1 ORDER BY name ASC",
@@ -163,7 +191,7 @@ pub async fn read_and_save_notice(
     .bind(operator_id)
     .fetch_all(pool)
     .await
-    .map_err(|e| format!("gagal memuat Destinasi Operator: {e}"))?;
+    .map_err(|e| UploadNoticeError::Internal(format!("gagal memuat Destinasi Operator: {e}")))?;
 
     let allowed: HashSet<Uuid> = destinations.iter().map(|(id, _)| *id).collect();
     let dest_list = destinations
@@ -181,14 +209,17 @@ pub async fn read_and_save_notice(
         },
     ];
 
-    let res = llm.chat(&messages, &[]).await?;
-    let raw = res.content.as_deref().ok_or("response vision kosong")?;
-    let parsed = parse_notice_response(raw, &allowed)?;
+    let res = llm.chat(&messages, &[]).await.map_err(UploadNoticeError::Upstream)?;
+    let raw = res
+        .content
+        .as_deref()
+        .ok_or_else(|| UploadNoticeError::Upstream("response vision kosong".into()))?;
+    let parsed = parse_notice_response(raw, &allowed).map_err(UploadNoticeError::InvalidInput)?;
 
     let id = Uuid::new_v4();
     let file_path = storage::put_notice(store, operator_id, id, ext, bytes)
         .await
-        .map_err(|e| format!("gagal simpan berkas Maklumat: {e}"))?;
+        .map_err(|e| UploadNoticeError::Internal(format!("gagal simpan berkas Maklumat: {e}")))?;
 
     sqlx::query(
         "INSERT INTO sailing_notices
@@ -206,7 +237,7 @@ pub async fn read_and_save_notice(
     .bind(parsed.confidence)
     .execute(pool)
     .await
-    .map_err(|e| format!("gagal simpan draf Maklumat: {e}"))?;
+    .map_err(|e| UploadNoticeError::Internal(format!("gagal simpan draf Maklumat: {e}")))?;
 
     Ok(SailingNotice { id, operator_id, file_path, status: "read".into(), parsed })
 }

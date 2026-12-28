@@ -28,7 +28,7 @@ fn parse_id(id: RowId) -> Result<Uuid, Response> {
 }
 
 /// Tautan yang membuka WhatsApp dengan teks terisi; tombol kirim tetap ditekan manusia.
-fn wa_url(whatsapp: &str, body: &str) -> Result<String, Response> {
+pub(crate) fn wa_url(whatsapp: &str, body: &str) -> Result<String, Response> {
     let url =
         reqwest::Url::parse_with_params(&format!("https://wa.me/{whatsapp}"), &[("text", body)])
             .map_err(internal)?;

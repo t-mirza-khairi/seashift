@@ -71,10 +71,13 @@ async fn seed_snapshot_window(
     from_wib: &str,
     until_wib: &str,
 ) -> Uuid {
-    let warning = std::collections::HashMap::from([(category, vec![SABANG])]);
+    let warning = std::collections::HashMap::from([(
+        category,
+        vec![json!({ "code": "P.A.04", "id": SABANG })],
+    )]);
     let raw = json!({
-        "aceh": {
-            "data": {
+        "regions": {
+            "Aceh": {
                 "valid_from": from_wib,
                 "valid_until": until_wib,
                 "time_zone": "WIB",

@@ -29,7 +29,7 @@ Status: **revisi 3, menunggu persetujuan keempat role** (revisi 2 sudah disetuju
 | `weather_snapshots` *(global)* | id, fetched_at, ok (bool), raw (jsonb) |
 | `weather_warnings` *(global)* | snapshot_id, sea_area_name, category (`sedang`/`tinggi`/`sangat_tinggi`/`ekstrem`), wave_max_m, valid_from, valid_until |
 | `sailing_notices` | id, **operator_id**, file_path, status (`read`/`confirmed`), closed_destination_ids, closed_vessel_types, valid_from, valid_until, confirmed_by |
-| `triggers` | id, **operator_id**, kind (`bmkg_warning`/`sailing_notice`/`storm_simulation`), snapshot_id, notice_id, created_at |
+| `triggers` | id, **operator_id**, kind (`bmkg_warning`/`sailing_notice`/`storm_simulation`), snapshot_id, notice_id, simulated_warnings (jsonb), created_at |
 | `cases` | id, **operator_id**, trigger_id, status, rejection_count, rejection_note, response_deadline, submitted_by, approved_by, approved_at, message_template (nullable) |
 | `case_trips` | case_id, trip_id, **operator_id**, active (bool), decision_option_id (nullable), decided_by, decided_at; **unique index (trip_id) WHERE active** |
 | `trip_options` | id, **operator_id**, case_id, trip_id, kind (`postpone`/`swap_vessel`/`reroute`/`cancel`), new_departure_at, new_vessel_id, new_route_id, cash_simulation (jsonb), summary |
@@ -116,7 +116,7 @@ Endpoint tidak lagi ditulis di dokumen ini, hanya di `docs/openapi.yml`. Akibatn
 
 ## 6. Perubahan revisi 3 (issue #16)
 
-Respons peringatan BMKG (`maritim.bmkg.go.id/api/data/warnings`) ternyata hanya berisi nama Perairan, tanpa kode, dan waktunya ditulis tanpa offset dengan zona terpisah (`WIB`/`WITA`/`WIT`).
+Respons peringatan BMKG (`dataweb.bmkg.go.id/maritim/fisp/multi-api/wave-warning.json`, sebelumnya `maritim.bmkg.go.id/api/data/warnings`) menyimpan nama Perairan di field `id` (field `code` masih bisa `null`) dan waktunya ditulis tanpa offset dengan zona terpisah (`WIB`/`WITA`/`WIT`).
 
 | Bagian | Revisi 2 | Revisi 3 |
 |---|---|---|

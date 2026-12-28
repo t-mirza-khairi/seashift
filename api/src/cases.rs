@@ -1,11 +1,22 @@
 use std::collections::HashMap;
 
+use axum::{
+    Json,
+    extract::{Path, State, rejection::PathRejection},
+    http::StatusCode,
+    response::Response,
+};
 use chrono::{DateTime, TimeDelta, Utc};
+use serde::Serialize;
+use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Uuid};
 
 use crate::{
+    AppState,
     affected::{self, Destination, HORIZON_HOURS, SailingNotice, Trip},
     agent::{self, LlmClient, RunOutcome, ToolExecutor},
+    api_error, followup, internal,
+    session::SessionUser,
     trace::CaseStatus,
     weather::Warning,
 };
@@ -265,15 +276,19 @@ async fn open_case_in_tx(
             .fetch_optional(&mut *tx)
             .await?
         }
-        TriggerSource::StormSimulation => Some(
-            sqlx::query_scalar(
-                "INSERT INTO triggers (operator_id, kind)
-             VALUES ($1, 'storm_simulation') RETURNING id",
+        TriggerSource::StormSimulation => {
+            let serialized = serde_json::to_value(warnings).unwrap_or_else(|_| serde_json::json!([]));
+            Some(
+                sqlx::query_scalar(
+                    "INSERT INTO triggers (operator_id, kind, simulated_warnings)
+                 VALUES ($1, 'storm_simulation', $2) RETURNING id",
+                )
+                .bind(operator_id)
+                .bind(serialized)
+                .fetch_one(&mut *tx)
+                .await?,
             )
-            .bind(operator_id)
-            .fetch_one(&mut *tx)
-            .await?,
-        ),
+        }
         TriggerSource::SailingNotice(notice_id) => Some(
             sqlx::query_scalar(
                 "INSERT INTO triggers (operator_id, kind, notice_id)
@@ -496,6 +511,26 @@ pub async fn open_case_for_simulation(
     .await
 }
 
+pub(crate) async fn all_active_trips_have_options(
+    pool: &PgPool,
+    operator_id: Uuid,
+    case_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) > 0 AND bool_and(EXISTS (
+             SELECT 1 FROM trip_options o
+             WHERE o.operator_id = ct.operator_id
+               AND o.case_id = ct.case_id
+               AND o.trip_id = ct.trip_id))
+         FROM case_trips ct
+         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_one(pool)
+    .await
+}
+
 pub async fn redraft_on_trigger(
     pool: &PgPool,
     llm: &impl LlmClient,
@@ -517,15 +552,7 @@ pub async fn redraft_on_trigger(
     let prompt = "Ada Pemicu baru sebelum Kasus ini disetujui Owner. Cek ulang Trip Terdampak dengan find_affected_trips, susun ulang Opsi Trip beserta Simulasi Kasnya, lalu simpan dengan submit_for_approval.";
     let outcome = agent::run_agent(pool, llm, tools, operator_id, case_id, prompt).await?;
 
-    let complete: bool = sqlx::query_scalar(
-        "SELECT count(*) > 0 AND bool_and(EXISTS (
-             SELECT 1 FROM trip_options o
-             WHERE o.operator_id = ct.operator_id AND o.case_id = ct.case_id AND o.trip_id = ct.trip_id))
-         FROM case_trips ct
-         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active",
-    )
-    .bind(operator_id).bind(case_id)
-    .fetch_one(pool).await?;
+    let complete = all_active_trips_have_options(pool, operator_id, case_id).await?;
 
     if !matches!(outcome, RunOutcome::Done { .. }) || !complete {
         sqlx::query(
@@ -540,4 +567,176 @@ pub async fn redraft_on_trigger(
         return Ok(CaseStatus::NeedsManualHandling);
     }
     Ok(CaseStatus::Draft)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct CaseSummary {
+    id: Uuid,
+    status: CaseStatus,
+    trigger_kind: String,
+    trip_count: i64,
+    created_at: DateTime<Utc>,
+}
+
+pub async fn list_cases(
+    State(state): State<AppState>,
+    user: SessionUser,
+) -> Result<Json<Vec<CaseSummary>>, Response> {
+    let rows: Vec<CaseSummary> = sqlx::query_as(
+        "SELECT c.id, c.status, t.kind AS trigger_kind,
+                COUNT(ct.trip_id) FILTER (WHERE ct.active) AS trip_count,
+                c.created_at
+         FROM cases c
+         JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
+         LEFT JOIN case_trips ct ON ct.operator_id = c.operator_id AND ct.case_id = c.id
+         WHERE c.operator_id = $1
+         GROUP BY c.id, c.status, t.kind, c.created_at
+         ORDER BY c.created_at DESC, c.id DESC",
+    )
+    .bind(user.operator_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal)?;
+    Ok(Json(rows))
+}
+
+#[derive(Serialize)]
+pub struct CaseDetail {
+    id: Uuid,
+    status: CaseStatus,
+    response_deadline: Option<DateTime<Utc>>,
+    trips: Vec<CaseTripDetail>,
+    messages: Vec<Value>,
+}
+
+#[derive(Serialize)]
+struct CaseTripDetail {
+    trip_id: Uuid,
+    departure_at: DateTime<Utc>,
+    options: Vec<TripOptionOut>,
+    decision: Option<Uuid>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct TripOptionOut {
+    id: Uuid,
+    #[serde(skip_serializing)]
+    trip_id: Uuid,
+    kind: String,
+    summary: String,
+    new_departure_at: Option<DateTime<Utc>>,
+    new_vessel_id: Option<Uuid>,
+    new_route_id: Option<Uuid>,
+    cash_simulation: Value,
+}
+
+#[derive(sqlx::FromRow)]
+struct CaseOutboxRow {
+    id: Uuid,
+    participant_name: String,
+    kind: String,
+    whatsapp: String,
+    body: String,
+    sent_at: Option<DateTime<Utc>>,
+}
+
+pub async fn get_case(
+    State(state): State<AppState>,
+    user: SessionUser,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<CaseDetail>, Response> {
+    let Path(case_id) =
+        id.map_err(|_| api_error(StatusCode::NOT_FOUND, "not_found", "Kasus tidak ditemukan"))?;
+
+    let header: Option<(CaseStatus, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT status, response_deadline FROM cases WHERE operator_id = $1 AND id = $2",
+    )
+    .bind(user.operator_id)
+    .bind(case_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    let Some((status, response_deadline)) = header else {
+        return Err(api_error(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "Kasus tidak ditemukan",
+        ));
+    };
+
+    let trip_rows: Vec<(Uuid, DateTime<Utc>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT ct.trip_id, t.departure_at, ct.decision_option_id
+         FROM case_trips ct
+         JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
+         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active
+         ORDER BY t.departure_at ASC, ct.trip_id ASC",
+    )
+    .bind(user.operator_id)
+    .bind(case_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    let option_rows: Vec<TripOptionOut> = sqlx::query_as(
+        "SELECT id, trip_id, kind, summary, new_departure_at, new_vessel_id, new_route_id, cash_simulation
+         FROM trip_options
+         WHERE operator_id = $1 AND case_id = $2
+         ORDER BY id ASC",
+    )
+    .bind(user.operator_id)
+    .bind(case_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    let mut options_by_trip: HashMap<Uuid, Vec<TripOptionOut>> = HashMap::new();
+    for opt in option_rows {
+        options_by_trip.entry(opt.trip_id).or_default().push(opt);
+    }
+
+    let trips = trip_rows
+        .into_iter()
+        .map(|(trip_id, departure_at, decision)| CaseTripDetail {
+            trip_id,
+            departure_at,
+            options: options_by_trip.remove(&trip_id).unwrap_or_default(),
+            decision,
+        })
+        .collect();
+
+    let outbox_rows: Vec<CaseOutboxRow> = sqlx::query_as(
+        "SELECT m.id, p.name AS participant_name, m.kind, m.whatsapp, m.body, m.sent_at
+         FROM outbox_messages m
+         JOIN participants p ON p.operator_id = m.operator_id AND p.id = m.participant_id
+         WHERE m.operator_id = $1 AND m.case_id = $2
+         ORDER BY m.sent_at IS NOT NULL, p.name, m.id",
+    )
+    .bind(user.operator_id)
+    .bind(case_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    let messages = outbox_rows
+        .into_iter()
+        .map(|row| {
+            Ok(json!({
+                "id": row.id,
+                "participant_name": row.participant_name,
+                "kind": row.kind,
+                "wa_url": followup::wa_url(&row.whatsapp, &row.body)?,
+                "body": row.body,
+                "sent_at": row.sent_at,
+            }))
+        })
+        .collect::<Result<_, Response>>()?;
+
+    Ok(Json(CaseDetail {
+        id: case_id,
+        status,
+        response_deadline,
+        trips,
+        messages,
+    }))
 }

@@ -141,11 +141,11 @@ async fn seed_trip_a(pool: &PgPool, budi_return_date: Option<NaiveDate>) -> Trip
             .unwrap();
     let foreign_vessel_id = add_vessel(pool, other_op, "KM Asing", "cabin", 20, 4.0).await;
 
-    let raw = json!({"aceh": {"data": {
+    let raw = json!({"regions": {"Aceh": {
         "valid_from": "2027-01-10T07:00",
         "valid_until": "2027-01-12T07:00",
         "time_zone": "WIB",
-        "warning": {"sedang": [SABANG]}
+        "warning": {"sedang": [{"code": "P.A.04", "id": SABANG}]}
     }}});
     let snapshot_id = poll(pool, &FixtureSource(Ok(raw)))
         .await
