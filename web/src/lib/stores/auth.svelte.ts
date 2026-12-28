@@ -1,9 +1,11 @@
 import {
+  demoSwitch as apiDemoSwitch,
   getMe,
   login as apiLogin,
   logout as apiLogout,
   type AuthSession,
   type LoginPayload,
+  type UserRole,
 } from "../api/auth";
 import {
   register as apiRegister,
@@ -81,6 +83,13 @@ class AuthStore {
       this.initialized = true;
       this.loading = false;
     }
+  }
+
+  async switchDemoRole(role: UserRole): Promise<AuthSession> {
+    const nextSession = await apiDemoSwitch(role);
+    this.session = nextSession;
+    this.initialized = true;
+    return nextSession;
   }
 
   clear(): void {

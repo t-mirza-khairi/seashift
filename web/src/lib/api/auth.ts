@@ -11,6 +11,7 @@ export interface AuthUser {
 export interface AuthOperator {
   id: string;
   name: string;
+  is_demo?: boolean;
 }
 
 export interface AuthSession {
@@ -50,5 +51,12 @@ export async function getMe(signal?: AbortSignal): Promise<AuthSession | null> {
 export async function logout(): Promise<void> {
   await apiRequest<void>("/api/auth/logout", {
     method: "POST",
+  });
+}
+
+export async function demoSwitch(role: UserRole): Promise<AuthSession> {
+  return apiRequest<AuthSession>("/api/auth/demo-switch", {
+    method: "POST",
+    body: { role },
   });
 }

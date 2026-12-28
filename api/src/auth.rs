@@ -54,6 +54,12 @@ pub struct JoinBody {
     password: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemoSwitchBody {
+    role: Role,
+}
+
 pub async fn register(
     State(state): State<AppState>,
     session: Session,
@@ -131,6 +137,57 @@ pub async fn me(
     load_me(&state, user).await
 }
 
+pub async fn demo_switch(
+    State(state): State<AppState>,
+    session: Session,
+    user: SessionUser,
+    body: JsonBody<DemoSwitchBody>,
+) -> Result<Response, Response> {
+    if user.operator_id != crate::seed::DEMO.id {
+        return Err(api_error(
+            StatusCode::FORBIDDEN,
+            "demo_only",
+            "berpindah peran hanya tersedia di Operator demo",
+        ));
+    }
+    // Pastikan pengguna sesi masih ada di DB (mis. undangan Admin Ops yang dihapus reset malam).
+    let tenant = Tenant::new(state.pool.clone(), user.operator_id);
+    if tenant.find_user(user.user_id).await.map_err(internal)?.is_none() {
+        return Err(api_error(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "sesi login diperlukan",
+        ));
+    }
+    let Json(body) = body.map_err(|_| invalid_input("peran tidak valid"))?;
+    let email = match body.role {
+        Role::Owner => crate::seed::DEMO.owner_email,
+        Role::AdminOps => crate::seed::DEMO.admin_email,
+    };
+    let target_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE operator_id = $1 AND email = $2 AND role = $3",
+    )
+    .bind(crate::seed::DEMO.id)
+    .bind(email)
+    .bind(body.role)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal)?;
+    let Some(user_id) = target_id else {
+        return Err(api_error(
+            StatusCode::NOT_FOUND,
+            "demo_account_missing",
+            "akun demo untuk peran tersebut belum tersedia",
+        ));
+    };
+    let next = SessionUser {
+        user_id,
+        operator_id: crate::seed::DEMO.id,
+        role: body.role,
+    };
+    Ok(sign_in(&state, &session, next).await?.into_response())
+}
+
 pub async fn invite(
     State(state): State<AppState>,
     user: SessionUser,
@@ -204,7 +261,11 @@ async fn load_me(state: &AppState, user: SessionUser) -> Result<Json<Value>, Res
     let operator = tenant.operator().await.map_err(internal)?;
     Ok(Json(json!({
         "user": {"id": found.id, "email": found.email, "role": found.role},
-        "operator": {"id": operator.id, "name": operator.name},
+        "operator": {
+            "id": operator.id,
+            "name": operator.name,
+            "is_demo": operator.id == crate::seed::DEMO.id,
+        },
     })))
 }
 

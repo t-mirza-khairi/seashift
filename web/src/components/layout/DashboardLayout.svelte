@@ -20,6 +20,7 @@
     notifications = [],
     onNavigate,
     onLogout,
+    demoBar,
   }: {
     children: Snippet;
     session: AuthSession | null;
@@ -31,6 +32,7 @@
     notifications?: NotificationItem[];
     onNavigate: (path: string) => void;
     onLogout?: () => void;
+    demoBar?: Snippet;
   } = $props();
 
   const desktop = new MediaQuery("(min-width: 1024px)");
@@ -91,6 +93,7 @@
     onToggle={toggle}
     onNavigate={navigate}
   />
+  {@render demoBar?.()}
   <main bind:this={main} tabindex="-1">
     {@render children()}
   </main>

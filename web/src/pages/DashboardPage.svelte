@@ -20,17 +20,25 @@
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Card from "../components/ui/Card.svelte";
+  import type { Snippet } from "svelte";
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { activeRoute, dashboard, home, navigation, routes, settings, follow } from "../lib/config/navigation";
   import { createWeatherResource } from "../lib/stores/weather.svelte";
   import { createDashboardResource } from "../lib/stores/dashboard.svelte";
   import type { OverviewData, WeatherCardData } from "../lib/types/dashboard";
 
-  let { path, onNavigate, session = null, onLogout }: {
+  let {
+    path,
+    onNavigate,
+    session = null,
+    onLogout,
+    demoBar,
+  }: {
     path: string;
     onNavigate: (path: string) => void;
     session?: AuthSession | null;
     onLogout?: () => void;
+    demoBar?: Snippet;
   } = $props();
 
   const live = $derived(session !== null);
@@ -186,6 +194,7 @@
   {searchEntries}
   {notifications}
   {onLogout}
+  {demoBar}
   onNavigate={go}
 >
   <!-- Di dalam layout agar token warna .ss-dashboard berlaku untuk dialog. -->
