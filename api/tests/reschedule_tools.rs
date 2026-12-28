@@ -239,6 +239,7 @@ async fn trip_a_swaps_to_spare_vessel_with_higher_wave_limit(pool: PgPool) {
     .unwrap();
     assert_eq!(outputs[0]["trips"][0]["reason"], json!("wave"));
     assert_eq!(outputs[0]["trips"][0]["wave_max_m"], json!(2.5));
+    assert_eq!(outputs[0]["trips"][0]["participant_count"], json!(2));
     assert_eq!(
         outputs[1],
         json!({"vessels": [{

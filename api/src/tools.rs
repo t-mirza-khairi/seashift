@@ -257,10 +257,13 @@ impl AgentTools {
             )
             .collect();
 
-        let items: Vec<Value> = affected::find_affected_trips(&trips, warnings, &notices, self.now)
-            .iter()
-            .map(affected_trip_json)
-            .collect();
+        let mut items: Vec<Value> = Vec::new();
+        for a in affected::find_affected_trips(&trips, warnings, &notices, self.now) {
+            let mut item = affected_trip_json(&a);
+            item["participant_count"] =
+                json!(self.count_trip_participants(operator_id, a.trip_id).await?);
+            items.push(item);
+        }
         Ok(ToolOutput {
             result_summary: format!("{} Trip Terdampak", items.len()),
             args_summary: format!("horizon {horizon_hours} jam"),
