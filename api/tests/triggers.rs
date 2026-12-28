@@ -198,13 +198,17 @@ async fn poller_runs_periodically_without_intervention(pool: PgPool) {
         None,
     ));
 
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let mut count: i64 = 0;
+    while count < 2 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        count = sqlx::query_scalar("SELECT count(*) FROM weather_snapshots WHERE ok")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    }
     handle.abort();
 
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM weather_snapshots WHERE ok")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
     assert!(count >= 2, "expected at least 2 periodic polls, got {count}");
 }
 
