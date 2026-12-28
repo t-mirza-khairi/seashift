@@ -19,7 +19,7 @@ Istilah mengikuti `GLOSSARY.md`. Keputusan arsitektur ada di `docs/adr/0001-satu
 ## Alur inti
 
 1. **Pemicu** membuka Kasus:
-   - polling BMKG `maritim.bmkg.go.id/api/data/warnings` **setiap 60 menit**;
+   - polling BMKG `dataweb.bmkg.go.id/maritim/fisp/multi-api/wave-warning.json` **setiap 60 menit**;
    - unggahan Maklumat Pelayaran, dibaca dengan vision lalu **dikonfirmasi pengguna** sebelum menjadi Pemicu;
    - tombol Simulasi Badai, yang memanggil fungsi yang sama dengan polling.
 2. Kode menentukan Trip Terdampak dalam 72 jam ke depan: **nilai atas** kategori BMKG dibandingkan dengan batas gelombang Kapal, ditambah penutupan dari Maklumat (per Destinasi atau per jenis Kapal). Sistem tidak pernah menyebut trip "aman".

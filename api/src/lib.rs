@@ -13,6 +13,7 @@ pub mod master;
 pub mod notice;
 pub mod option_link;
 pub mod reschedule;
+pub mod runner;
 pub mod seed;
 pub mod session;
 pub mod storage;
@@ -26,11 +27,12 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
+use object_store::ObjectStore;
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -40,6 +42,8 @@ pub struct AppState {
     pub trace_hub: trace::TraceHub,
     pub google_oauth: Option<google_auth::GoogleOAuthConfig>,
     pub clock: Arc<dyn clock::Clock>,
+    pub runner: runner::CaseRunner,
+    pub notice_store: Option<Arc<dyn ObjectStore>>,
 }
 
 pub fn api_error(status: StatusCode, code: &str, message: &str) -> Response {
@@ -102,11 +106,42 @@ fn build_app(
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
     clock: Arc<dyn clock::Clock>,
 ) -> Router {
+    let runner = runner::CaseRunner::new(pool.clone(), None, trace_hub.clone());
+    build_app_with_services(pool, trace_hub, google_oauth, clock, runner, None)
+}
+
+pub fn app_with_services(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    runner: runner::CaseRunner,
+    notice_store: Option<Arc<dyn ObjectStore>>,
+) -> Router {
+    build_app_with_services(
+        pool,
+        trace_hub,
+        google_oauth,
+        Arc::new(clock::SystemClock),
+        runner,
+        notice_store,
+    )
+}
+
+fn build_app_with_services(
+    pool: PgPool,
+    trace_hub: trace::TraceHub,
+    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    clock: Arc<dyn clock::Clock>,
+    runner: runner::CaseRunner,
+    notice_store: Option<Arc<dyn ObjectStore>>,
+) -> Router {
     let state = AppState {
         pool: pool.clone(),
         trace_hub,
         google_oauth,
         clock,
+        runner,
+        notice_store,
     };
     Router::new()
         .route("/health", get(health))
@@ -167,9 +202,16 @@ fn build_app(
         .route("/api/sea-areas", get(triggers::list_sea_areas))
         .route("/api/storm-simulations", post(triggers::simulate_storm))
         .route(
+            "/api/sailing-notices",
+            post(triggers::upload_sailing_notice)
+                .layer(DefaultBodyLimit::max(notice::MAX_NOTICE_BYTES + 1024 * 1024)),
+        )
+        .route(
             "/api/sailing-notices/{id}/confirm",
             post(triggers::confirm_sailing_notice),
         )
+        .route("/api/cases", get(cases::list_cases))
+        .route("/api/cases/{id}", get(cases::get_case))
         .route("/api/cases/{id}/submit", post(approval::submit_case))
         .route("/api/cases/{id}/approve", post(approval::approve_case))
         .route("/api/cases/{id}/reject", post(approval::reject_case))

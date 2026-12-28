@@ -104,8 +104,13 @@ impl AgentTools {
         operator_id: Uuid,
         case_id: Uuid,
     ) -> Result<(Option<Vec<Warning>>, Vec<SailingNotice>), String> {
-        let (kind, snapshot_id, notice_id): (String, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
-            "SELECT t.kind, t.snapshot_id, t.notice_id
+        let (kind, snapshot_id, notice_id, simulated_warnings): (
+            String,
+            Option<Uuid>,
+            Option<Uuid>,
+            Option<Value>,
+        ) = sqlx::query_as(
+            "SELECT t.kind, t.snapshot_id, t.notice_id, t.simulated_warnings
              FROM cases c JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
              WHERE c.operator_id = $1 AND c.id = $2
             ",
@@ -137,7 +142,13 @@ impl AgentTools {
                     .collect(),
             )
         } else if kind == "storm_simulation" {
-            None
+            match simulated_warnings {
+                Some(raw) => Some(
+                    serde_json::from_value(raw)
+                        .map_err(|e| format!("gagal baca peringatan Simulasi Badai: {e}"))?,
+                ),
+                None => None,
+            }
         } else {
             Some(Vec::new())
         };

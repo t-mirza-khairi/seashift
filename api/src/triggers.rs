@@ -3,7 +3,8 @@ use std::time::Duration;
 use axum::{
     Json,
     extract::{
-        Path, State,
+        Multipart, Path, State,
+        multipart::MultipartRejection,
         rejection::{JsonRejection, PathRejection},
     },
     http::StatusCode,
@@ -19,8 +20,10 @@ use crate::{
     AppState, affected, api_error,
     cases::{self, OpenCaseError, OpenedCase},
     internal, invalid_input,
-    notice::{self, ConfirmNoticeError, NoticeCorrection},
+    notice::{self, ConfirmNoticeError, NoticeCorrection, UploadNoticeError},
+    runner::CaseRunner,
     session::SessionUser,
+    trace::{CaseStatus, CaseStatusEvent},
     weather::{self, Warning, WeatherSource},
 };
 
@@ -32,11 +35,29 @@ pub async fn poll_once(
     now: DateTime<Utc>,
     hc_url: Option<&str>,
 ) -> Result<Vec<OpenedCase>, sqlx::Error> {
+    poll_once_with_runner(pool, source, now, hc_url, None).await
+}
+
+pub async fn poll_once_with_runner(
+    pool: &PgPool,
+    source: &impl WeatherSource,
+    now: DateTime<Utc>,
+    hc_url: Option<&str>,
+    runner: Option<&CaseRunner>,
+) -> Result<Vec<OpenedCase>, sqlx::Error> {
     let Some(snapshot_id) = weather::fetch_and_store(pool, source).await? else {
         return Ok(Vec::new());
     };
 
     let opened = cases::open_cases_for_snapshot(pool, snapshot_id, now).await?;
+    if let Some(runner) = runner {
+        for case in &opened {
+            if case.updated {
+                runner.publish_reset(case.operator_id, case.id);
+            }
+            runner.enqueue_case(case.operator_id, case.id, case.updated);
+        }
+    }
     if let Some(url) = hc_url.map(str::trim).filter(|u| !u.is_empty()) {
         ping_healthcheck(url).await;
     }
@@ -49,11 +70,29 @@ pub async fn run_poller(
     period: Duration,
     hc_url: Option<String>,
 ) {
+    run_poller_with_runner(pool, source, period, hc_url, None).await;
+}
+
+pub async fn run_poller_with_runner(
+    pool: PgPool,
+    source: impl WeatherSource,
+    period: Duration,
+    hc_url: Option<String>,
+    runner: Option<CaseRunner>,
+) {
     let mut ticker = interval(period);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         ticker.tick().await;
-        if let Err(e) = poll_once(&pool, &source, Utc::now(), hc_url.as_deref()).await {
+        if let Err(e) = poll_once_with_runner(
+            &pool,
+            &source,
+            Utc::now(),
+            hc_url.as_deref(),
+            runner.as_ref(),
+        )
+        .await
+        {
             eprintln!("bmkg poller gagal: {e}");
         }
     }
@@ -209,7 +248,122 @@ pub async fn simulate_storm(
         ));
     };
 
+    if opened.updated {
+        state.trace_hub.publish_status(
+            user.operator_id,
+            CaseStatusEvent {
+                case_id: opened.id,
+                status: CaseStatus::Draft,
+                reason: None,
+            },
+        );
+    }
+    state.runner.enqueue_case(user.operator_id, opened.id, opened.updated);
     Ok((StatusCode::ACCEPTED, Json(json!({ "case_id": opened.id }))).into_response())
+}
+
+fn infer_media_type(content_type: Option<&str>, file_name: Option<&str>) -> Option<String> {
+    if let Some(ct) = content_type {
+        let base = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if matches!(
+            base.as_str(),
+            "image/jpeg" | "image/png" | "image/webp" | "application/pdf"
+        ) {
+            return Some(base);
+        }
+    }
+    let ext = file_name?
+        .rsplit('.')
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg".into()),
+        "png" => Some("image/png".into()),
+        "webp" => Some("image/webp".into()),
+        "pdf" => Some("application/pdf".into()),
+        _ => None,
+    }
+}
+
+pub async fn upload_sailing_notice(
+    State(state): State<AppState>,
+    user: SessionUser,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Result<Response, Response> {
+    let Some(llm) = state.runner.llm() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "llm_unconfigured",
+            "layanan AI belum dikonfigurasi (LLM_API_KEY kosong)",
+        ));
+    };
+    let Some(store) = state.notice_store.as_ref() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_unconfigured",
+            "penyimpanan berkas Maklumat belum dikonfigurasi",
+        ));
+    };
+
+    let mut multipart = multipart.map_err(|_| invalid_input("format multipart tidak valid"))?;
+    let mut file_data: Option<(String, Vec<u8>)> = None;
+
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| invalid_input("gagal membaca berkas unggahan"))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let content_type = field.content_type().map(str::to_string);
+        let file_name = field.file_name().map(str::to_string);
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|_| invalid_input("berkas terlalu besar atau tidak terbaca"))?;
+        let media_type = infer_media_type(content_type.as_deref(), file_name.as_deref())
+            .ok_or_else(|| invalid_input("tipe berkas harus PDF, JPEG, PNG, atau WebP"))?;
+        file_data = Some((media_type, bytes.to_vec()));
+        break;
+    }
+
+    let Some((media_type, bytes)) = file_data else {
+        return Err(invalid_input("field 'file' wajib diisi"));
+    };
+
+    let saved = notice::read_and_save_notice_typed(
+        &state.pool,
+        store.as_ref(),
+        llm,
+        user.operator_id,
+        &media_type,
+        bytes,
+    )
+    .await
+    .map_err(|err| match err {
+        UploadNoticeError::InvalidInput(msg) => invalid_input(&msg),
+        UploadNoticeError::Upstream(msg) => {
+            eprintln!("vision maklumat gagal: {msg}");
+            api_error(
+                StatusCode::BAD_GATEWAY,
+                "vision_failed",
+                "gagal membaca Maklumat dengan layanan AI",
+            )
+        }
+        UploadNoticeError::Internal(msg) => internal(msg),
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": saved.id,
+            "status": saved.status,
+            "parsed": saved.parsed,
+        })),
+    )
+        .into_response())
 }
 
 pub async fn confirm_sailing_notice(
@@ -254,5 +408,16 @@ pub async fn confirm_sailing_notice(
         ConfirmNoticeError::Db(err) => internal(err),
     })?;
 
+    if opened.updated {
+        state.trace_hub.publish_status(
+            user.operator_id,
+            CaseStatusEvent {
+                case_id: opened.id,
+                status: CaseStatus::Draft,
+                reason: None,
+            },
+        );
+    }
+    state.runner.enqueue_case(user.operator_id, opened.id, opened.updated);
     Ok((StatusCode::ACCEPTED, Json(json!({ "case_id": opened.id }))).into_response())
 }

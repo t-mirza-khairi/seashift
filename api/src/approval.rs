@@ -432,5 +432,9 @@ pub async fn reject_case(
     let case_id = parse_id(id)?;
     let input = parse_body(body)?;
     let status = reject(&state.pool, user, case_id, &input.note).await?;
-    Ok(status_reply(&state, user, case_id, status))
+    let reply = status_reply(&state, user, case_id, status);
+    if status == CaseStatus::Rejected {
+        state.runner.enqueue(user.operator_id, case_id);
+    }
+    Ok(reply)
 }
