@@ -80,6 +80,7 @@ async fn link_shows_only_own_data(pool: PgPool) {
             "deadline",
             "decision",
             "first_name",
+            "is_default",
             "refund_amount",
             "voucher_amount"
         ]
@@ -93,6 +94,7 @@ async fn link_shows_only_own_data(pool: PgPool) {
         json!(["join", "voucher", "refund"])
     );
     assert_eq!(res.body["current_choice"], Value::Null);
+    assert_eq!(res.body["is_default"], false);
 }
 async fn choose(pool: &PgPool, token: &str, choice: &str) -> Reply {
     let path = format!("/api/opsi/{token}/choice");
@@ -141,6 +143,7 @@ async fn changing_choice_replaces_money_records(pool: PgPool) {
     assert!(list(&pool, &owner, "/api/vouchers").await.is_empty());
     let view = call(&pool, "GET", &format!("/api/opsi/{token}"), "", Value::Null).await;
     assert_eq!(view.body["current_choice"], "join");
+    assert_eq!(view.body["is_default"], false);
 }
 
 #[sqlx::test]
@@ -180,6 +183,7 @@ async fn deadline_closes_choice_but_not_view(pool: PgPool) {
     let view = call(&pool, "GET", &format!("/api/opsi/{token}"), "", Value::Null).await;
     assert_eq!(view.status, StatusCode::OK);
     assert_eq!(view.body["current_choice"], "refund");
+    assert_eq!(view.body["is_default"], false);
 }
 
 #[sqlx::test]
