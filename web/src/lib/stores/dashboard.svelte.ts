@@ -57,10 +57,14 @@ function caseBadgeTone(status: ApiCaseSummary["status"]): "warning" | "info" | "
 }
 
 function toDashboardCase(item: ApiCaseSummary, now: Date): CaseSummary {
+  const lastTriggerAt = item.last_trigger_at ?? item.created_at;
   return {
     id: item.id,
     title: triggerKindLabel(item.trigger_kind),
     tripCount: item.trip_count,
+    tripNames: item.trip_names,
+    nextDepartureLabel: item.next_departure_at ? formatWib(item.next_departure_at, now) : null,
+    lastTriggerLabel: formatWib(lastTriggerAt, now),
     dateLabel: formatWib(item.created_at, now),
     statusLabel: caseStatusLabel(item.status),
     statusTone: caseBadgeTone(item.status),
@@ -172,13 +176,15 @@ export function createDashboardResource(): DashboardResource {
     if (apiCases.some((c) => c.id === id) || sessionCases.some((c) => c.id === id)) {
       return;
     }
+    const openedAt = new Date().toISOString();
     sessionCases = [
       {
         id,
         status: "draft",
         trigger_kind: triggerKind,
         trip_count: trips.filter((t) => t.status !== "cancelled").length,
-        created_at: new Date().toISOString(),
+        last_trigger_at: openedAt,
+        created_at: openedAt,
       },
       ...sessionCases,
     ];

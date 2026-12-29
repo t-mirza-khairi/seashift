@@ -22,6 +22,9 @@ export interface CaseSummary {
   status: CaseStatus;
   trigger_kind: TriggerKind;
   trip_count: number;
+  trip_names?: string[];
+  next_departure_at?: string | null;
+  last_trigger_at?: string;
   created_at: string;
 }
 
@@ -145,6 +148,9 @@ const mockStore: MockCaseRecord[] = [
       status: "submitted",
       trigger_kind: "storm_simulation",
       trip_count: 2,
+      trip_names: ["Snorkeling Rubiah & Iboih", "Diving Pulau Rondo"],
+      next_departure_at: "2026-12-29T07:00:00+07:00",
+      last_trigger_at: "2026-12-21T01:05:00+07:00",
       created_at: "2026-12-21T01:05:00+07:00",
     },
     rejectionCount: 0,
@@ -292,6 +298,9 @@ const mockStore: MockCaseRecord[] = [
       status: "draft",
       trigger_kind: "sailing_notice",
       trip_count: 1,
+      trip_names: ["Jelajah Balohan–Rubiah"],
+      next_departure_at: "2026-12-29T06:30:00+07:00",
+      last_trigger_at: "2026-12-20T14:20:00+07:00",
       created_at: "2026-12-20T14:20:00+07:00",
     },
     rejectionCount: 0,
@@ -363,6 +372,9 @@ const mockStore: MockCaseRecord[] = [
       status: "awaiting_responses",
       trigger_kind: "bmkg_warning",
       trip_count: 1,
+      trip_names: ["Sabang Utara"],
+      next_departure_at: "2026-12-29T07:30:00+07:00",
+      last_trigger_at: "2026-12-19T09:10:00+07:00",
       created_at: "2026-12-19T09:10:00+07:00",
     },
     rejectionCount: 0,
