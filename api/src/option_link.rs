@@ -16,7 +16,7 @@ use crate::{
     auth::token_hash,
     cash::{self, CancellationPolicy, CashError, ParticipantChoice, TripOptionKind},
     internal, invalid_input,
-    reschedule::{WIB_OFFSET_HOURS, wib_date},
+    reschedule::{format_wib, wib_date},
 };
 
 const DEFAULT_TEMPLATE: &str =
@@ -57,7 +57,7 @@ fn first_name(name: &str) -> &str {
 
 fn build_message(template: &str, name: &str, token: &str, deadline: DateTime<Utc>) -> String {
     let app_url = std::env::var("APP_URL").unwrap_or_else(|_| "http://localhost:5173".into());
-    let deadline = (deadline + TimeDelta::hours(WIB_OFFSET_HOURS)).format("%d-%m-%Y %H:%M");
+    let deadline = format_wib(deadline);
     format!(
         "{}\n\nSampaikan pilihan Anda sebelum {deadline} WIB:\n{}/opsi/{token}",
         template.replace("{nama}", first_name(name)),

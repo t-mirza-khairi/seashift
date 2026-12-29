@@ -1,6 +1,7 @@
 mod common;
 
 use axum::http::StatusCode;
+use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use common::{Reply, call, invite, join, register};
 use seashift::{
     agent::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
@@ -329,4 +330,101 @@ async fn other_operator_cannot_touch_case(pool: PgPool) {
         assert_eq!(res.status, StatusCode::NOT_FOUND, "{action}");
     }
     assert_eq!(fx.status(&pool).await, CaseStatus::Draft);
+}
+
+#[sqlx::test]
+async fn deadline_at_departure_is_refused(pool: PgPool) {
+    let fx = setup(&pool).await;
+    for kind in ["postpone", "swap_vessel", "reroute"] {
+        let departure: DateTime<Utc> = sqlx::query_scalar(
+            "UPDATE trip_options o
+             SET kind = $2,
+                 new_departure_at = CASE WHEN $2 = 'postpone' THEN t.departure_at + interval '4 days' END,
+                 new_vessel_id = CASE WHEN $2 = 'swap_vessel' THEN t.vessel_id END,
+                 new_route_id = CASE WHEN $2 = 'reroute' THEN t.route_id END
+             FROM trips t
+             WHERE o.id = $1 AND t.id = o.trip_id
+             RETURNING COALESCE(o.new_departure_at, t.departure_at)",
+        )
+        .bind(fx.option_id)
+        .bind(kind)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let mut body = fx.approve_body();
+        body["response_deadline"] = json!(departure);
+        let res = fx.act(&pool, &fx.owner, "approve", body).await;
+        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{kind}");
+        assert_eq!(fx.status(&pool).await, CaseStatus::Draft, "{kind}");
+    }
+}
+
+/// Menambah Trip dengan satu Peserta dan satu opsi ke Kasus. Opsi tunda memundurkan Trip 30 hari.
+async fn add_trip(pool: &PgPool, fx: &Fixture, kind: &str, departure: DateTime<Utc>) -> Value {
+    let (trip_id, option_id): (Uuid, Uuid) = sqlx::query_as(
+        "WITH t AS (INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
+               SELECT operator_id, route_id, vessel_id, $4::timestamptz FROM trips WHERE id = $1
+               RETURNING id, operator_id, vessel_id),
+         p AS (INSERT INTO participants (operator_id, trip_id, name, whatsapp, amount_paid)
+               SELECT operator_id, id, 'Rina Putri', '6281200000001', 1000000 FROM t),
+         ct AS (INSERT INTO case_trips (case_id, trip_id, operator_id)
+                SELECT $2, id, operator_id FROM t),
+         o AS (INSERT INTO trip_options (operator_id, case_id, trip_id, kind, new_departure_at,
+                   new_vessel_id, cash_simulation, summary)
+               SELECT operator_id, $2, id, $3::text,
+                   CASE WHEN $3::text = 'postpone' THEN $4::timestamptz + interval '30 days' END,
+                   CASE WHEN $3::text = 'swap_vessel' THEN vessel_id END, '{}', 'Uji'
+               FROM t RETURNING trip_id, id)
+         SELECT trip_id, id FROM o",
+    )
+    .bind(fx.trip_id)
+    .bind(fx.case_id)
+    .bind(kind)
+    .bind(departure)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    json!({"trip_id": trip_id, "trip_option_id": option_id})
+}
+
+/// Jumlah Trip yang sudah diputuskan, Trip yang berubah status, dan Tautan Opsi di Kasus.
+async fn approval_effects(pool: &PgPool, case_id: Uuid) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM case_trips WHERE case_id = $1 AND decision_option_id IS NOT NULL),
+                (SELECT count(*) FROM case_trips ct JOIN trips t ON t.id = ct.trip_id
+                 WHERE ct.case_id = $1 AND t.status <> 'scheduled'),
+                (SELECT count(*) FROM option_links WHERE case_id = $1)",
+    )
+    .bind(case_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn earliest_effective_departure_limits_mixed_case(pool: PgPool) {
+    let fx = setup(&pool).await;
+    // Trip batal (besok) dan jadwal lama Trip tunda lebih awal, tetapi keduanya tidak membatasi.
+    let sails_at = Utc.with_ymd_and_hms(2098, 12, 30, 23, 0, 0).unwrap();
+    let mut body = fx.approve_body();
+    body["decisions"] = json!([
+        {"trip_id": fx.trip_id, "trip_option_id": fx.option_id},
+        add_trip(&pool, &fx, "postpone", sails_at - TimeDelta::days(1)).await,
+        add_trip(&pool, &fx, "swap_vessel", sails_at).await,
+    ]);
+
+    body["response_deadline"] = json!(sails_at);
+    let refused = fx.act(&pool, &fx.owner, "approve", body.clone()).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.body["error"]["code"], "invalid_input");
+    let message = refused.body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("31-12-2098 06:00 WIB"), "{message}");
+    assert_eq!(fx.status(&pool).await, CaseStatus::Draft);
+    assert_eq!(approval_effects(&pool, fx.case_id).await, (0, 0, 0));
+
+    body["response_deadline"] = json!(sails_at - TimeDelta::seconds(1));
+    let accepted = fx.act(&pool, &fx.owner, "approve", body).await;
+    assert_eq!(accepted.status, StatusCode::OK, "{}", accepted.body);
+    assert_eq!(approval_effects(&pool, fx.case_id).await, (3, 2, 2));
 }
