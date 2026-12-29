@@ -407,6 +407,56 @@ export function validateResponseDeadline(
   return null;
 }
 
+export interface OptionCashComparison {
+  totalBurden: number;
+  delta: number;
+  status: "single" | "equal" | "lowest" | "higher";
+}
+
+/**
+ * Bandingkan beban kas (kas keluar + Biaya Vendor hangus) tiap Opsi Trip pada
+ * skenario campuran perkiraan terhadap opsi paling hemat dalam Trip yang sama.
+ */
+export function compareTripOptions(
+  options: ReadonlyArray<TripOption>,
+): Map<string, OptionCashComparison> {
+  const result = new Map<string, OptionCashComparison>();
+  if (options.length === 0) return result;
+
+  const burdens = options.map((option) => ({
+    id: option.id,
+    totalBurden:
+      option.cash_simulation.mixed.out + option.cash_simulation.mixed.vendor_lost,
+  }));
+
+  if (burdens.length === 1) {
+    result.set(burdens[0].id, {
+      totalBurden: burdens[0].totalBurden,
+      delta: 0,
+      status: "single",
+    });
+    return result;
+  }
+
+  let minBurden = Number.POSITIVE_INFINITY;
+  let maxBurden = Number.NEGATIVE_INFINITY;
+  for (const item of burdens) {
+    if (item.totalBurden < minBurden) minBurden = item.totalBurden;
+    if (item.totalBurden > maxBurden) maxBurden = item.totalBurden;
+  }
+
+  const allEqual = minBurden === maxBurden;
+  for (const item of burdens) {
+    const delta = item.totalBurden - minBurden;
+    result.set(item.id, {
+      totalBurden: item.totalBurden,
+      delta,
+      status: allEqual ? "equal" : delta === 0 ? "lowest" : "higher",
+    });
+  }
+  return result;
+}
+
 /** Ringkasan rentang kas keluar lintas skenario Simulasi Kas untuk dialog konfirmasi. */
 export interface CashOutRange {
   minOut: number;
