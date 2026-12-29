@@ -17,13 +17,13 @@
 </script>
 
 <div>
-  <label for={id} class="block text-xs font-semibold text-[#123B4A]">
+  <label for={id} class="block text-sm font-semibold">
     {label}
   </label>
 
-  <div class="group relative mt-1">
+  <div class="relative mt-1.5">
     <span
-      class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#48A9A6] transition-colors group-focus-within:text-[#176B73]"
+      class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#176B73]"
       aria-hidden="true"
     >
       <svg
@@ -46,14 +46,14 @@
       bind:value
       {placeholder}
       {autocomplete}
-      class="w-full rounded-xl border border-[#C8DDD7] bg-white py-1.5 pl-9 pr-9 text-sm text-[#123B4A] shadow-[0_1px_2px_rgba(18,59,74,0.03)] transition duration-200 placeholder:text-[#5E7A84] hover:border-[#48A9A6] focus:border-[#176B73] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+      class="h-12 w-full border border-[#6F8F9B] bg-white pl-11 pr-12 text-base text-[#102A3A] transition-colors duration-200 placeholder:text-[#55707C] hover:border-[#176B73] focus:border-[#176B73] focus:outline-2 focus:-outline-offset-2 focus:outline-[#176B73]"
     />
 
     <button
       type="button"
       onclick={() => (showPassword = !showPassword)}
       aria-label={showPassword ? `Sembunyikan ${label}` : `Tampilkan ${label}`}
-      class="absolute inset-y-1 right-1 flex w-7 cursor-pointer items-center justify-center rounded-lg text-[#4A6670] transition-colors hover:bg-[#D5E9E3]/70 hover:text-[#176B73]"
+      class="absolute inset-y-0 right-0 flex w-12 cursor-pointer items-center justify-center text-[#34505E] transition-colors hover:text-[#176B73]"
     >
       {#if showPassword}
         <svg

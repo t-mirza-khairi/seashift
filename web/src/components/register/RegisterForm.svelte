@@ -137,17 +137,17 @@
   }
 </script>
 
-<form onsubmit={handleSubmit} class="space-y-2" novalidate>
+<form onsubmit={handleSubmit} class="space-y-4" novalidate>
   <div>
     <label
       for="register-operator-name"
-      class="block text-xs font-semibold text-[#123B4A]"
+      class="block text-sm font-semibold"
     >
       Nama Operator
     </label>
-    <div class="group relative mt-1">
+    <div class="relative mt-1.5">
       <span
-        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#48A9A6] transition-colors group-focus-within:text-[#176B73]"
+        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#176B73]"
         aria-hidden="true"
       >
         <svg
@@ -176,7 +176,7 @@
         maxlength={MAX_OPERATOR_NAME_LENGTH}
         required
         aria-invalid={Boolean(errorMessage)}
-        class="w-full rounded-xl border border-[#C8DDD7] bg-white py-1.5 pl-9 pr-3 text-sm text-[#123B4A] shadow-[0_1px_2px_rgba(18,59,74,0.03)] transition duration-200 placeholder:text-[#5E7A84] hover:border-[#48A9A6] focus:border-[#176B73] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+        class="h-12 w-full border border-[#6F8F9B] bg-white pl-11 pr-3.5 text-base text-[#102A3A] transition-colors duration-200 placeholder:text-[#55707C] hover:border-[#176B73] focus:border-[#176B73] focus:outline-2 focus:-outline-offset-2 focus:outline-[#176B73]"
       />
     </div>
   </div>
@@ -184,13 +184,13 @@
   <div>
     <label
       for="register-email"
-      class="block text-xs font-semibold text-[#123B4A]"
+      class="block text-sm font-semibold"
     >
       Email
     </label>
-    <div class="group relative mt-1">
+    <div class="relative mt-1.5">
       <span
-        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#48A9A6] transition-colors group-focus-within:text-[#176B73]"
+        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#176B73]"
         aria-hidden="true"
       >
         <svg
@@ -217,7 +217,7 @@
         maxlength={MAX_EMAIL_LENGTH}
         required
         aria-invalid={Boolean(errorMessage)}
-        class="w-full rounded-xl border border-[#C8DDD7] bg-white py-1.5 pl-9 pr-3 text-sm text-[#123B4A] shadow-[0_1px_2px_rgba(18,59,74,0.03)] transition duration-200 placeholder:text-[#5E7A84] hover:border-[#48A9A6] focus:border-[#176B73] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+        class="h-12 w-full border border-[#6F8F9B] bg-white pl-11 pr-3.5 text-base text-[#102A3A] transition-colors duration-200 placeholder:text-[#55707C] hover:border-[#176B73] focus:border-[#176B73] focus:outline-2 focus:-outline-offset-2 focus:outline-[#176B73]"
       />
     </div>
   </div>
@@ -239,7 +239,7 @@
   {#if errorMessage}
     <p
       role="alert"
-      class="feedback-pop rounded-xl border border-red-200 bg-red-50/90 px-3 py-2 text-xs font-medium text-red-700"
+      class="feedback-pop border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"
     >
       {errorMessage}
     </p>
@@ -248,7 +248,7 @@
   {#if successMessage}
     <p
       role="status"
-      class="feedback-pop rounded-xl border border-[#48A9A6]/40 bg-[#D5E9E3]/75 px-3 py-2 text-xs font-medium text-[#123B4A]"
+      class="feedback-pop border border-[#48A9A6] bg-[#D5E9E3] px-3.5 py-2.5 text-sm font-medium"
     >
       {successMessage}
     </p>
@@ -257,7 +257,7 @@
   <button
     type="submit"
     disabled={isLoading}
-    class="mt-1 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#176B73] px-4 py-2.5 text-sm font-semibold text-[#FAF9F4] shadow-[0_8px_20px_-6px_rgba(18,59,74,0.35)] transition duration-200 hover:bg-[#123B4A] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-65"
+    class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 bg-[#176B73] px-4 text-sm font-semibold text-[#FAF7F0] transition-colors duration-200 hover:bg-[#16515D] disabled:cursor-not-allowed disabled:opacity-65"
   >
     {#if isLoading}
       <svg
@@ -287,10 +287,10 @@
     {/if}
   </button>
 
-  <div class="flex items-center gap-3 py-0.5">
-    <div class="h-px flex-1 bg-[#D5E9E3]"></div>
-    <span class="text-xs font-medium text-[#4A6670]">atau</span>
-    <div class="h-px flex-1 bg-[#D5E9E3]"></div>
+  <div class="flex items-center gap-3 py-1">
+    <div class="h-px flex-1 bg-[#C9C2B4]"></div>
+    <span class="text-sm text-[#34505E]">atau</span>
+    <div class="h-px flex-1 bg-[#C9C2B4]"></div>
   </div>
 
   <GoogleButton onclick={handleGoogleRegister} disabled={isLoading} label="Daftar dengan Google" />
