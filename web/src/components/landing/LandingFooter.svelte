@@ -128,7 +128,7 @@
 
     <!-- Baris bawah -->
     <div
-      class="mt-10 flex flex-col gap-2 border-t border-[#1B3B4D] pt-6 text-[12.5px] text-[#7E9BA6] sm:flex-row sm:items-center sm:justify-between"
+      class="mt-10 flex flex-col gap-2 border-t border-[#1B3B4D] pt-6 text-[12.5px] text-[#A2B9C2] sm:flex-row sm:items-center sm:justify-between"
     >
       <p>&copy; 2026 Seashift</p>
       <p>Tech League 2026 · GDGoC IPB</p>

@@ -120,28 +120,9 @@
   <div class="relative mx-auto w-full max-w-[1160px]">
     <!-- Header Scene 3 -->
     <header class="scene-reveal max-w-[600px]" style="--delay: 0ms;">
-      <p
-        class="inline-flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.14em] text-[#176B73] uppercase"
-      >
-        <svg
-          class="h-3.5 w-3.5 shrink-0"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="8" cy="8" r="6" />
-          <path d="m10.6 5.4-1.5 3.7-3.7 1.5 1.5-3.7 3.7-1.5Z" />
-        </svg>
-        <span>Cara kerja AI Agent</span>
-      </p>
-
       <h2
         id="agent-flow-heading"
-        class="mt-3 font-display text-[2rem] leading-[1.1] tracking-[-0.02em] text-[#102A3A] sm:text-[2.55rem] lg:text-[2.85rem]"
+        class="font-display text-[2rem] leading-[1.1] tracking-[-0.02em] text-[#102A3A] sm:text-[2.55rem] lg:text-[2.85rem]"
       >
         <span class="font-bold">AI mengusulkan.</span>
         <span class="font-medium italic text-[#16515D]">
@@ -155,15 +136,9 @@
       class="map-canvas scene-reveal relative mt-8 overflow-hidden rounded-[24px] border border-[#E4DDD0] bg-[#F5F1E7] p-5 sm:p-7 lg:mt-9 lg:px-8 lg:py-8"
       style="--delay: 110ms;"
     >
-      <!-- Kisi koordinat laut sangat halus -->
-      <div
-        class="map-grid pointer-events-none absolute inset-0"
-        aria-hidden="true"
-      ></div>
-
       <!-- Kompas bahari minimalis di pojok kanan atas peta -->
       <div
-        class="pointer-events-none absolute top-4 right-5 hidden items-center gap-2 text-[10.5px] font-medium tracking-[0.12em] text-[#6B818B] uppercase sm:flex"
+        class="pointer-events-none absolute top-4 right-5 hidden items-center gap-2 text-[10.5px] font-medium tracking-[0.12em] text-[#4E646F] uppercase lg:flex"
         aria-hidden="true"
       >
         <span>Rute Agen</span>
@@ -423,13 +398,6 @@
 </section>
 
 <style>
-  .map-grid {
-    background-image:
-      linear-gradient(to right, rgba(23, 107, 115, 0.06) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(23, 107, 115, 0.06) 1px, transparent 1px);
-    background-size: 48px 48px;
-  }
-
   .map-canvas {
     box-shadow: 0 14px 36px -24px rgba(16, 42, 58, 0.16);
   }

@@ -202,7 +202,7 @@
       <!-- Latar laut senja, animasi ombak, dan kapal berjalan mendekat -->
       <HeroBackground />
 
-      <!-- Kartu editorial utama di sisi kiri -->
+      <!-- Judul di cakrawala, deskripsi, dan tombol aksi -->
       <div
         class="relative z-10 flex flex-1 items-center px-4 py-8 sm:px-8 lg:px-12 lg:py-6"
       >

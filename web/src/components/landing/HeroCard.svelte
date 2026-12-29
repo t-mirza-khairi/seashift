@@ -1,6 +1,7 @@
 <!--
   HeroCard.svelte
-  Kartu informasi utama di sisi kiri halaman Landing Page.
+  Isi hero halaman Landing Page, langsung di atas foto laut tanpa kartu.
+  Judul berdiri di garis cakrawala dan memantul di permukaan air.
   Berisi logo dan nama Seashift, judul, deskripsi singkat, tombol "Daftar", "Masuk", "Coba demo",
   dan tautan gulir ke bagian bawah (#tentang-kami).
 -->
@@ -36,150 +37,130 @@
   }
 </script>
 
-<div
-  class="hero-card w-full max-w-[388px] rounded-[24px] border border-[#ECE5D8] bg-[#FAF7F0] p-7 shadow-2xl sm:max-w-[404px] sm:p-9"
->
-  <!-- Logo & nama website di bagian kiri atas kartu -->
-  <div class="mb-6">
-    <a
-      href="/"
-      onclick={handleLogoClick}
-      class="inline-flex items-center gap-2.5 rounded-xl py-0.5 pr-1 text-[#102A3A] transition hover:opacity-80"
-      aria-label="Beranda Seashift"
-    >
-      <img
-        src="/images/logo-seashift.png"
-        alt=""
-        width="36"
-        height="36"
-        decoding="async"
-        class="h-9 w-9 shrink-0 object-contain"
-      />
-      <span class="text-lg font-bold tracking-tight text-[#102A3A]">
-        Seashift
-      </span>
-    </a>
-  </div>
-
-  <!-- Label kecil di atas judul -->
-  <div
-    class="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.14em] text-[#45606C] uppercase"
-  >
-    <svg
-      class="h-3.5 w-4 shrink-0 text-[#16515D]"
-      viewBox="0 0 18 12"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.6"
-      stroke-linecap="round"
-      aria-hidden="true"
-    >
-      <path
-        d="M1.5 4.2C3.3 2.6 5.2 2.6 7 4.2C8.8 5.8 10.7 5.8 12.5 4.2C14 2.9 15.3 2.8 16.5 3.8"
-      />
-      <path
-        d="M1.5 8.5C3.3 6.9 5.2 6.9 7 8.5C8.8 10.1 10.7 10.1 12.5 8.5C14 7.2 15.3 7.1 16.5 8.1"
-      />
-    </svg>
-    <span>Pelayaran Antarpulau</span>
-  </div>
-
-  <!-- Judul Utama dengan 2 gaya huruf (tegas + miring) -->
-  <h1
-    id="hero-heading"
-    class="mt-5 font-display text-[2.35rem] leading-[1.06] tracking-[-0.02em] text-[#102A3A] sm:text-[2.8rem]"
-  >
-    <span class="block font-bold">Menyeberang,</span>
-    <span class="block font-medium italic text-[#16515D]">
-      menjemput liburan.
-    </span>
-  </h1>
-
-  <!-- Deskripsi singkat -->
-  <p class="mt-5 max-w-[32ch] text-[15px] leading-[1.65] text-[#506670]">
-    Awali liburan bersama Seashift dan jelajahi pulau-pulau Indonesia dengan
-    kapal cepat.
-  </p>
-
-  <!-- Tombol Aksi Utama: Daftar, Masuk, dan Coba demo -->
-  <div class="mt-7 space-y-2.5">
-    <div class="grid grid-cols-2 gap-2.5">
-      <a
-        href="/daftar"
-        onclick={(event) => handleRouteClick(event, "/daftar")}
-        class="inline-flex items-center justify-center rounded-full bg-[#176B73] px-5 py-3 text-sm font-semibold text-[#FAF7F0] shadow-[0_8px_20px_-10px_rgba(17,63,73,0.65)] transition duration-200 hover:bg-[#113F49] active:scale-[0.98]"
-      >
-        Daftar
-      </a>
-
-      <a
-        href="/masuk"
-        onclick={(event) => handleRouteClick(event, "/masuk")}
-        class="inline-flex items-center justify-center rounded-full border border-[#D8D0C3] bg-[#FFFDF9] px-5 py-3 text-sm font-semibold text-[#102A3A] transition duration-200 hover:border-[#176B73]/50 hover:bg-[#F3EFE6] active:scale-[0.98]"
-      >
-        Masuk
-      </a>
+<div class="hero-open pantul">
+  <div class="pantul-senja" aria-hidden="true"></div>
+  <!-- Logo & nama website -->
+  <a href="/" onclick={handleLogoClick} class="hero-logo" aria-label="Beranda Seashift">
+    <img src="/images/logo-seashift.png" alt="" width="36" height="36" decoding="async" />
+    <span>Seashift</span>
+  </a>
+  <!-- Judul berdiri tepat di garis cakrawala foto -->
+  <h1 id="hero-heading" class="hero-title pantul-judul"><span class="kata-tegas">Menyeberang,</span> <span class="kata-miring">menjemput liburan.</span></h1>
+  <!-- Pantulan judul di permukaan air -->
+  <div class="pantul-air" aria-hidden="true"><div class="hero-title pantul-balik"><span class="kata-tegas">Menyeberang,</span> <span class="kata-miring">menjemput liburan.</span></div></div>
+  <svg class="pantul-saring" width="0" height="0" aria-hidden="true">
+    <filter id="riak-pantulan" x="-5%" y="-10%" width="110%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.006 0.11" numOctaves="2" seed="7" />
+      <feDisplacementMap in="SourceGraphic" scale="22" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+  </svg>
+  <div class="pantul-bawah">
+    <!-- Deskripsi singkat -->
+    <p class="hero-desc">
+      Awali liburan bersama Seashift dan jelajahi pulau-pulau Indonesia dengan
+      kapal cepat.
+    </p>
+    <!-- Tombol aksi utama -->
+    <div class="hero-actions">
+      <a href="/daftar" onclick={(event) => handleRouteClick(event, "/daftar")} class="hero-btn hero-btn-utama">Daftar</a>
+      <a href="/masuk" onclick={(event) => handleRouteClick(event, "/masuk")} class="hero-btn">Masuk</a>
+      <button type="button" onclick={() => onDemo?.()} class="hero-btn">Coba demo</button>
     </div>
-
-    <button
-      type="button"
-      onclick={() => onDemo?.()}
-      class="inline-flex w-full cursor-pointer items-center justify-center rounded-full border border-[#D8D0C3] bg-[#FFFDF9] px-5 py-3 text-sm font-semibold text-[#102A3A] transition duration-200 hover:border-[#176B73]/50 hover:bg-[#F3EFE6] active:scale-[0.98]"
-    >
-      Coba demo
-    </button>
-  </div>
-
-  <!-- Garis pemisah & tautan gulir ke bagian bawah -->
-  <div class="mt-7 border-t border-[#E4DDD0] pt-5">
-    <a
-      href="#tentang-kami"
-      onclick={handleScrollNextClick}
-      class="group inline-flex items-center gap-2.5 text-[13px] font-medium text-[#16515D] transition hover:text-[#102A3A]"
-    >
-      <span
-        class="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#CFC7B9] text-[#45606C] transition duration-200 group-hover:translate-y-0.5 group-hover:border-[#16515D] group-hover:text-[#16515D]"
-      >
-        <svg
-          class="h-3 w-3"
-          viewBox="0 0 12 12"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M6 2.25v7.5" />
-          <path d="M3.25 7 6 9.75 8.75 7" />
-        </svg>
-      </span>
+    <!-- Tautan gulir ke bagian bawah -->
+    <a href="#tentang-kami" onclick={handleScrollNextClick} class="hero-guide">
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6 2.25v7.5" />
+        <path d="M3.25 7 6 9.75 8.75 7" />
+      </svg>
       <span>Panduan sebelum berangkat</span>
     </a>
   </div>
 </div>
 
 <style>
-  /* Animasi halus saat kartu pertama kali muncul */
-  .hero-card {
-    animation: kartuMuncul 550ms ease-out both;
+  /* Teks duduk langsung di atas foto laut, tanpa kartu */
+  .hero-open {
+    --tepi: max(20px, calc((100vw - 1360px) / 2)); position: absolute; inset: 0; overflow: hidden; color: #FAF7F0;
   }
-
-  @keyframes kartuMuncul {
-    from {
-      opacity: 0;
-      transform: translateY(14px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+  .hero-logo {
+    display: inline-flex; align-items: center; gap: 10px; width: fit-content; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; transition: opacity 200ms;
   }
-
+  .hero-logo:hover { opacity: 0.8; }
+  .hero-logo img {
+    width: 36px; height: 36px; object-fit: contain; filter: brightness(0) invert(1);
+  }
+  .hero-title { font-family: var(--font-display); letter-spacing: -0.02em; }
+  .kata-tegas { font-weight: 700; }
+  .kata-miring { font-weight: 500; font-style: italic; }
+  .hero-desc {
+    max-width: 38ch; font-size: 16px; line-height: 1.6; color: #E9EEEA; text-wrap: pretty;
+  }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .hero-btn {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 clamp(16px, 5.4vw, 24px); border: 1px solid rgb(250 247 240 / 0.6); border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 200ms, border-color 200ms, transform 200ms;
+  }
+  .hero-btn:hover { border-color: #FAF7F0; background: rgb(250 247 240 / 0.14); }
+  .hero-btn:active { transform: scale(0.98); }
+  .hero-btn-utama { border-color: #FAF7F0; background: #FAF7F0; color: #102A3A; }
+  .hero-btn-utama:hover { background: #E4DDD0; }
+  .hero-guide {
+    display: inline-flex; align-items: center; gap: 8px; width: fit-content; min-height: 32px; font-size: 13px; font-weight: 500; color: #E9EEEA; text-underline-offset: 4px;
+  }
+  .hero-guide:hover { text-decoration: underline; }
+  .hero-guide svg {
+    width: 13px; height: 13px; transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hero-guide:hover svg { transform: translateY(3px); }
+  .hero-open a:focus-visible, .hero-open button:focus-visible { outline-color: #FAF7F0; }
+  /* Cakrawala ada di 32,8% tinggi foto; rumus ini mengikuti pemotongan object-cover */
+  .pantul {
+    --foto: max(100dvh, 56.25vw); --cakrawala: calc(50dvh - var(--foto) * 0.172);
+  }
+  .pantul .hero-logo {
+    position: absolute; z-index: 2; top: 20px; left: var(--tepi);
+  }
+  .pantul-senja {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0.8; background: linear-gradient(to bottom, #0E2938 0, rgb(14 41 56 / 0.85) var(--cakrawala), rgb(14 41 56 / 0.5) 58%, #0E2938 88%);
+  }
+  .pantul-judul, .pantul-balik { font-size: min(10.4vw, 5.2rem); line-height: 1.12; }
+  .pantul-judul span, .pantul-balik span { display: block; white-space: nowrap; }
+  .pantul-judul {
+    position: absolute; z-index: 1; left: var(--tepi); bottom: calc(100% - var(--cakrawala)); animation: judul-terbit 1400ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .pantul-air {
+    position: absolute; left: var(--tepi); top: var(--cakrawala); pointer-events: none; opacity: 0.55; transform-origin: top left; animation: pantulan-alun 5.5s ease-in-out infinite alternate;
+  }
+  .pantul-balik {
+    transform: scaleY(-0.92); filter: url(#riak-pantulan); -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 95%); mask-image: linear-gradient(to top, #000 10%, transparent 95%);
+  }
+  .pantul-saring { position: absolute; }
+  .pantul-bawah {
+    position: absolute; z-index: 1; left: var(--tepi); right: 20px; bottom: 20px; display: grid; gap: 16px;
+  }
   /* Matikan animasi jika pengguna mengaktifkan mode hemat gerak */
   @media (prefers-reduced-motion: reduce) {
-    .hero-card {
-      animation: none;
+    .pantul-judul, .pantul-air { animation: none; }
+  }
+  @media (min-width: 900px) {
+    .hero-open { --tepi: max(48px, calc((100vw - 1360px) / 2)); }
+    .pantul-senja {
+      background: linear-gradient(to bottom, #0E2938 0, rgb(14 41 56 / 0.8) var(--cakrawala), rgb(14 41 56 / 0.2) 56%, rgb(14 41 56 / 0.3) 70%, #0E2938 92%);
     }
+    .pantul-judul, .pantul-balik { font-size: min(6vw, 5.6rem); white-space: nowrap; }
+    .pantul-judul span, .pantul-balik span { display: inline; }
+    .pantul-bawah {
+      right: var(--tepi); bottom: 32px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 48px; row-gap: 8px;
+    }
+    .pantul-bawah .hero-guide { grid-column: 1; }
+    .pantul-bawah .hero-actions { flex-wrap: nowrap; }
+  }
+  @media (max-width: 639px) {
+    .pantul-bawah { top: calc(var(--cakrawala) + 24vw); bottom: auto; }
+  }
+  @keyframes judul-terbit {
+    from { transform: translateY(28%); filter: blur(6px); } to { transform: none; filter: none; }
+  }
+  @keyframes pantulan-alun {
+    from { transform: skewX(-1.6deg) scaleY(0.96); } to { transform: skewX(1.6deg) scaleY(1.06); }
   }
 </style>

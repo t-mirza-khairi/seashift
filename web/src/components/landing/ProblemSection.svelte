@@ -103,28 +103,9 @@
   <div class="relative mx-auto w-full max-w-[1120px]">
     <!-- Header Scene 2 -->
     <header class="scene-reveal max-w-[660px]" style="--delay: 0ms;">
-      <p
-        class="inline-flex items-center gap-2 text-[11.5px] font-semibold tracking-[0.14em] text-[#176B73] uppercase"
-      >
-        <svg
-          class="h-3.5 w-3.5 shrink-0"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.65"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M2 5.5c1.6-1.3 3.2-1.3 4.8 0s3.2 1.3 4.8 0 2.4-.9 2.4-.9" />
-          <path d="M2 10.5c1.6-1.3 3.2-1.3 4.8 0s3.2 1.3 4.8 0 2.4-.9 2.4-.9" />
-        </svg>
-        <span>Masalah yang kami selesaikan</span>
-      </p>
-
       <h2
         id="problem-heading"
-        class="mt-4 font-display text-[2.1rem] leading-[1.12] tracking-[-0.02em] text-[#102A3A] sm:text-[2.75rem] lg:text-[3.1rem]"
+        class="font-display text-[2.1rem] leading-[1.12] tracking-[-0.02em] text-[#102A3A] sm:text-[2.75rem] lg:text-[3.1rem]"
       >
         <span class="block font-bold">Badai datang H-1.</span>
         <span class="block font-medium italic text-[#16515D]">
