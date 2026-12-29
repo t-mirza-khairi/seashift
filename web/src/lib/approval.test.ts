@@ -12,6 +12,7 @@ import {
   initialSelectedDecisions,
   isFutureDeadline,
   MAX_APPROVAL_TEXT_CHARS,
+  nextCaseStep,
   summarizeApprovalCashOut,
   validateMessageTemplate,
   validateRejectNote,
@@ -348,5 +349,61 @@ describe("approval helpers (selaras dengan api/src/approval.rs)", () => {
       response_deadline: "2099-01-01T00:00:00.000Z",
       message_template: "Halo {nama}, jadwal berubah.",
     });
+  });
+});
+
+describe("langkah berikutnya di detail Kasus", () => {
+  const make = (status: CaseDetail["status"], trips = [sampleTrip(2)]): CaseDetail => ({
+    id: "case-1",
+    status,
+    response_deadline: null,
+    trips,
+    messages: [],
+  });
+
+  it("mengarahkan Owner untuk meninjau Kasus draf atau diajukan yang opsinya lengkap", () => {
+    for (const status of ["draft", "submitted"] as const) {
+      expect(nextCaseStep("owner", make(status))).toMatchObject({
+        target: "persetujuan",
+        label: "Tinjau & putuskan",
+      });
+    }
+  });
+
+  it("mengarahkan Admin Ops mengajukan draf, lalu menunggu Owner tanpa tombol", () => {
+    expect(nextCaseStep("admin_ops", make("draft"))).toMatchObject({
+      target: "persetujuan",
+      label: "Ajukan ke Owner",
+    });
+    const waiting = nextCaseStep("admin_ops", make("submitted"));
+    expect(waiting?.text).toContain("menunggu keputusan Owner");
+    expect(waiting?.target).toBeUndefined();
+  });
+
+  it("menjelaskan yang ditunggu tanpa tombol bila opsi belum lengkap", () => {
+    for (const role of ["owner", "admin_ops"] as const) {
+      const partial = nextCaseStep(role, make("draft", [sampleTrip(1, "t1"), sampleTrip(0, "t2")]));
+      expect(partial?.text).toContain("1 dari 2 Trip");
+      expect(partial?.target).toBeUndefined();
+
+      const empty = nextCaseStep(role, make("draft", []));
+      expect(empty?.text).toContain("Trip Terdampak");
+      expect(empty?.target).toBeUndefined();
+
+      const rejected = nextCaseStep(role, make("rejected"));
+      expect(rejected?.text).toContain("menyusun ulang");
+      expect(rejected?.target).toBeUndefined();
+    }
+  });
+
+  it("menautkan Kasus yang sudah disetujui ke Outbox", () => {
+    for (const status of ["approved", "awaiting_responses", "done"] as const) {
+      expect(nextCaseStep("owner", make(status))?.target).toBe("outbox");
+      expect(nextCaseStep("admin_ops", make(status))?.target).toBe("outbox");
+    }
+  });
+
+  it("tidak menampilkan langkah untuk Perlu Penanganan Manual", () => {
+    expect(nextCaseStep("owner", make("needs_manual_handling"))).toBeNull();
   });
 });
