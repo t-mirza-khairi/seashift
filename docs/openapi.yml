@@ -96,6 +96,18 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /auth/demo-login:
+    post:
+      tags: [auth]
+      summary: Masuk sebagai Owner Operator demo tanpa kredensial
+      security: []
+      responses:
+        '200':
+          description: Login sebagai Owner demo (Set-Cookie), sesi sebelumnya diganti
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '404': { $ref: '#/components/responses/Error' }
   /auth/demo-switch:
     post:
       tags: [auth]

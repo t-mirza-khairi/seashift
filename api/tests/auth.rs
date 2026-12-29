@@ -291,3 +291,30 @@ async fn deleted_demo_user_cannot_escalate_via_demo_switch(pool: PgPool) {
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
     assert!(res.set_cookie.is_none());
 }
+
+#[sqlx::test]
+async fn demo_login_opens_demo_owner_session_without_credentials(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", chrono::Utc::now())
+        .await
+        .unwrap();
+
+    let res = call(&pool, "POST", "/api/auth/demo-login", "", Value::Null).await;
+    assert_eq!(res.status, StatusCode::OK);
+
+    let me = call(&pool, "GET", "/api/me", res.cookie(), Value::Null).await;
+    assert_eq!(me.status, StatusCode::OK);
+    assert_eq!(me.body["user"]["email"], seashift::seed::DEMO.owner_email);
+    assert_eq!(me.body["user"]["role"], "owner");
+    assert_eq!(me.body["operator"]["is_demo"], true);
+}
+
+#[sqlx::test]
+async fn demo_login_without_demo_account_returns_not_found(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+
+    let res = call(&pool, "POST", "/api/auth/demo-login", "", Value::Null).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    assert_eq!(res.body["error"]["code"], "demo_account_missing");
+    assert!(res.set_cookie.is_none());
+}

@@ -1,4 +1,5 @@
 import {
+  demoLogin as apiDemoLogin,
   demoSwitch as apiDemoSwitch,
   getMe,
   login as apiLogin,
@@ -83,6 +84,14 @@ class AuthStore {
       this.initialized = true;
       this.loading = false;
     }
+  }
+
+  async signInDemo(): Promise<AuthSession> {
+    // Tunggu pemeriksaan sesi awal agar hasilnya tidak menimpa sesi demo.
+    await this.init();
+    const nextSession = await apiDemoLogin();
+    this.session = nextSession;
+    return nextSession;
   }
 
   async switchDemoRole(role: UserRole): Promise<AuthSession> {

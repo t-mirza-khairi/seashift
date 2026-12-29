@@ -160,7 +160,19 @@ pub async fn demo_switch(
         ));
     }
     let Json(body) = body.map_err(|_| invalid_input("peran tidak valid"))?;
-    let email = match body.role {
+    sign_in_demo(&state, &session, body.role).await
+}
+
+/// Publik: siapa pun boleh masuk, tetapi selalu sebagai Owner Operator demo.
+pub async fn demo_login(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Response, Response> {
+    sign_in_demo(&state, &session, Role::Owner).await
+}
+
+async fn sign_in_demo(state: &AppState, session: &Session, role: Role) -> Result<Response, Response> {
+    let email = match role {
         Role::Owner => crate::seed::DEMO.owner_email,
         Role::AdminOps => crate::seed::DEMO.admin_email,
     };
@@ -169,7 +181,7 @@ pub async fn demo_switch(
     )
     .bind(crate::seed::DEMO.id)
     .bind(email)
-    .bind(body.role)
+    .bind(role)
     .fetch_optional(&state.pool)
     .await
     .map_err(internal)?;
@@ -183,9 +195,9 @@ pub async fn demo_switch(
     let next = SessionUser {
         user_id,
         operator_id: crate::seed::DEMO.id,
-        role: body.role,
+        role,
     };
-    Ok(sign_in(&state, &session, next).await?.into_response())
+    Ok(sign_in(state, session, next).await?.into_response())
 }
 
 pub async fn invite(
