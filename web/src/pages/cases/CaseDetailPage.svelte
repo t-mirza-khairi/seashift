@@ -115,8 +115,6 @@
     </div>
   {/if}
 
-  <AgentTracePanel {caseId} onChange={refresh} />
-
   {#each detail.trips as trip, i (trip.trip_id)}
     <Card>
       <h2 class="font-semibold">Trip #{i + 1}</h2>
@@ -132,6 +130,8 @@
       {/if}
     </Card>
   {/each}
+
+  <AgentTracePanel {caseId} onChange={refresh} />
 {:else}
   <h1 class="text-2xl font-bold">Kasus</h1>
   {#if loading}
