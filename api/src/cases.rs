@@ -218,17 +218,18 @@ async fn open_case_in_tx(
     notices: &[SailingNotice],
     now: DateTime<Utc>,
 ) -> Result<Option<OpenedCase>, OpenCaseError> {
+    // Kunci baris Operator sebelum membaca Trip, supaya perubahan Trip yang baru di-commit ikut
+    // terbaca. Kunci yang sama membuat cek batas pemakaian aman dari request paralel.
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
+        .bind(operator_id)
+        .execute(&mut *tx)
+        .await?;
+
     let trips = load_operator_trips(&mut *tx, operator_id, now).await?;
     let affected = affected::find_affected_trips(&trips, warnings, notices, now);
     if matches!(source, TriggerSource::BmkgWarning(_)) && affected.is_empty() {
         return Ok(None);
     }
-
-    // Kunci baris Operator agar cek batas pemakaian aman dari request paralel.
-    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
-        .bind(operator_id)
-        .execute(&mut *tx)
-        .await?;
 
     if matches!(source, TriggerSource::StormSimulation) {
         let recently_simulated: bool = sqlx::query_scalar(
