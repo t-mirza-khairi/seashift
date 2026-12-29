@@ -3,12 +3,20 @@
   import Button from "../ui/Button.svelte";
   import Card from "../ui/Card.svelte";
   import { subscribeCaseEvents, type CaseEventsConnection } from "../../lib/api/caseEvents";
-  import { applyStep, groupTraceRuns, toolLabel } from "../../lib/caseTrace";
+  import { applyStep, groupTraceRuns, isDraftSavedStep, toolLabel } from "../../lib/caseTrace";
   import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { formatWib } from "../../lib/format";
-  import type { CaseStatusEvent, TraceStep } from "../../lib/types/cases";
+  import type { CaseStatus, CaseStatusEvent, TraceStep } from "../../lib/types/cases";
 
-  let { caseId, onChange }: { caseId: string; onChange?: () => void } = $props();
+  let {
+    caseId,
+    onChange,
+    onSteps,
+  }: {
+    caseId: string;
+    onChange?: (status?: CaseStatus) => void;
+    onSteps?: (steps: TraceStep[]) => void;
+  } = $props();
 
   let rows = $state<TraceStep[]>([]);
   let connection = $state<CaseEventsConnection>("connecting");
@@ -32,6 +40,7 @@
     void attempt;
     rows = [];
     status = null;
+    onSteps?.([]);
     liveAnnouncement = "";
 
     // Tunggu putaran ulang riwayat SSE selesai sebelum mengumumkan langkah baru.
@@ -48,12 +57,15 @@
     const close = subscribeCaseEvents(id, {
       onStep: step => {
         const next = applyStep(rows, step);
-        const isNewest = next.length > rows.length && next[next.length - 1].seq === step.seq;
+        const isAdded = next.length > rows.length;
+        const isNewest = isAdded && next[next.length - 1].seq === step.seq;
         rows = next;
+        onSteps?.(rows);
         if (!liveReady) {
           armLive();
           return;
         }
+        if (isAdded && isDraftSavedStep(step)) onChange?.();
         if (isNewest) {
           const summary = step.result_summary.trim();
           liveAnnouncement = summary ? `${toolLabel(step.tool)}: ${summary}` : toolLabel(step.tool);
@@ -61,7 +73,7 @@
       },
       onStatus: event => {
         status = event;
-        onChange?.();
+        onChange?.(event.status);
       },
       onConnection: state => {
         connection = state;

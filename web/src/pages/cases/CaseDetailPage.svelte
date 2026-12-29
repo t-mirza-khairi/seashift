@@ -5,8 +5,10 @@
   import TripOptionCard from "../../components/cases/TripOptionCard.svelte";
   import AgentTracePanel from "../../components/cases/AgentTracePanel.svelte";
   import { caseStatusGlyph, caseStatusLabel, caseStatusTone, isUuid } from "../../lib/caseLabels";
+  import { redraftStartedAt } from "../../lib/caseTrace";
   import { formatWib } from "../../lib/format";
-  import { getCaseDetail, type CaseDetail } from "../../lib/api/cases";
+  import { getCaseDetail, type CaseDetail, type CaseStatus } from "../../lib/api/cases";
+  import type { TraceStep } from "../../lib/types/cases";
   import { ApiError } from "../../lib/api/client";
   import type { UserRole } from "../../lib/api/auth";
   import { nextCaseStep } from "../../lib/approval";
@@ -22,21 +24,31 @@
   const validId = $derived(isUuid(caseId));
   let loading = $state(false);
   let detail = $state<CaseDetail | null>(null);
+  let notFound = $state(false);
   let detailUnavailable = $state(false);
   let error = $state<string | null>(null);
+  let traceSteps = $state<TraceStep[]>([]);
+  let liveStatus = $state<CaseStatus | null>(null);
   let refreshing: AbortController | undefined;
-  const nextStep = $derived(detail ? nextCaseStep(role, detail) : null);
+  const effectiveStatus = $derived(liveStatus ?? detail?.status ?? null);
+  const redraftSince = $derived(
+    effectiveStatus ? redraftStartedAt(traceSteps, effectiveStatus) : null,
+  );
+  const nextStep = $derived(
+    detail && effectiveStatus ? nextCaseStep(role, { ...detail, status: effectiveStatus }) : null,
+  );
 
   $effect(() => {
-    if (!validId) {
-      detail = null;
-      return;
-    }
-    const controller = new AbortController();
-    loading = true;
     detail = null;
+    notFound = false;
     detailUnavailable = false;
     error = null;
+    traceSteps = [];
+    liveStatus = null;
+    if (!validId) return;
+
+    const controller = new AbortController();
+    loading = true;
 
     getCaseDetail(caseId, controller.signal)
       .then((res) => {
@@ -44,7 +56,9 @@
       })
       .catch((e) => {
         if (e instanceof ApiError && e.code === "aborted") return;
-        if (e instanceof ApiError && (e.status === 404 || e.status === 405 || e.status === 501)) {
+        if (e instanceof ApiError && e.status === 404) {
+          notFound = true;
+        } else if (e instanceof ApiError && (e.status === 405 || e.status === 501)) {
           detailUnavailable = true;
         } else {
           error = e instanceof ApiError ? e.message : "Gagal memuat detail Kasus.";
@@ -61,23 +75,27 @@
   });
 
   // Detail lama tetap tampil selama dan bila pengambilan ulang gagal.
-  async function refresh() {
+  async function refresh(nextStatus?: CaseStatus) {
+    if (nextStatus) liveStatus = nextStatus;
     if (!detail) return;
     refreshing?.abort();
     const controller = (refreshing = new AbortController());
     try {
       const res = await getCaseDetail(caseId, controller.signal);
-      if (!controller.signal.aborted) detail = res.data;
+      if (!controller.signal.aborted) {
+        detail = res.data;
+        liveStatus = null;
+      }
     } catch {
       // Event status atau sambungan ulang berikutnya mencoba lagi.
     }
   }
 </script>
 
-{#if !validId}
+{#if !validId || notFound}
   <h1 class="text-2xl font-bold">Kasus tidak ditemukan</h1>
   <Card>
-    <p>Kasus yang diminta tidak valid.</p>
+    <p>{validId ? "Kasus tidak ditemukan atau tidak tersedia untuk Operator ini." : "Kasus yang diminta tidak valid."}</p>
     <a class="mt-3 inline-block font-semibold text-[var(--ss-ocean)]" href={routes["pusat-ai"]}
       onclick={(event) => follow(event, onNavigate)}>Lihat daftar Kasus</a>
   </Card>
@@ -85,7 +103,7 @@
   <header class="grid gap-2">
     <h1 class="text-2xl font-bold">Detail Kasus</h1>
     <div class="flex flex-wrap items-center gap-2 text-sm text-[var(--ss-muted)]">
-      <Badge tone={caseStatusTone(detail.status)} glyph={caseStatusGlyph(detail.status)}>{caseStatusLabel(detail.status)}</Badge>
+      <Badge tone={caseStatusTone(effectiveStatus ?? detail.status)} glyph={caseStatusGlyph(effectiveStatus ?? detail.status)}>{caseStatusLabel(effectiveStatus ?? detail.status)}</Badge>
       <span>{detail.trips.length} Trip</span>
     </div>
     {#if detail.response_deadline}
@@ -93,7 +111,7 @@
     {/if}
   </header>
 
-  {#if nextStep}
+  {#if nextStep && !redraftSince}
     <Card>
       <h2 class="text-sm font-semibold">Langkah berikutnya</h2>
       <div class="mt-1 flex flex-wrap items-center justify-between gap-3">
@@ -108,10 +126,15 @@
     </Card>
   {/if}
 
-  {#if detail.status === "needs_manual_handling"}
+  {#if effectiveStatus === "needs_manual_handling"}
     <div role="alert" class="manual">
       <strong>Perlu Penanganan Manual</strong>
       <p>Agen tidak dapat menyelesaikan Kasus ini. Kasus diserahkan sepenuhnya kepada tim Operator.</p>
+    </div>
+  {:else if redraftSince}
+    <div role="status" class="redraft">
+      <strong>Agen sedang menyusun ulang Opsi Trip</strong>
+      <p>Mulai {formatWib(redraftSince)}. Opsi Trip akan tampil setelah agen selesai menyimpan draf.</p>
     </div>
   {/if}
 
@@ -120,7 +143,11 @@
       <h2 class="font-semibold">Trip #{i + 1}</h2>
       <p class="text-sm text-[var(--ss-muted)]">Berangkat {formatWib(trip.departure_at)}</p>
       {#if trip.options.length === 0}
-        <p class="mt-3 text-sm">Belum ada Opsi Trip.</p>
+        <p class="mt-3 text-sm">
+          {redraftSince
+            ? `Agen sedang menyusun ulang Opsi Trip (mulai ${formatWib(redraftSince)}).`
+            : "Belum ada Opsi Trip."}
+        </p>
       {:else}
         <div class="mt-3 grid gap-3">
           {#each trip.options as option (option.id)}
@@ -131,7 +158,7 @@
     </Card>
   {/each}
 
-  <AgentTracePanel {caseId} onChange={refresh} />
+  <AgentTracePanel {caseId} onChange={refresh} onSteps={(steps) => (traceSteps = steps)} />
 {:else}
   <h1 class="text-2xl font-bold">Kasus</h1>
   {#if loading}
@@ -145,8 +172,8 @@
         Aktivitas agen berjalan langsung di bawah ini. Ringkasan Trip Terdampak dan Opsi Trip akan tampil setelah endpoint detail Kasus tersedia.
       </p>
     </Card>
+    <AgentTracePanel {caseId} onChange={refresh} />
   {/if}
-  <AgentTracePanel {caseId} onChange={refresh} />
 {/if}
 
 <style>
@@ -155,5 +182,11 @@
     border: 1px solid var(--ss-danger);
     border-radius: 12px;
     background: #fdecec;
+  }
+  .redraft {
+    padding: 14px 16px;
+    border: 1px solid var(--ss-info);
+    border-radius: 12px;
+    background: #eef7f8;
   }
 </style>
