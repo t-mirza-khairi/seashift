@@ -9,8 +9,8 @@
   import { ApiError } from "../../lib/api/client";
   import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { follow, routes } from "../../lib/config/navigation";
-  import { formatRupiah, formatWib } from "../../lib/format";
-  import { formatTripDate, formatTripTime, loadActiveCases, loadParticipantCounts, matchesTripSearch, type ActiveCase } from "../../lib/tripList";
+  import { formatRupiah, formatTripDate, formatTripTime, formatWib } from "../../lib/format";
+  import { loadActiveCases, loadParticipantCounts, matchesTripSearch, type ActiveCase } from "../../lib/tripList";
   import {
     createTrip,
     deleteTrip,
@@ -46,6 +46,7 @@
   let vessels = $state<Vessel[]>([]);
   let participantCounts = $state<Record<string, number>>({});
   let activeCases = $state<Record<string, ActiveCase>>({});
+  let casesComplete = $state(false);
 
   let loading = $state(false);
   let saving = $state(false);
@@ -95,6 +96,12 @@
         (!caseOnly || activeCases[trip.id]) &&
         matchesTripSearch(searchQuery, [routeName(trip), vesselName(trip)], trip.departure_at),
     ),
+  );
+
+  const emptyHint = $derived(
+    caseOnly && !casesComplete
+      ? "Status Kasus belum termuat lengkap. Coba muat ulang."
+      : "Coba ubah kata kunci atau filternya.",
   );
 
   function routeName(trip: Trip): string {
@@ -156,6 +163,7 @@
 
   // Data pelengkap: bila gagal, daftar Trip tetap tampil.
   function loadRelated(tripIds: string[], signal?: AbortSignal) {
+    casesComplete = false;
     void loadParticipantCounts(tripIds, signal).then((counts) => {
       if (!signal?.aborted) participantCounts = { ...participantCounts, ...counts };
     });
@@ -163,6 +171,7 @@
       ({ byTrip, incomplete }) => {
         if (signal?.aborted) return;
         activeCases = byTrip;
+        casesComplete = !incomplete;
         if (incomplete) listError = "Sebagian Kasus gagal dimuat, jadi badge Kasus mungkin belum lengkap. Coba muat ulang.";
       },
       () => {
@@ -473,7 +482,7 @@
     {:else if filteredTrips.length === 0}
       <div class="rounded-[18px] border border-[var(--ss-line)] bg-white p-5 text-center">
         <p class="text-sm font-semibold text-[var(--ss-coastal)]">Tidak ada Trip yang cocok</p>
-        <p class="mt-1 text-xs text-[var(--ss-muted)]">Coba ubah kata kunci atau filternya.</p>
+        <p class="mt-1 text-xs text-[var(--ss-muted)]">{emptyHint}</p>
       </div>
     {:else}
       <div class="space-y-3">
@@ -580,6 +589,7 @@
     ? `${routeName(editingTrip)} · ${formatTripDate(editingTrip.departure_at)}, ${formatTripTime(editingTrip.departure_at)}`
     : ""}
   activeCase={editingTrip && activeCases[editingTrip.id]}
+  caseUnknown={editingTrip !== undefined && !casesComplete}
   participantCount={editingTrip && participantCounts[editingTrip.id]}
   {live}
   {saving}
@@ -670,7 +680,7 @@
     {:else if trips.length === 0}
       <p class="mt-4 text-sm text-[var(--ss-muted)]">Belum ada Trip. Pakai Tambah Trip atau Impor CSV untuk mulai.</p>
     {:else if filteredTrips.length === 0}
-      <p class="mt-4 text-sm text-[var(--ss-muted)]">Tidak ada Trip yang cocok. Ubah kata kunci atau filternya.</p>
+      <p class="mt-4 text-sm text-[var(--ss-muted)]">Tidak ada Trip yang cocok. {emptyHint}</p>
     {:else}
       <div class="mt-4 overflow-x-auto">
         <table class="w-full text-left text-sm" aria-label="Jadwal keberangkatan Trip">

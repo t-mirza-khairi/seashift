@@ -1,5 +1,6 @@
 import { getCaseDetail, listCases, type CaseStatus } from "./api/cases";
 import { listParticipants } from "./api/master";
+import { formatTripDate, formatWib } from "./format";
 
 export type ActiveCase = { id: string; status: CaseStatus };
 
@@ -39,36 +40,14 @@ export async function loadParticipantCounts(
   return counts;
 }
 
-const tripDate = new Intl.DateTimeFormat("id-ID", {
+// Bukan dateStyle "full", karena itu menulis "05 Agustus", sehingga "5 Agustus" tidak ditemukan.
+const longTripDate = new Intl.DateTimeFormat("id-ID", {
   timeZone: "Asia/Jakarta",
-  weekday: "short",
+  weekday: "long",
   day: "numeric",
-  month: "short",
+  month: "long",
   year: "numeric",
 });
-
-const longTripDate = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "full" });
-
-const tripTime = new Intl.DateTimeFormat("id-ID", {
-  timeZone: "Asia/Jakarta",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-/** "Kam, 31 Des 2026" */
-export function formatTripDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return "—";
-  return tripDate.format(ms).replace(/[\u00A0\u202F]/g, " ");
-}
-
-/** "08.00 WIB" */
-export function formatTripTime(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return "—";
-  return `${tripTime.format(ms).replace(/[\u00A0\u202F]/g, " ").replace(":", ".")} WIB`;
-}
 
 /** Cocokkan kata kunci dengan nama Rute dan Kapal, atau dengan waktu berangkat ("31 Des", "kamis 31"). */
 export function matchesTripSearch(query: string, names: string[], departureAt: string): boolean {
@@ -78,7 +57,7 @@ export function matchesTripSearch(query: string, names: string[], departureAt: s
   const ms = Date.parse(departureAt);
   if (Number.isNaN(ms)) return false;
   // Harus di awal kata, supaya "1 Des" tidak ikut menampilkan 31 Des.
-  return [formatTripDate(departureAt), longTripDate.format(ms), formatTripTime(departureAt)].some((text) =>
+  return [formatTripDate(departureAt), longTripDate.format(ms), formatWib(departureAt)].some((text) =>
     ` ${normalize(text)}`.includes(` ${q}`),
   );
 }

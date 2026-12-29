@@ -6,13 +6,15 @@
   import { wibLocalInputToIso, type Route, type VendorCost, type Vessel } from "../../lib/api/master";
   import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { follow, routes } from "../../lib/config/navigation";
-  import { formatTripDate, formatTripTime, type ActiveCase } from "../../lib/tripList";
+  import { formatTripDate, formatTripTime } from "../../lib/format";
+  import type { ActiveCase } from "../../lib/tripList";
 
   let {
     open,
     editing = false,
     subject = "",
     activeCase,
+    caseUnknown = false,
     participantCount,
     live = false,
     saving = false,
@@ -35,6 +37,8 @@
     /** Rute dan waktu berangkat Trip yang sedang diubah, sebelum perubahan. */
     subject?: string;
     activeCase?: ActiveCase;
+    /** Data Kasus belum atau gagal dimuat, jadi belum pasti Trip ini bebas dari Kasus. */
+    caseUnknown?: boolean;
     /** Kosong berarti jumlahnya belum atau gagal dimuat. */
     participantCount?: number;
     live?: boolean;
@@ -60,7 +64,7 @@
   let routeSelect = $state<HTMLSelectElement>();
   let vesselSelect = $state<HTMLSelectElement>();
   let departureInput = $state<HTMLInputElement>();
-  let fixDateActions = $state<HTMLDivElement>();
+  let pastDateActions = $state<HTMLDivElement>();
   let routeError = $state("");
   let vesselError = $state("");
   let departureError = $state("");
@@ -91,13 +95,16 @@
     departureError = departureLocal ? "" : "Isi tanggal dan jam berangkat.";
     if (routeError || vesselError || departureError) {
       confirmingPast = false;
-      (routeError ? routeSelect : vesselError ? vesselSelect : departureInput)?.focus();
+      const invalid = routeError ? routeSelect : vesselError ? vesselSelect : departureInput;
+      invalid?.focus();
+      // Pilihan yang nonaktif (belum ada Rute atau Kapal) tidak bisa difokus, jadi digulir sendiri.
+      invalid?.scrollIntoView({ block: "center" });
       return;
     }
     if (!confirmingPast && Date.parse(departure) < Date.now()) {
       confirmingPast = true;
       await tick();
-      fixDateActions?.querySelector<HTMLButtonElement>("button:last-child")?.focus();
+      pastDateActions?.querySelector<HTMLButtonElement>("button:last-child")?.focus();
       return;
     }
     confirmingPast = false;
@@ -152,7 +159,7 @@
           <p>
             Trip ini sedang ditangani di Kasus aktif, dengan
             {participantCount === undefined ? "jumlah Peserta yang belum termuat" : `${participantCount} Peserta`}.
-            Opsi Trip dan Simulasi Kas di Kasus itu bisa tidak cocok lagi setelah jadwal, Kapal, atau biaya diubah.
+            Opsi Trip dan Simulasi Kas di Kasus itu bisa tidak cocok lagi setelah waktu berangkat, Kapal, atau Biaya Vendor diubah.
           </p>
           <a
             href={`${routes["pusat-ai"]}/${activeCase.id}`}
@@ -161,6 +168,10 @@
             Buka Kasus
           </a>
         </div>
+      {:else if caseUnknown}
+        <p class="case-warning">
+          Status Kasus belum termuat, jadi belum pasti Trip ini bebas dari Kasus aktif. Periksa dulu sebelum mengubahnya.
+        </p>
       {/if}
 
       <p class="hint">
@@ -194,7 +205,7 @@
           {/if}
         </select>
         {#if routeError}
-          <p id="trip-route-error" class="field-error">{routeError}</p>
+          <p id="trip-route-error" role="alert" class="field-error">{routeError}</p>
         {/if}
       </div>
 
@@ -219,7 +230,7 @@
           {/if}
         </select>
         {#if vesselError}
-          <p id="trip-vessel-error" class="field-error">{vesselError}</p>
+          <p id="trip-vessel-error" role="alert" class="field-error">{vesselError}</p>
         {/if}
       </div>
 
@@ -240,7 +251,7 @@
           disabled={!live || saving}
         />
         {#if departureError}
-          <p id="trip-departure-error" class="field-error">{departureError}</p>
+          <p id="trip-departure-error" role="alert" class="field-error">{departureError}</p>
         {/if}
       </div>
 
@@ -309,12 +320,12 @@
           Waktu berangkat {formatTripDate(departure)}, {formatTripTime(departure)} sudah lewat. Tetap simpan?
         </p>
         <!-- "Perbaiki" menempati posisi tombol simpan, supaya klik ganda tidak ikut mengonfirmasi. -->
-        <div bind:this={fixDateActions} class="dialog-actions">
+        <div bind:this={pastDateActions} class="dialog-actions">
           <Button type="submit" form="trip-form" variant="secondary" class="flex-1">Tetap Simpan</Button>
           <Button onclick={fixDate} class="flex-1">Perbaiki Waktu</Button>
         </div>
       {:else}
-        {#if formError}
+        {#if formError && !routeError && !vesselError && !departureError}
           <p role="alert" class="notice error-box">{formError}</p>
         {/if}
         <div class="dialog-actions">

@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "./api/client";
-import { formatTripDate, formatTripTime, loadActiveCases, loadParticipantCounts, matchesTripSearch } from "./tripList";
+import { formatTripDate, formatTripTime } from "./format";
+import { loadActiveCases, loadParticipantCounts, matchesTripSearch } from "./tripList";
 
 const { responses } = vi.hoisted(() => ({ responses: {} as Record<string, unknown> }));
 
@@ -68,9 +69,14 @@ it.each([
   ["kamis 31", true],
   ["Kam, 31 Des", true],
   ["08.00", true],
+  ["31 Des, 08.00 WIB", true],
   // Awal kata, supaya "1 Des" tidak ikut menampilkan 31 Des.
   ["1 Des", false],
   ["30 Des", false],
 ])("mencari Trip dengan %j", (query, expected) => {
   expect(matchesTripSearch(query, ["Pantai Iboih", "KM Iboih Ceria"], "2026-12-31T01:00:00Z")).toBe(expected);
+});
+
+it.each(["5 Agustus", "5 Agu", "kamis, 5 agustus 2027"])("menemukan tanggal satu angka lewat %j", (query) => {
+  expect(matchesTripSearch(query, [], "2027-08-05T01:00:00Z")).toBe(true);
 });
