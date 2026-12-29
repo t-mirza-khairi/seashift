@@ -2,276 +2,96 @@
   ProblemSection.svelte
   Scene 2 pada Landing Page: memaparkan permasalahan nyata operator open trip bahari
   saat cuaca buruk atau penutupan pelayaran terjadi mendadak.
-  Muncul dengan transisi bertahap saat pengguna menggulir keluar dari Hero.
+  Panorama badai menyambung laut gelap di Hero, lalu berakhir di pantai krem tempat daftar masalah.
 -->
 <script lang="ts">
-  import { onMount } from "svelte";
-
-  let {
-    isActive = false,
-  }: {
-    isActive?: boolean;
-  } = $props();
-
   type ProblemItem = {
-    id: "scattered" | "calculation" | "untracked";
     title: string;
     description: string;
   };
 
   const problems: ProblemItem[] = [
     {
-      id: "scattered",
       title: "Data tersebar di banyak tempat",
       description:
         "Peringatan BMKG dicek manual, jadwal trip di spreadsheet, kapal kosong di ingatan owner, dan jawaban peserta menumpuk di WhatsApp.",
     },
     {
-      id: "calculation",
       title: "Hitungan refund rawan meleset",
       description:
         "Menghitung refund, voucher, dan biaya vendor seperti dermaga atau katering di Excel saat situasi genting mudah berujung rugi atau komplain.",
     },
     {
-      id: "untracked",
       title: "Rekap peserta tanpa jejak rapi",
       description:
         "Lima trip saja bisa memicu seratus percakapan WhatsApp. Persetujuan owner lewat chat membuat status keputusan dan refund sulit dilacak.",
     },
   ];
-
-  let sectionEl: HTMLElement | undefined = $state();
-  let observedVisible = $state(false);
-  let isVisible = $derived(isActive || observedVisible);
-
-  onMount(() => {
-    if (!sectionEl) return;
-
-    const prefersReducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-
-    if (prefersReducedMotion || typeof IntersectionObserver === "undefined") {
-      observedVisible = true;
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            observedVisible = true;
-            observer.disconnect();
-            break;
-          }
-        }
-      },
-      {
-        threshold: 0.16,
-      },
-    );
-
-    observer.observe(sectionEl);
-    return () => observer.disconnect();
-  });
 </script>
 
-<section
-  bind:this={sectionEl}
-  id="masalah"
-  aria-labelledby="problem-heading"
-  class={[
-    "problem-scene relative z-20 flex min-h-dvh flex-col justify-center overflow-hidden bg-[#FAF7F0] px-5 py-16 sm:px-8 sm:py-20 lg:px-12 lg:py-16",
-    isVisible && "is-visible",
-  ]}
->
-  <!-- Anchor kompatibilitas untuk tautan gulir dari HeroCard -->
+<section id="masalah" aria-labelledby="problem-heading" class="masalah">
+  <!-- Anchor kompatibilitas untuk tautan lama #tentang-kami -->
   <div id="tentang-kami" class="pointer-events-none absolute -top-2"></div>
 
-  <!-- Transisi lembut dari dasar laut senja (Hero) ke latar krem hangat (Scene 2) -->
-  <div
-    class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0E2938]/14 via-[#E9E2D4]/45 to-transparent"
-    aria-hidden="true"
-  ></div>
-
-  <!-- Tekstur garis horizon halus di latar belakang -->
-  <div
-    class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#D8CFC0] to-transparent"
-    aria-hidden="true"
-  ></div>
-
-  <div class="relative mx-auto w-full max-w-[1120px]">
-    <!-- Header Scene 2 -->
-    <header class="scene-reveal max-w-[660px]" style="--delay: 0ms;">
-      <h2
-        id="problem-heading"
-        class="font-display text-[2.1rem] leading-[1.12] tracking-[-0.02em] text-[#102A3A] sm:text-[2.75rem] lg:text-[3.1rem]"
-      >
-        <span class="block font-bold">Badai datang H-1.</span>
-        <span class="block font-medium italic text-[#16515D]">
-          Semua masih serba manual.
-        </span>
-      </h2>
-    </header>
-
-    <!-- 3 Kartu Permasalahan Utama -->
-    <div class="mt-12 grid grid-cols-1 gap-5 md:grid-cols-3 lg:mt-14 lg:gap-6">
-      {#each problems as item, index (item.id)}
-        <article
-          class="problem-card scene-reveal flex flex-col rounded-[20px] border border-[#E7DFD2] bg-[#FFFDF9] p-6 transition-[transform,border-color,box-shadow] duration-300 sm:p-7"
-          style={`--delay: ${130 + index * 95}ms;`}
-        >
-          <div class="flex items-start gap-3">
-            <span
-              class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center text-[#176B73]"
-              aria-hidden="true"
-            >
-              {#if item.id === "scattered"}
-                <!-- Ikon data tersebar (BMKG, spreadsheet, chat) -->
-                <svg
-                  class="h-[19px] w-[19px]"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.65"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <rect x="2.5" y="3" width="6" height="6" rx="1.4" />
-                  <rect x="11.5" y="3" width="6" height="6" rx="1.4" />
-                  <rect x="7" y="11.5" width="6" height="5.5" rx="1.4" />
-                  <path d="M5.5 9v1.5c0 .7.5 1.2 1.2 1.2H7" />
-                  <path d="M14.5 9v1.5c0 .7-.5 1.2-1.2 1.2H13" />
-                </svg>
-              {:else if item.id === "calculation"}
-                <!-- Ikon hitungan refund & kas -->
-                <svg
-                  class="h-[19px] w-[19px]"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.65"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <rect x="3.5" y="2.5" width="13" height="15" rx="2" />
-                  <path d="M6.5 6h7" />
-                  <path d="M6.5 10h2.5" />
-                  <path d="M11 10h2.5" />
-                  <path d="M6.5 13.5h2.5" />
-                  <path d="M12.25 12.25v2.5" />
-                  <path d="M11 13.5h2.5" />
-                </svg>
-              {:else}
-                <!-- Ikon rekap chat & jejak keputusan -->
-                <svg
-                  class="h-[19px] w-[19px]"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.65"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M4 4.5h10a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 14 13H8.5L5 15.8V13H4a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 4 4.5Z"
-                  />
-                  <path d="M6.5 8.5h5" />
-                  <path d="M15.5 9.5h1a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5H15v1.8l-2.4-1.8H10" />
-                </svg>
-              {/if}
-            </span>
-
-            <h3
-              class="text-[16px] font-semibold leading-[1.35] tracking-[-0.01em] text-[#102A3A]"
-            >
-              {item.title}
-            </h3>
-          </div>
-
-          <p class="mt-3.5 text-[14.5px] leading-[1.68] text-[#4E646F]">
-            {item.description}
-          </p>
-        </article>
-      {/each}
-    </div>
-
-    <!-- Kutipan Penutup Scene 2 -->
-    <figure
-      class="scene-reveal mx-auto mt-14 max-w-[64ch] text-center lg:mt-16"
-      style="--delay: 420ms;"
-    >
-      <blockquote
-        class="text-[15.5px] leading-[1.72] font-normal text-[#455B66] sm:text-[16.5px]"
-      >
-        <span
-          class="mr-1 font-display text-[1.4em] leading-none text-[#176B73]"
-          aria-hidden="true"
-        >
-          &ldquo;
-        </span>
-        Penjadwalan ulang bukan gagal karena badainya, tetapi karena keputusan,
-        hitungan uang, dan pilihan peserta tidak tertata dalam satu alur.
-        <span
-          class="ml-1 font-display text-[1.4em] leading-none text-[#176B73]"
-          aria-hidden="true"
-        >
-          &rdquo;
-        </span>
-      </blockquote>
-    </figure>
+  <div class="panorama">
+    <img src="/images/landing-badai.webp" alt="" fetchpriority="low" decoding="async" />
+    <h2 id="problem-heading">
+      <span class="tegas">Badai datang H-1.</span>
+      <span class="miring">Semua masih serba manual.</span>
+    </h2>
   </div>
+
+  <ul class="daftar">
+    {#each problems as item, index (item.title)}
+      <li style={`--urut: ${index}`}>
+        <h3>{item.title}</h3>
+        <p>{item.description}</p>
+      </li>
+    {/each}
+  </ul>
+
+  <blockquote>
+    Penjadwalan ulang bukan gagal karena badainya, tetapi karena keputusan,
+    hitungan uang, dan pilihan peserta tidak tertata dalam satu alur.
+  </blockquote>
 </section>
 
 <style>
-  .problem-card {
-    box-shadow: 0 10px 28px -18px rgba(16, 42, 58, 0.14);
+  .masalah {
+    --tepi: clamp(20px, 3vw, 48px);
+    position: relative; display: flex; min-height: 100dvh; flex-direction: column; background: #FAF7F0; color: #102A3A;
   }
-
-  .problem-card:hover {
-    border-color: #c8dcd7;
-    transform: translateY(-2px);
-    box-shadow: 0 16px 32px -18px rgba(16, 42, 58, 0.2);
+  .panorama { position: relative; height: 500px; flex: 1 0 auto; overflow: hidden; }
+  .panorama img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 71% 100%; }
+  /* Gerak mengikuti gulir: ombak turun menyapu pantai, daftar menyusul naik */
+  .panorama img, h2 { translate: 0 calc((1 - var(--masuk, 1)) * -6vh); will-change: translate; }
+  /* Muka badai: gelapnya mendahului panorama dan melebur ke Hero */
+  .masalah::before {
+    content: ""; position: absolute; inset: auto 0 100%; height: 34vh; pointer-events: none;
+    background: linear-gradient(to bottom, transparent, #0E2938); opacity: min(1, var(--masuk, 0) * 4);
   }
-
-  /* Transisi masuk Scene 2 saat digulir dari Hero */
-  .scene-reveal {
-    opacity: 0;
-    transform: translateY(22px);
-    filter: blur(4px);
-    transition:
-      opacity 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms),
-      transform 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms),
-      filter 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms);
-    will-change: opacity, transform, filter;
+  .daftar li { translate: 0 calc((1 - var(--masuk, 1)) * (40px + var(--urut) * 36px)); }
+  h2 {
+    position: relative; padding: 48px var(--tepi) 0; color: #FAF7F0;
+    font-family: var(--font-display); font-size: clamp(2.3rem, 5.4vw, 5rem); line-height: 1.06; letter-spacing: -0.025em; text-wrap: balance;
   }
-
-  .problem-scene.is-visible .scene-reveal {
-    opacity: 1;
-    transform: translateY(0);
-    filter: blur(0);
+  h2 span { display: block; }
+  .tegas { font-weight: 700; }
+  .miring { font-weight: 500; font-style: italic; color: #F4D5A4; }
+  .daftar { display: grid; gap: 28px; padding: 12px var(--tepi) 0; }
+  h3 { font-family: var(--font-display); font-size: 1.45rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+  .daftar p { margin-top: 10px; max-width: 52ch; font-size: 16px; line-height: 1.6; color: #34505E; text-wrap: pretty; }
+  blockquote {
+    max-width: 62ch; padding: 36px var(--tepi) 48px; box-sizing: content-box;
+    font-family: var(--font-display); font-size: 1.2rem; font-style: italic; font-weight: 500; line-height: 1.45; color: #16515D; text-wrap: pretty;
   }
-
-  /* Setelah kartu tampil, kembalikan transisi khusus hover agar responsif tanpa delay */
-  .problem-scene.is-visible .problem-card {
-    transition:
-      opacity 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms),
-      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
-      filter 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms),
-      border-color 220ms ease,
-      box-shadow 260ms ease;
+  @media (max-width: 899px) {
+    blockquote { box-sizing: border-box; }
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    .scene-reveal {
-      opacity: 1;
-      transform: none;
-      filter: none;
-      transition: none;
-    }
-
-    .problem-card:hover {
-      transform: none;
-    }
+  @media (min-width: 900px) {
+    .panorama { height: clamp(330px, 54dvh, 46vw); }
+    h2 { padding-top: clamp(28px, 6dvh, 64px); font-size: min(4.8vw, 9dvh, 5rem); }
+    .daftar { grid-template-columns: repeat(3, 1fr); gap: clamp(32px, 4vw, 72px); padding-top: 8px; }
+    blockquote { padding-block: clamp(20px, 3.6dvh, 40px) clamp(24px, 4.5dvh, 48px); }
   }
 </style>
