@@ -1,5 +1,6 @@
 import { getCaseDetail, listCases, type CaseStatus } from "./api/cases";
 import { listParticipants } from "./api/master";
+import { formatTripDate, formatWib } from "./format";
 
 export type ActiveCase = { id: string; status: CaseStatus };
 
@@ -37,4 +38,26 @@ export async function loadParticipantCounts(
     }),
   );
   return counts;
+}
+
+// Bukan dateStyle "full", karena itu menulis "05 Agustus", sehingga "5 Agustus" tidak ditemukan.
+const longTripDate = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+/** Cocokkan kata kunci dengan nama Rute dan Kapal, atau dengan waktu berangkat ("31 Des", "kamis 31"). */
+export function matchesTripSearch(query: string, names: string[], departureAt: string): boolean {
+  const normalize = (text: string) => text.toLowerCase().replace(/[\s,]+/g, " ").trim();
+  const q = normalize(query);
+  if (!q || names.some((name) => normalize(name).includes(q))) return true;
+  const ms = Date.parse(departureAt);
+  if (Number.isNaN(ms)) return false;
+  // Harus di awal kata, supaya "1 Des" tidak ikut menampilkan 31 Des.
+  return [formatTripDate(departureAt), longTripDate.format(ms), formatWib(departureAt)].some((text) =>
+    ` ${normalize(text)}`.includes(` ${q}`),
+  );
 }
