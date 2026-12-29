@@ -124,6 +124,9 @@ erDiagram
         uuid trip_id PK, FK "unique WHERE active"
         uuid operator_id FK
         bool active
+        uuid original_vessel_id FK "Kapal asal, nullable"
+        uuid original_route_id FK "Rute asal, nullable"
+        jsonb affected_reasons "nullable"
         uuid decision_option_id FK "Keputusan Trip, nullable"
         uuid decided_by FK
         timestamptz decided_at

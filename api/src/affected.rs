@@ -1,5 +1,6 @@
 use crate::weather::Warning;
 use chrono::{DateTime, TimeDelta, Utc};
+use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
 pub const HORIZON_HOURS: i64 = 72;
 
@@ -24,7 +25,9 @@ pub struct SailingNotice {
     pub valid_until: DateTime<Utc>,
 }
 
-#[derive(Debug, PartialEq)]
+/// Bentuk JSON-nya disimpan di `case_trips.affected_reasons` dan dikirim di detail Kasus.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Reason {
     Wave {
         sea_area_name: String,
