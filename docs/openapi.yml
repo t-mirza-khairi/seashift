@@ -323,6 +323,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Trip' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Trip sedang ditangani Kasus yang masih berjalan (trip_in_case), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]

@@ -15,6 +15,7 @@ use crate::{
     AppState, api_error, internal, invalid_input,
     session::SessionUser,
     tenant::{Role, Tenant},
+    trace::CaseStatus,
 };
 
 type ApiResult<T> = Result<T, Response>;
@@ -580,6 +581,55 @@ pub async fn create_trip(
     Ok((StatusCode::CREATED, trip))
 }
 
+/// Selama Kasus berjalan, Opsi Trip, Simulasi Kas, dan Keputusan Trip bergantung pada data Trip.
+fn case_locks_trip(status: CaseStatus) -> bool {
+    match status {
+        CaseStatus::Draft
+        | CaseStatus::Submitted
+        | CaseStatus::Rejected
+        | CaseStatus::Approved
+        | CaseStatus::AwaitingResponses => true,
+        CaseStatus::Done | CaseStatus::NeedsManualHandling => false,
+    }
+}
+
+/// Menolak perubahan Trip yang Kasusnya masih berjalan. Kuncinya bertahan sampai transaksi selesai.
+/// Urutan kunci Operator, Kasus, lalu Trip sama dengan pembukaan Kasus dan `approve`.
+async fn reject_if_in_case(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    trip_id: Uuid,
+) -> ApiResult<()> {
+    // Menahan pembukaan Kasus baru. FOR SHARE, bukan FOR UPDATE, supaya tidak menghalangi
+    // foreign key ke Operator yang ditulis `approve`.
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR SHARE")
+        .bind(operator_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(internal)?;
+    // `active` tetap true setelah Kasus selesai, jadi status Kasus ikut diperiksa.
+    let status: Option<CaseStatus> = sqlx::query_scalar(
+        "SELECT c.status
+         FROM case_trips ct
+         JOIN cases c ON c.operator_id = ct.operator_id AND c.id = ct.case_id
+         WHERE ct.operator_id = $1 AND ct.trip_id = $2 AND ct.active
+         FOR SHARE OF c",
+    )
+    .bind(operator_id)
+    .bind(trip_id)
+    .fetch_optional(conn)
+    .await
+    .map_err(internal)?;
+    if status.is_some_and(case_locks_trip) {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "trip_in_case",
+            "Trip sedang ditangani Kasus, jadi belum bisa diubah",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn update_trip(
     State(state): State<AppState>,
     user: SessionUser,
@@ -588,6 +638,7 @@ pub async fn update_trip(
 ) -> ApiResult<Json<Trip>> {
     input.validate()?;
     let mut tx = state.pool.begin().await.map_err(internal)?;
+    reject_if_in_case(&mut tx, user.operator_id, id).await?;
     let updated = sqlx::query(
         "UPDATE trips SET route_id = $3, vessel_id = $4, departure_at = $5
          WHERE operator_id = $1 AND id = $2",
