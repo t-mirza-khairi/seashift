@@ -274,7 +274,7 @@
   {:else}
     <div class="grid grid-cols-1 gap-5">
       {#if active !== "cuaca-maklumat"}
-        <a class="flex w-fit items-center gap-2 text-sm font-semibold text-[var(--ss-ocean)]"
+        <a class="inline-flex min-h-[44px] w-fit items-center gap-2 rounded-lg pr-3 text-sm font-semibold text-[var(--ss-ocean)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ss-ocean)]"
           href={parent} onclick={(event) => follow(event, go)}>
           <DashboardIcon name="chevron-right" class="rotate-180" size={15} />
           Kembali ke {parent === home ? "Dashboard" : title}

@@ -11,6 +11,16 @@ export function isUuid(id: string): boolean {
   return UUID.test(id);
 }
 
+/** Kode ringkas Kasus untuk tampilan dan pencarian, konsisten di semua layar. */
+export function caseCode(id: string): string {
+  const clean = id.trim();
+  if (/^KAS-/i.test(clean)) {
+    const suffix = clean.slice(4);
+    return suffix ? `KAS-${suffix.toUpperCase()}` : "KAS-—";
+  }
+  return clean ? `KAS-${clean.slice(-4).toUpperCase()}` : "KAS-—";
+}
+
 const STATUS: Record<CaseStatus, { label: string; tone: Tone }> = {
   draft: { label: "Draf", tone: "neutral" },
   submitted: { label: "Diajukan", tone: "warning" },

@@ -4,7 +4,7 @@
   import Card from "../../components/ui/Card.svelte";
   import TripOptionCard from "../../components/cases/TripOptionCard.svelte";
   import AgentTracePanel from "../../components/cases/AgentTracePanel.svelte";
-  import { caseStatusGlyph, caseStatusLabel, caseStatusTone, isUuid } from "../../lib/caseLabels";
+  import { caseCode, caseStatusGlyph, caseStatusLabel, caseStatusTone, isUuid } from "../../lib/caseLabels";
   import { redraftStartedAt } from "../../lib/caseTrace";
   import { formatWib } from "../../lib/format";
   import { getCaseDetail, type CaseDetail, type CaseStatus } from "../../lib/api/cases";
@@ -96,12 +96,12 @@
   <h1 class="text-2xl font-bold">Kasus tidak ditemukan</h1>
   <Card>
     <p>{validId ? "Kasus tidak ditemukan atau tidak tersedia untuk Operator ini." : "Kasus yang diminta tidak valid."}</p>
-    <a class="mt-3 inline-block font-semibold text-[var(--ss-ocean)]" href={routes["pusat-ai"]}
+    <a class="mt-3 inline-flex min-h-[44px] items-center rounded-lg font-semibold text-[var(--ss-ocean)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ss-ocean)]" href={routes["pusat-ai"]}
       onclick={(event) => follow(event, onNavigate)}>Lihat daftar Kasus</a>
   </Card>
 {:else if detail}
   <header class="grid gap-2">
-    <h1 class="text-2xl font-bold">Detail Kasus</h1>
+    <h1 class="text-2xl font-bold">Kasus {caseCode(detail.id)}</h1>
     <div class="flex flex-wrap items-center gap-2 text-sm text-[var(--ss-muted)]">
       <Badge tone={caseStatusTone(effectiveStatus ?? detail.status)} glyph={caseStatusGlyph(effectiveStatus ?? detail.status)}>{caseStatusLabel(effectiveStatus ?? detail.status)}</Badge>
       <span>{detail.trips.length} Trip</span>
@@ -160,7 +160,7 @@
 
   <AgentTracePanel {caseId} onChange={refresh} onSteps={(steps) => (traceSteps = steps)} />
 {:else}
-  <h1 class="text-2xl font-bold">Kasus</h1>
+  <h1 class="text-2xl font-bold">Kasus {caseCode(caseId)}</h1>
   {#if loading}
     <Card><p role="status">Memuat detail Kasus…</p></Card>
   {:else if error}

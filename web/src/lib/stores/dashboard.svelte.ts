@@ -21,7 +21,7 @@ import {
 } from "../api/master";
 import type { StormSeaAreaOption } from "../api/triggers";
 import type { LatestWeatherResponse } from "../api/weather";
-import { caseStatusLabel, triggerKindLabel } from "../caseLabels";
+import { caseCode, caseStatusLabel, triggerKindLabel } from "../caseLabels";
 import { routes as navRoutes } from "../config/navigation";
 import { formatWib } from "../format";
 import { loadParticipantCounts } from "../tripList";
@@ -314,8 +314,8 @@ export function createDashboardResource(): DashboardResource {
     const tripRows = buildTripRows(weather);
     return [
       ...caseRows.map((item) => ({
-        label: item.title,
-        detail: `${item.id.slice(0, 8)} · ${item.statusLabel}`,
+        label: `Kasus ${caseCode(item.id)} · ${item.title}`,
+        detail: `${item.statusLabel} · ${item.tripCount} Trip`,
         path: `${navRoutes["pusat-ai"]}/${item.id}`,
       })),
       ...tripRows.map((item) => ({
