@@ -11,6 +11,7 @@
     description = "Tindakan ini tidak dapat dibatalkan. Data yang dihapus tidak bisa dikembalikan.",
     confirmLabel = "Ya, Hapus",
     loading = false,
+    blocked = false,
     onClose,
     onConfirm,
   }: {
@@ -22,6 +23,8 @@
     description?: string;
     confirmLabel?: string;
     loading?: boolean;
+    /** Penghapusan pasti ditolak; alasannya ada di description. */
+    blocked?: boolean;
     onClose: () => void;
     onConfirm: () => void;
   } = $props();
@@ -97,6 +100,7 @@
       <Button
         variant="danger"
         {loading}
+        disabled={blocked}
         onclick={onConfirm}
         class="flex-1"
       >

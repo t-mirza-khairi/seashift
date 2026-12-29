@@ -65,3 +65,15 @@ describe("label Terdampak pada buildTripRows", () => {
     expect(await isAffected(24 * HOUR, 2.5)).toBe(false);
   });
 });
+
+it("menyertakan Trip batal hanya bila diminta, tanpa label Terdampak", async () => {
+  await isAffected(HOUR);
+  const [trip] = responses["/api/trips"] as { status: string; departure_at: string }[];
+  trip.status = "cancelled";
+  trip.departure_at = new Date(Date.now() + HOUR).toISOString();
+  const dashboard = createDashboardResource();
+  await dashboard.load();
+
+  expect(dashboard.buildTripRows(weather)).toEqual([]);
+  expect(dashboard.buildTripRows(weather, true)).toMatchObject([{ id: "t1", affected: false }]);
+});
