@@ -161,6 +161,10 @@
   function handleOpenCaseFromNotice(nextCaseId: string) {
     dashboardStore.recordOpenedCase(nextCaseId, "sailing_notice");
     void dashboardStore.load();
+    openApproval(nextCaseId);
+  }
+
+  function openApproval(nextCaseId: string) {
     approvalCaseId = nextCaseId;
     go(routes.persetujuan);
   }
@@ -282,7 +286,7 @@
 
       {#if caseId}
         {#key caseId}
-          <CaseDetailPage {caseId} onNavigate={go} />
+          <CaseDetailPage {caseId} {role} onNavigate={go} onOpenApproval={openApproval} />
         {/key}
       {:else if selectedTrip}
         <Card>

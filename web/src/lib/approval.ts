@@ -36,6 +36,60 @@ export function canAdminSubmit(role: UserRole, status: CaseStatus): boolean {
   return role === "admin_ops" && status === "draft";
 }
 
+export interface NextCaseStep {
+  text: string;
+  target?: "persetujuan" | "outbox";
+  label?: string;
+}
+
+/** Langkah berikutnya di detail Kasus; null bila status sudah punya penjelasan sendiri. */
+export function nextCaseStep(role: UserRole, detail: CaseDetail): NextCaseStep | null {
+  switch (detail.status) {
+    case "needs_manual_handling":
+      return null;
+    case "rejected":
+      return { text: "Kasus ditolak Owner. Menunggu agen menyusun ulang Opsi Trip." };
+    case "approved":
+    case "awaiting_responses":
+      return {
+        text: "Kasus sudah disetujui. Kirim pesan ke Peserta lewat Outbox.",
+        target: "outbox",
+        label: "Buka Outbox",
+      };
+    case "done":
+      return {
+        text: "Kasus selesai. Riwayat pesan ke Peserta ada di Outbox.",
+        target: "outbox",
+        label: "Buka Outbox",
+      };
+  }
+
+  if (detail.trips.length === 0) {
+    return { text: "Menunggu agen menemukan Trip Terdampak." };
+  }
+  if (!hasCompleteDraft(detail)) {
+    const missing = detail.trips.filter((trip) => trip.options.length === 0).length;
+    return {
+      text: `Menunggu agen menyusun Opsi Trip untuk ${missing} dari ${detail.trips.length} Trip.`,
+    };
+  }
+  if (canOwnerAct(role, detail.status)) {
+    return {
+      text: "Opsi Trip sudah lengkap dan menunggu keputusan Anda.",
+      target: "persetujuan",
+      label: "Tinjau & putuskan",
+    };
+  }
+  if (canAdminSubmit(role, detail.status)) {
+    return {
+      text: "Opsi Trip sudah lengkap. Ajukan Kasus agar Owner dapat memutuskan.",
+      target: "persetujuan",
+      label: "Ajukan ke Owner",
+    };
+  }
+  return { text: "Kasus sudah diajukan dan menunggu keputusan Owner." };
+}
+
 /**
  * Inisialisasi pilihan keputusan dari detail Kasus.
  * Hanya mengisi keputusan yang sudah tersimpan; tidak pernah otomatis memilih opsi pertama.

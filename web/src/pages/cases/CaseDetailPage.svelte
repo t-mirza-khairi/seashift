@@ -1,5 +1,6 @@
 <script lang="ts">
   import Badge from "../../components/ui/Badge.svelte";
+  import Button from "../../components/ui/Button.svelte";
   import Card from "../../components/ui/Card.svelte";
   import TripOptionCard from "../../components/cases/TripOptionCard.svelte";
   import AgentTracePanel from "../../components/cases/AgentTracePanel.svelte";
@@ -7,11 +8,15 @@
   import { formatWib } from "../../lib/format";
   import { getCaseDetail, type CaseDetail } from "../../lib/api/cases";
   import { ApiError } from "../../lib/api/client";
+  import type { UserRole } from "../../lib/api/auth";
+  import { nextCaseStep } from "../../lib/approval";
   import { follow, routes } from "../../lib/config/navigation";
 
-  let { caseId, onNavigate }: {
+  let { caseId, role, onNavigate, onOpenApproval }: {
     caseId: string;
+    role: UserRole;
     onNavigate: (path: string) => void;
+    onOpenApproval: (caseId: string) => void;
   } = $props();
 
   const validId = $derived(isUuid(caseId));
@@ -20,6 +25,7 @@
   let detailUnavailable = $state(false);
   let error = $state<string | null>(null);
   let refreshing: AbortController | undefined;
+  const nextStep = $derived(detail ? nextCaseStep(role, detail) : null);
 
   $effect(() => {
     if (!validId) {
@@ -86,6 +92,21 @@
       <p class="text-sm">Tenggat Jawaban: <strong>{formatWib(detail.response_deadline)}</strong></p>
     {/if}
   </header>
+
+  {#if nextStep}
+    <Card>
+      <h2 class="text-sm font-semibold">Langkah berikutnya</h2>
+      <div class="mt-1 flex flex-wrap items-center justify-between gap-3">
+        <p role="status" class="text-sm">{nextStep.text}</p>
+        {#if nextStep.target === "persetujuan"}
+          <Button onclick={() => onOpenApproval(caseId)}>{nextStep.label}</Button>
+        {:else if nextStep.target === "outbox"}
+          <a class="text-sm font-semibold text-[var(--ss-ocean)]" href={routes.outbox}
+            onclick={(event) => follow(event, onNavigate)}>{nextStep.label}</a>
+        {/if}
+      </div>
+    </Card>
+  {/if}
 
   {#if detail.status === "needs_manual_handling"}
     <div role="alert" class="manual">
