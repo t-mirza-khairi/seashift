@@ -79,7 +79,7 @@ export type DashboardResource = {
   readonly activities: TraceRow[];
   load(signal?: AbortSignal): Promise<void>;
   recordOpenedCase(id: string, triggerKind: TriggerKind): void;
-  buildTripRows(weather: LatestWeatherResponse | null): TripRow[];
+  buildTripRows(weather: LatestWeatherResponse | null, includeCancelled?: boolean): TripRow[];
   buildCaseRows(): CaseSummary[];
   buildWeatherSlides(weather: LatestWeatherResponse | null): WeatherSlide[];
   buildSeaAreaOptions(weather: LatestWeatherResponse | null): StormSeaAreaOption[];
@@ -183,14 +183,14 @@ export function createDashboardResource(): DashboardResource {
     return combined;
   }
 
-  function buildTripRows(weather: LatestWeatherResponse | null): TripRow[] {
+  function buildTripRows(weather: LatestWeatherResponse | null, includeCancelled = false): TripRow[] {
     const now = new Date();
     const routeMap = new Map(routesList.map((r) => [r.id, r]));
     const vesselMap = new Map(vessels.map((v) => [v.id, v]));
     const destMap = new Map(destinations.map((d) => [d.id, d]));
 
     return [...trips]
-      .filter((t) => t.status !== "cancelled")
+      .filter((t) => includeCancelled || t.status !== "cancelled")
       .sort((a, b) => Date.parse(a.departure_at) - Date.parse(b.departure_at))
       .map((trip, index) => {
         const route = routeMap.get(trip.route_id);
@@ -203,6 +203,7 @@ export function createDashboardResource(): DashboardResource {
         const untilDeparture = Date.parse(trip.departure_at) - now.getTime();
         // shortcut: masa berlaku peringatan dan Maklumat belum dicek, ganti saat API mengirim status terdampak.
         const affected =
+          trip.status !== "cancelled" &&
           untilDeparture >= 0 &&
           untilDeparture <= HORIZON_MS &&
           worst !== null &&

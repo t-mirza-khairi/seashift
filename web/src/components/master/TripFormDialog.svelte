@@ -16,6 +16,7 @@
     departureLocal = $bindable(""),
     vendorCosts = $bindable<VendorCost[]>([]),
     onClose,
+    onCancel,
     onSubmit,
     onAddVendorCost,
     onRemoveVendorCost,
@@ -31,26 +32,49 @@
     vesselId: string;
     departureLocal: string;
     vendorCosts: VendorCost[];
+    /** Dialog tertutup lewat cara apa pun. Isian Trip baru harus tetap tersimpan. */
     onClose: () => void;
+    /** Tombol Batal: pengguna sengaja membuang isian. */
+    onCancel: () => void;
     onSubmit: (event: SubmitEvent) => void;
     onAddVendorCost: () => void;
     onRemoveVendorCost: (index: number) => void;
   } = $props();
 
   let dialog = $state<HTMLDialogElement>();
+  let departureInput = $state<HTMLInputElement>();
+  let departureError = $state("");
 
   $effect(() => {
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   });
+
+  function handleClose() {
+    departureError = "";
+    onClose();
+  }
+
+  function handleSubmit(event: SubmitEvent) {
+    if (!departureLocal) {
+      event.preventDefault();
+      departureError = "Isi tanggal dan jam berangkat.";
+      departureInput?.focus();
+      return;
+    }
+    onSubmit(event);
+  }
 </script>
 
 <dialog
   bind:this={dialog}
   aria-labelledby="trip-form-dialog-title"
-  closedby="any"
-  onclose={onClose}
+  closedby="closerequest"
+  oncancel={(event) => {
+    if (saving) event.preventDefault();
+  }}
+  onclose={handleClose}
   class="trip-dialog"
 >
   <div class="dialog-shell">
@@ -65,13 +89,14 @@
         type="button"
         class="close-btn"
         aria-label="Tutup form trip"
+        disabled={saving}
         onclick={() => dialog?.close()}
       >
         <Icon name="close" size={18} />
       </button>
     </header>
 
-    <form id="mobile-trip-form" onsubmit={onSubmit} class="dialog-body" novalidate>
+    <form id="trip-form" onsubmit={handleSubmit} class="dialog-body" novalidate>
       <p class="hint">
         Waktu keberangkatan menggunakan zona WIB. Biaya vendor dipakai agen untuk Simulasi Kas.
       </p>
@@ -83,9 +108,9 @@
       {/if}
 
       <div class="field">
-        <label for="mobile-trip-route">Rute</label>
+        <label for="trip-route">Rute</label>
         <select
-          id="mobile-trip-route"
+          id="trip-route"
           bind:value={routeId}
           disabled={!live || saving || routesList.length === 0}
         >
@@ -100,9 +125,9 @@
       </div>
 
       <div class="field">
-        <label for="mobile-trip-vessel">Kapal</label>
+        <label for="trip-vessel">Kapal</label>
         <select
-          id="mobile-trip-vessel"
+          id="trip-vessel"
           bind:value={vesselId}
           disabled={!live || saving || vessels.length === 0}
         >
@@ -117,13 +142,21 @@
       </div>
 
       <div class="field">
-        <label for="mobile-trip-departure">Waktu Berangkat (WIB)</label>
+        <label for="trip-departure">Waktu Berangkat (WIB)</label>
         <input
-          id="mobile-trip-departure"
+          id="trip-departure"
           type="datetime-local"
+          max="9999-12-31T23:59"
+          bind:this={departureInput}
           bind:value={departureLocal}
+          oninput={() => (departureError = "")}
+          aria-invalid={departureError ? "true" : undefined}
+          aria-describedby={departureError ? "trip-departure-error" : undefined}
           disabled={!live || saving}
         />
+        {#if departureError}
+          <p id="trip-departure-error" class="field-error">{departureError}</p>
+        {/if}
       </div>
 
       <div class="vendor-box">
@@ -189,10 +222,10 @@
     </form>
 
     <footer class="dialog-footer">
-      <Button variant="secondary" onclick={() => dialog?.close()} disabled={saving} class="flex-1">
+      <Button variant="secondary" onclick={onCancel} disabled={saving} class="flex-1">
         Batal
       </Button>
-      <Button type="submit" form="mobile-trip-form" loading={saving} disabled={!live} class="flex-1">
+      <Button type="submit" form="trip-form" loading={saving} disabled={!live} class="flex-1">
         {editing ? "Simpan Perubahan" : "Tambah Trip"}
       </Button>
     </footer>
@@ -326,6 +359,16 @@
   .field input:disabled {
     background: var(--ss-warm, #faf9f4);
     opacity: 0.75;
+  }
+
+  .field input[aria-invalid="true"] {
+    border-color: #b91c1c;
+  }
+
+  .field-error {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #b91c1c;
   }
 
   .vendor-box {

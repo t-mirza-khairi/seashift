@@ -16,6 +16,7 @@
   import RoutesPage from "./master/RoutesPage.svelte";
   import TripsPage from "./master/TripsPage.svelte";
   import ParticipantsPage from "./master/ParticipantsPage.svelte";
+  import { TRIP_STATUS_LABELS } from "../lib/api/master";
   import { caseIdFromPath } from "../lib/caseLabels";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
@@ -137,7 +138,10 @@
   ]);
   const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
   const caseId = $derived(caseIdFromPath(path));
-  const selectedTrip = $derived(tripRows.find(item => path === routes["daftar-trip"] + "/" + item.id));
+  const selectedTrip = $derived(
+    dashboardStore.buildTripRows(liveWeather.raw, true).find(item => path === routes["daftar-trip"] + "/" + item.id),
+  );
+  const selectedTripStatus = $derived(dashboardStore.trips.find(item => item.id === selectedTrip?.id)?.status ?? "scheduled");
   const parent = $derived(caseId || selectedTrip ? routes[active] : home);
   const quickLinks = [
     { label: "Lihat daftar Trip", path: routes["daftar-trip"] },
@@ -293,7 +297,7 @@
               </p>
             </div>
             <Badge tone={selectedTrip.affected ? "danger" : "info"}>
-              {selectedTrip.affected ? "Terdampak" : "Terjadwal"}
+              {selectedTrip.affected ? "Terdampak" : TRIP_STATUS_LABELS[selectedTripStatus]}
             </Badge>
           </div>
           <div class="mt-4 flex flex-wrap gap-2">
@@ -318,7 +322,12 @@
       {:else if active === "rute"}
         <RoutesPage {live} onNavigate={go} />
       {:else if active === "daftar-trip" || active === "jadwal"}
-        <TripsPage {live} onNavigate={go} onOpenParticipants={handleOpenParticipants} />
+        <TripsPage
+          {live}
+          onNavigate={go}
+          onOpenParticipants={handleOpenParticipants}
+          onChanged={() => void dashboardStore.load()}
+        />
       {:else if active === "daftar-peserta"}
         <ParticipantsPage {live} initialTripId={selectedParticipantTripId} onNavigate={go} />
       {:else if active === "cuaca-maklumat"}

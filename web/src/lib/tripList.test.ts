@@ -1,0 +1,54 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "./api/client";
+import { loadActiveCases, loadParticipantCounts } from "./tripList";
+
+const { responses } = vi.hoisted(() => ({ responses: {} as Record<string, unknown> }));
+
+vi.mock("./api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api/client")>()),
+  apiRequest: async (path: string) => {
+    const response = responses[path];
+    if (response instanceof Error) throw response;
+    return response;
+  },
+}));
+
+const summary = (id: string, status: string, trip_count = 1) => ({ id, status, trip_count });
+const detail = (...tripIds: string[]) => ({ trips: tripIds.map((trip_id) => ({ trip_id })) });
+
+beforeEach(() => {
+  for (const path of Object.keys(responses)) delete responses[path];
+});
+
+it("memetakan setiap Trip ke Kasus aktifnya dan melewati Kasus selesai", async () => {
+  responses["/api/cases"] = [summary("k1", "draft", 2), summary("k2", "done")];
+  responses["/api/cases/k1"] = detail("t1", "t2");
+  responses["/api/cases/k2"] = detail("t3");
+
+  expect(await loadActiveCases()).toEqual({
+    t1: { id: "k1", status: "draft" },
+    t2: { id: "k1", status: "draft" },
+  });
+});
+
+it("tetap menampilkan Kasus lain saat satu detail Kasus gagal dimuat", async () => {
+  responses["/api/cases"] = [summary("k1", "draft"), summary("k2", "rejected")];
+  responses["/api/cases/k1"] = new ApiError(500, "internal", "gagal");
+  responses["/api/cases/k2"] = detail("t2");
+
+  expect(await loadActiveCases()).toEqual({ t2: { id: "k2", status: "rejected" } });
+});
+
+it("tidak memakai Kasus contoh saat endpoint Kasus belum ada", async () => {
+  responses["/api/cases"] = new ApiError(404, "request_failed", "tidak ada");
+
+  expect(await loadActiveCases()).toEqual({});
+});
+
+it("membedakan nol Peserta dari jumlah yang gagal dimuat", async () => {
+  responses["/api/trips/t1/participants"] = [{ id: "p1" }, { id: "p2" }];
+  responses["/api/trips/t2/participants"] = [];
+  responses["/api/trips/t3/participants"] = new ApiError(500, "internal", "gagal");
+
+  expect(await loadParticipantCounts(["t1", "t2", "t3"])).toEqual({ t1: 2, t2: 0 });
+});

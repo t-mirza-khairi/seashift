@@ -4,11 +4,13 @@
   import Badge from "../../components/ui/Badge.svelte";
   import Icon from "../../components/icons/DashboardIcon.svelte";
   import ConfirmDeleteDialog from "../../components/ui/ConfirmDeleteDialog.svelte";
-  import CsvImportCard from "../../components/master/CsvImportCard.svelte";
   import TripFormDialog from "../../components/master/TripFormDialog.svelte";
   import CsvImportDialog from "../../components/master/CsvImportDialog.svelte";
   import { ApiError } from "../../lib/api/client";
+  import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
+  import { follow, routes } from "../../lib/config/navigation";
   import { formatRupiah, formatWib } from "../../lib/format";
+  import { loadActiveCases, loadParticipantCounts, type ActiveCase } from "../../lib/tripList";
   import {
     createTrip,
     deleteTrip,
@@ -30,15 +32,20 @@
     live = false,
     onNavigate,
     onOpenParticipants,
+    onChanged,
   }: {
     live?: boolean;
     onNavigate?: (path: string) => void;
     onOpenParticipants?: (tripId: string) => void;
+    /** Dipanggil setelah Trip berubah, supaya halaman detail Trip ikut mutakhir. */
+    onChanged?: () => void;
   } = $props();
 
   let trips = $state<Trip[]>([]);
   let routesList = $state<Route[]>([]);
   let vessels = $state<Vessel[]>([]);
+  let participantCounts = $state<Record<string, number>>({});
+  let activeCases = $state<Record<string, ActiveCase>>({});
 
   let loading = $state(false);
   let saving = $state(false);
@@ -50,12 +57,14 @@
   let vesselId = $state("");
   let departureLocal = $state("");
   let vendorCosts = $state<VendorCost[]>([]);
+  // Isian Trip baru yang belum disimpan, disisihkan selama Trip lain diubah.
+  let createDraft: { routeId: string; vesselId: string; departureLocal: string; vendorCosts: VendorCost[] } | null = null;
 
   let listError = $state("");
   let formError = $state("");
   let feedback = $state("");
 
-  // State khusus tampilan mobile (filter, pencarian, dan pop-up modal).
+  // Filter, pencarian, dan dialog, dipakai di mobile dan desktop.
   let searchQuery = $state("");
   let statusFilter = $state<"all" | TripStatus>("all");
   let tripModalOpen = $state(false);
@@ -74,14 +83,12 @@
     return trips.filter((t) => t.status === "scheduled" && Date.parse(t.departure_at) < now).length;
   });
 
-  const filteredMobileTrips = $derived.by(() => {
+  const filteredTrips = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
     return trips.filter((trip) => {
       if (statusFilter !== "all" && trip.status !== statusFilter) return false;
       if (!q) return true;
-      const routeName = (routeMap.get(trip.route_id)?.name ?? trip.route_id).toLowerCase();
-      const vesselName = (vesselMap.get(trip.vessel_id)?.name ?? trip.vessel_id).toLowerCase();
-      return routeName.includes(q) || vesselName.includes(q);
+      return routeName(trip).toLowerCase().includes(q) || vesselName(trip).toLowerCase().includes(q);
     });
   });
 
@@ -116,6 +123,42 @@
     return `${clock} WIB`;
   }
 
+  function routeName(trip: Trip): string {
+    return routeMap.get(trip.route_id)?.name ?? trip.route_id.slice(0, 8);
+  }
+
+  function vesselName(trip: Trip): string {
+    return vesselMap.get(trip.vessel_id)?.name ?? trip.vessel_id.slice(0, 8);
+  }
+
+  /** Nama lengkap Trip untuk pembaca layar, karena satu Rute bisa punya banyak Trip. */
+  function tripLabel(trip: Trip): string {
+    return `Trip ${routeName(trip)}, ${formatWib(trip.departure_at)}`;
+  }
+
+  function participantLabel(trip: Trip): string {
+    return `${participantCounts[trip.id] ?? "—"} Peserta`;
+  }
+
+  // Peserta dan Kasus merujuk Trip lewat foreign key, jadi server menolak penghapusannya.
+  const deleteBlocker = $derived.by(() => {
+    if (!pendingDelete) return "";
+    const count = participantCounts[pendingDelete.id] ?? 0;
+    const reasons = [
+      count > 0 ? `masih punya ${count} Peserta` : "",
+      activeCases[pendingDelete.id] ? "sedang ditangani di Kasus aktif" : "",
+    ].filter(Boolean);
+    return reasons.length > 0 ? `Trip ini ${reasons.join(" dan ")}, jadi tidak bisa dihapus.` : "";
+  });
+
+  const deleteDescription = $derived.by(() => {
+    if (deleteBlocker) return deleteBlocker;
+    const permanent = "Jadwal Trip ini akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.";
+    return pendingDelete && participantCounts[pendingDelete.id] === undefined
+      ? `Jumlah Peserta belum termuat. Trip yang masih punya Peserta tidak bisa dihapus. ${permanent}`
+      : permanent;
+  });
+
   function totalVendorCost(trip: Trip): number {
     return trip.vendor_costs.reduce((sum, item) => sum + item.amount, 0);
   }
@@ -136,6 +179,21 @@
     return { pill: "bg-[#e5f4ef] text-[#176b73]", dot: "bg-[#1f8a70]" };
   }
 
+  // Data pelengkap: bila gagal, daftar Trip tetap tampil.
+  function loadRelated(tripIds: string[], signal?: AbortSignal) {
+    void loadParticipantCounts(tripIds, signal).then((counts) => {
+      if (!signal?.aborted) participantCounts = counts;
+    });
+    loadActiveCases(signal).then(
+      (cases) => {
+        if (!signal?.aborted) activeCases = cases;
+      },
+      () => {
+        if (!signal?.aborted) listError = "Status Kasus gagal dimuat. Coba muat ulang.";
+      },
+    );
+  }
+
   async function loadAll(signal?: AbortSignal) {
     loading = true;
     listError = "";
@@ -148,6 +206,7 @@
       trips = t;
       routesList = r;
       vessels = v;
+      loadRelated(t.map((trip) => trip.id), signal);
       if (!routeId && r.length > 0) routeId = r[0].id;
       if (!vesselId && v.length > 0) vesselId = v[0].id;
     } catch (err) {
@@ -182,38 +241,48 @@
     formError = "";
   }
 
-  function startEdit(trip: Trip) {
-    editingId = trip.id;
-    routeId = trip.route_id;
-    vesselId = trip.vessel_id;
-    departureLocal = isoToWibLocalInput(trip.departure_at);
-    vendorCosts = trip.vendor_costs.map((c) => ({ ...c }));
-    formError = "";
-    feedback = "";
-  }
-
   function openCreateModal() {
-    resetForm();
     feedback = "";
     tripModalOpen = true;
   }
 
   function openEditModal(trip: Trip) {
-    startEdit(trip);
+    createDraft = { routeId, vesselId, departureLocal, vendorCosts };
+    editingId = trip.id;
+    routeId = trip.route_id;
+    vesselId = trip.vessel_id;
+    departureLocal = isoToWibLocalInput(trip.departure_at);
+    vendorCosts = trip.vendor_costs.map((c) => ({ ...c }));
+    feedback = "";
     tripModalOpen = true;
   }
 
+  // Tutup tanpa menghapus isian Trip baru. Hanya "Batal" dan simpan yang mengosongkannya.
   function closeTripModal() {
     tripModalOpen = false;
-    if (editingId) resetForm();
+    formError = "";
+    if (!editingId) return;
+    resetForm();
+    if (createDraft) ({ routeId, vesselId, departureLocal, vendorCosts } = createDraft);
+    createDraft = null;
+  }
+
+  function cancelTripForm() {
+    if (!editingId) resetForm();
+    closeTripModal();
   }
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
     if (!live || saving) return;
 
-    saving = true;
     formError = "";
+    if (!routeId || !vesselId) {
+      formError = "Trip butuh Rute dan Kapal. Tambahkan dulu di halaman Rute dan Kapal.";
+      return;
+    }
+
+    saving = true;
     feedback = "";
     const payload = {
       route_id: routeId,
@@ -229,15 +298,19 @@
     try {
       if (editingId) {
         const updated = await updateTrip(editingId, payload);
-        trips = trips.map((t) => (t.id === updated.id ? updated : t));
+        trips = trips
+          .map((t) => (t.id === updated.id ? updated : t))
+          .sort((a, b) => a.departure_at.localeCompare(b.departure_at));
         feedback = "Trip berhasil diperbarui.";
       } else {
         const created = await createTrip(payload);
+        participantCounts[created.id] = 0;
         trips = [...trips, created].sort((a, b) => a.departure_at.localeCompare(b.departure_at));
         feedback = "Trip baru berhasil ditambahkan.";
       }
-      resetForm();
-      tripModalOpen = false;
+      if (!editingId) resetForm();
+      closeTripModal();
+      onChanged?.();
     } catch (err) {
       formError = err instanceof ApiError ? err.message : "Gagal menyimpan Trip.";
     } finally {
@@ -253,8 +326,8 @@
     try {
       await deleteTrip(trip.id);
       trips = trips.filter((t) => t.id !== trip.id);
-      if (editingId === trip.id) resetForm();
       feedback = "Trip telah dihapus.";
+      onChanged?.();
     } catch (err) {
       listError = err instanceof ApiError ? err.message : "Gagal menghapus Trip.";
     } finally {
@@ -263,6 +336,92 @@
     }
   }
 </script>
+
+<!-- Menempel di bawah topbar, supaya tetap terlihat saat baris yang diubah ada di bawah. -->
+{#snippet messages()}
+  {#if feedback || listError}
+    <div class="sticky top-[78px] z-10 space-y-2">
+      {#if feedback}
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-[#48A9A6] bg-[#D5E9E3] py-1.5 pr-1.5 pl-3.5 text-sm font-medium text-[var(--ss-coastal)]">
+          <p role="status">{feedback}</p>
+          <button type="button" class="grid size-9 shrink-0 place-items-center rounded-lg" aria-label="Tutup pesan" onclick={() => (feedback = "")}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      {/if}
+      {#if listError}
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 py-1.5 pr-1.5 pl-3.5 text-sm font-medium text-red-700">
+          <p role="alert">{listError}</p>
+          <button type="button" class="grid size-9 shrink-0 place-items-center rounded-lg" aria-label="Tutup pesan gagal" onclick={() => (listError = "")}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet tripLink(trip: Trip)}
+  <a
+    href={`${routes["daftar-trip"]}/${trip.id}`}
+    onclick={(event) => follow(event, (path) => onNavigate?.(path))}
+    class="underline-offset-4 hover:text-[var(--ss-ocean)] hover:underline"
+  >
+    {routeName(trip)}
+  </a>
+{/snippet}
+
+{#snippet caseBadge(trip: Trip, activeCase: ActiveCase | undefined)}
+  {#if activeCase}
+    <a
+      href={`${routes["pusat-ai"]}/${activeCase.id}`}
+      onclick={(event) => follow(event, (path) => onNavigate?.(path))}
+      aria-label={`Kasus: ${caseStatusLabel(activeCase.status)}. Buka Kasus untuk ${tripLabel(trip)}`}
+      class="inline-flex rounded-full py-1"
+    >
+      <Badge tone={caseStatusTone(activeCase.status)} glyph={caseStatusGlyph(activeCase.status)}>
+        Kasus: {caseStatusLabel(activeCase.status)}
+      </Badge>
+    </a>
+  {/if}
+{/snippet}
+
+{#snippet filters()}
+  <div class="flex items-center gap-2.5">
+    <div class="relative min-w-0 flex-1">
+      <Icon
+        name="search"
+        size={17}
+        class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[var(--ss-muted)]"
+      />
+      <input
+        type="search"
+        bind:value={searchQuery}
+        placeholder="Cari rute atau kapal"
+        aria-label="Cari rute atau kapal"
+        class="min-h-[44px] w-full rounded-[13px] border border-[var(--ss-line)] bg-white pr-3 pl-10 text-[13.5px] text-[var(--ss-coastal)] placeholder:text-[var(--ss-muted)]/75 focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+      />
+    </div>
+
+    <div class="relative shrink-0">
+      <select
+        bind:value={statusFilter}
+        aria-label="Filter status trip"
+        class="min-h-[44px] appearance-none rounded-[13px] border border-[var(--ss-line)] bg-white py-2 pr-8 pl-3.5 text-[13.5px] font-bold text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+      >
+        <option value="all">Semua status</option>
+        <option value="scheduled">Terjadwal</option>
+        <option value="postponed">Ditunda</option>
+        <option value="cancelled">Dibatalkan</option>
+      </select>
+      <Icon
+        name="chevron-down"
+        size={15}
+        class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--ss-coastal)]"
+      />
+    </div>
+  </div>
+{/snippet}
 
 <!-- ======================== TAMPILAN MOBILE (< 768px) ======================== -->
 <div class="flex flex-col gap-5 md:hidden">
@@ -364,23 +523,7 @@
     </div>
   </section>
 
-  {#if feedback}
-    <p
-      role="status"
-      class="rounded-xl border border-[#48A9A6]/40 bg-[#D5E9E3]/80 px-3.5 py-2.5 text-xs font-medium text-[var(--ss-coastal)]"
-    >
-      {feedback}
-    </p>
-  {/if}
-
-  {#if listError}
-    <p
-      role="alert"
-      class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
-    >
-      {listError}
-    </p>
-  {/if}
+  {@render messages()}
 
   <!-- Jadwal Keberangkatan -->
   <section class="space-y-3.5" aria-labelledby="mobile-schedule-heading">
@@ -404,40 +547,7 @@
     </div>
 
     <!-- Pencarian & Filter Status -->
-    <div class="flex items-center gap-2.5">
-      <div class="relative min-w-0 flex-1">
-        <Icon
-          name="search"
-          size={17}
-          class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[var(--ss-muted)]"
-        />
-        <input
-          type="search"
-          bind:value={searchQuery}
-          placeholder="Cari rute atau kapal"
-          aria-label="Cari rute atau kapal"
-          class="min-h-[44px] w-full rounded-[13px] border border-[var(--ss-line)] bg-white pr-3 pl-10 text-[13.5px] text-[var(--ss-coastal)] placeholder:text-[var(--ss-muted)]/75 focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
-        />
-      </div>
-
-      <div class="relative shrink-0">
-        <select
-          bind:value={statusFilter}
-          aria-label="Filter status trip"
-          class="min-h-[44px] appearance-none rounded-[13px] border border-[var(--ss-line)] bg-white py-2 pr-8 pl-3.5 text-[13.5px] font-bold text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
-        >
-          <option value="all">Semua status</option>
-          <option value="scheduled">Terjadwal</option>
-          <option value="postponed">Ditunda</option>
-          <option value="cancelled">Dibatalkan</option>
-        </select>
-        <Icon
-          name="chevron-down"
-          size={15}
-          class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--ss-coastal)]"
-        />
-      </div>
-    </div>
+    {@render filters()}
 
     <!-- Daftar Kartu Trip -->
     {#if !live}
@@ -455,14 +565,14 @@
           Ketuk tombol Tambah Trip atau Impor CSV di atas untuk mulai menjadwalkan keberangkatan.
         </p>
       </div>
-    {:else if filteredMobileTrips.length === 0}
+    {:else if filteredTrips.length === 0}
       <div class="rounded-[18px] border border-[var(--ss-line)] bg-white p-5 text-center">
         <p class="text-sm font-semibold text-[var(--ss-coastal)]">Tidak ada Trip yang cocok</p>
         <p class="mt-1 text-xs text-[var(--ss-muted)]">Coba ubah kata kunci pencarian atau filter status.</p>
       </div>
     {:else}
       <div class="space-y-3">
-        {#each filteredMobileTrips as trip (trip.id)}
+        {#each filteredTrips as trip (trip.id)}
           <article class="rounded-[18px] border border-[var(--ss-line)] bg-white p-4 shadow-[0_2px_10px_#123b4a0a]">
             <div class="flex items-start justify-between gap-2.5">
               <div class="flex min-w-0 items-center gap-3">
@@ -471,10 +581,10 @@
                 </span>
                 <div class="min-w-0">
                   <h3 class="truncate text-[15px] leading-snug font-bold text-[var(--ss-coastal)]">
-                    {routeMap.get(trip.route_id)?.name ?? trip.route_id.slice(0, 8)}
+                    {@render tripLink(trip)}
                   </h3>
                   <p class="mt-0.5 truncate text-[13px] text-[var(--ss-muted)]">
-                    {vesselMap.get(trip.vessel_id)?.name ?? trip.vessel_id.slice(0, 8)}
+                    {vesselName(trip)}
                   </p>
                 </div>
               </div>
@@ -484,6 +594,10 @@
                 {TRIP_STATUS_LABELS[trip.status] ?? trip.status}
               </span>
             </div>
+
+            {#if activeCases[trip.id]}
+              <div class="mt-2.5">{@render caseBadge(trip, activeCases[trip.id])}</div>
+            {/if}
 
             <div class="my-3.5 border-t border-[#edf2f4]"></div>
 
@@ -517,14 +631,18 @@
                 <button
                   type="button"
                   onclick={() => onOpenParticipants(trip.id)}
+                  aria-label={`${participantLabel(trip)}, buka daftar Peserta ${tripLabel(trip)}`}
                   class="min-h-[36px] flex-1 rounded-[10px] bg-[#e9f5f2] px-3 py-1.5 text-xs font-semibold text-[var(--ss-ocean)] transition active:scale-[0.98]"
                 >
-                  Peserta
+                  {participantLabel(trip)}
                 </button>
+              {:else}
+                <span class="flex-1 text-xs text-[var(--ss-muted)]">{participantLabel(trip)}</span>
               {/if}
               <button
                 type="button"
                 onclick={() => openEditModal(trip)}
+                aria-label={`Ubah ${tripLabel(trip)}`}
                 class="min-h-[36px] flex-1 rounded-[10px] border border-[var(--ss-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--ss-coastal)] transition active:scale-[0.98]"
               >
                 Ubah
@@ -533,7 +651,8 @@
                 type="button"
                 disabled={deletingId !== null}
                 onclick={() => (pendingDelete = trip)}
-                class="min-h-[36px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
+                aria-label={`Hapus ${tripLabel(trip)}`}
+                class="min-h-[36px] rounded-[10px] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
               >
                 Hapus
               </button>
@@ -545,7 +664,7 @@
   </section>
 </div>
 
-<!-- Pop-up Modals untuk Mobile -->
+<!-- Dialog untuk mobile dan desktop -->
 <TripFormDialog
   open={tripModalOpen}
   editing={editingId !== null}
@@ -559,6 +678,7 @@
   bind:departureLocal
   bind:vendorCosts
   onClose={closeTripModal}
+  onCancel={cancelTripForm}
   onSubmit={handleSubmit}
   onAddVendorCost={addVendorCost}
   onRemoveVendorCost={removeVendorCost}
@@ -568,18 +688,22 @@
   open={csvModalOpen}
   {live}
   onClose={() => (csvModalOpen = false)}
-  onImported={() => loadAll()}
+  onImported={() => {
+    void loadAll();
+    onChanged?.();
+  }}
 />
 
 <ConfirmDeleteDialog
   open={pendingDelete !== null}
-  title="Hapus Trip?"
+  title={deleteBlocker ? "Trip belum bisa dihapus" : "Hapus Trip?"}
   itemLabel="Trip"
-  itemName={pendingDelete ? (routeMap.get(pendingDelete.route_id)?.name ?? pendingDelete.route_id.slice(0, 8)) : ""}
+  itemName={pendingDelete ? routeName(pendingDelete) : ""}
   itemDetail={pendingDelete
-    ? `${vesselMap.get(pendingDelete.vessel_id)?.name ?? pendingDelete.vessel_id.slice(0, 8)} · ${formatWib(pendingDelete.departure_at)}`
+    ? `${vesselName(pendingDelete)} · ${formatWib(pendingDelete.departure_at)}`
     : ""}
-  description="Jadwal Trip ini akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan."
+  description={deleteDescription}
+  blocked={deleteBlocker !== ""}
   loading={deletingId !== null}
   onClose={() => (pendingDelete = null)}
   onConfirm={() => {
@@ -605,233 +729,95 @@
     </Card>
   {/if}
 
+  {@render messages()}
+
   <Card>
-    <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-base font-bold text-[var(--ss-coastal)]">
-          {editingId ? "Ubah Jadwal Trip" : "Tambah Trip Baru"}
-        </h2>
-        <p class="mt-1 text-sm text-[var(--ss-muted)]">
-          Waktu keberangkatan menggunakan zona WIB dan Biaya Vendor dipakai agen untuk Simulasi Kas.
-        </p>
+        <h2 class="text-base font-bold text-[var(--ss-coastal)]">Jadwal Keberangkatan</h2>
+        <p class="mt-0.5 text-sm text-[var(--ss-muted)]">Semua waktu ditampilkan dalam WIB.</p>
       </div>
-      {#if editingId}
-        <Button size="sm" variant="ghost" onclick={resetForm}>Batal ubah</Button>
-      {/if}
-    </div>
-
-    <form onsubmit={handleSubmit} class="mt-4 space-y-4" novalidate>
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label for="trip-route" class="block text-xs font-semibold text-[var(--ss-coastal)]">
-            Rute
-          </label>
-          <select
-            id="trip-route"
-            bind:value={routeId}
-            disabled={!live || saving || routesList.length === 0}
-            class="mt-1 w-full rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3 py-2 text-sm text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20 disabled:bg-[var(--ss-warm)]"
-          >
-            {#if routesList.length === 0}
-              <option value="">Belum ada Rute</option>
-            {:else}
-              {#each routesList as route (route.id)}
-                <option value={route.id}>{route.name}</option>
-              {/each}
-            {/if}
-          </select>
-        </div>
-
-        <div>
-          <label for="trip-vessel" class="block text-xs font-semibold text-[var(--ss-coastal)]">
-            Kapal
-          </label>
-          <select
-            id="trip-vessel"
-            bind:value={vesselId}
-            disabled={!live || saving || vessels.length === 0}
-            class="mt-1 w-full rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3 py-2 text-sm text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20 disabled:bg-[var(--ss-warm)]"
-          >
-            {#if vessels.length === 0}
-              <option value="">Belum ada Kapal</option>
-            {:else}
-              {#each vessels as vessel (vessel.id)}
-                <option value={vessel.id}>{vessel.name} ({vessel.capacity} org)</option>
-              {/each}
-            {/if}
-          </select>
-        </div>
-
-        <div>
-          <label for="trip-departure" class="block text-xs font-semibold text-[var(--ss-coastal)]">
-            Waktu Berangkat (WIB)
-          </label>
-          <input
-            id="trip-departure"
-            type="datetime-local"
-            bind:value={departureLocal}
-            disabled={!live || saving}
-            class="mt-1 w-full rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3 py-2 text-sm text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20 disabled:bg-[var(--ss-warm)]"
-          />
-        </div>
-      </div>
-
-      <div class="rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-[var(--ss-warm)] p-3.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 class="text-xs font-bold text-[var(--ss-coastal)]">Biaya Vendor (opsional)</h3>
-            <p class="text-[11px] text-[var(--ss-muted)]">
-              Catat biaya katering, BBM, atau sewa alat yang tidak/bisa dikembalikan bila Trip batal.
-            </p>
-          </div>
-          <Button size="sm" variant="secondary" onclick={addVendorCost} disabled={!live || saving}>
-            Tambah Biaya Vendor
-          </Button>
-        </div>
-
-        {#if vendorCosts.length > 0}
-          <div class="mt-3 space-y-2.5">
-            {#each vendorCosts as cost, idx (idx)}
-              <div class="grid grid-cols-1 items-center gap-2 rounded-lg border border-[var(--ss-line)] bg-white p-2.5 sm:grid-cols-[1fr_150px_auto_auto]">
-                <input
-                  type="text"
-                  bind:value={cost.name}
-                  placeholder="Nama biaya (mis. Katering)"
-                  aria-label="Nama biaya vendor"
-                  disabled={!live || saving}
-                  class="rounded-lg border border-[var(--ss-line)] px-2.5 py-1.5 text-xs text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="1000"
-                  bind:value={cost.amount}
-                  placeholder="Nominal (Rp)"
-                  aria-label="Nominal biaya vendor"
-                  disabled={!live || saving}
-                  class="rounded-lg border border-[var(--ss-line)] px-2.5 py-1.5 text-xs text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none"
-                />
-                <label class="inline-flex items-center gap-1.5 text-xs text-[var(--ss-coastal)]">
-                  <input
-                    type="checkbox"
-                    bind:checked={cost.refundable}
-                    disabled={!live || saving}
-                    class="accent-[var(--ss-ocean)]"
-                  />
-                  <span>Refundable</span>
-                </label>
-                <Button size="sm" variant="ghost" onclick={() => removeVendorCost(idx)} disabled={saving}>
-                  Hapus
-                </Button>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-
-      {#if formError}
-        <p
-          role="alert"
-          class="rounded-[var(--ss-radius-control)] border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
-        >
-          {formError}
-        </p>
-      {/if}
-
-      {#if feedback}
-        <p
-          role="status"
-          class="rounded-[var(--ss-radius-control)] border border-[#48A9A6]/40 bg-[#D5E9E3]/70 px-3.5 py-2.5 text-xs font-medium text-[var(--ss-coastal)]"
-        >
-          {feedback}
-        </p>
-      {/if}
-
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" loading={saving} disabled={!live}>
-          {editingId ? "Simpan Perubahan" : "Tambah Trip"}
-        </Button>
-        {#if editingId}
-          <Button variant="secondary" onclick={resetForm} disabled={saving}>Batal</Button>
+        {#if live}
+          <Button variant="ghost" onclick={() => loadAll()} disabled={loading}>Muat ulang</Button>
         {/if}
-      </div>
-    </form>
-  </Card>
-
-  <CsvImportCard kind="trips" {live} onImported={() => loadAll()} />
-
-  <Card>
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-base font-bold text-[var(--ss-coastal)]">Daftar Trip</h2>
-      {#if live}
-        <Button size="sm" variant="secondary" onclick={() => loadAll()} disabled={loading}>
-          Muat ulang
+        <Button variant="secondary" onclick={() => (csvModalOpen = true)}>
+          <Icon name="upload" size={16} />Impor CSV
         </Button>
-      {/if}
+        <Button onclick={openCreateModal}>
+          <Icon name="plus" size={16} />Tambah Trip
+        </Button>
+      </div>
     </div>
 
-    {#if listError}
-      <p
-        role="alert"
-        class="mt-3 rounded-[var(--ss-radius-control)] border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
-      >
-        {listError}
-      </p>
-    {/if}
+    <div class="mt-4 max-w-xl">{@render filters()}</div>
 
     {#if !live}
-      <p class="mt-3 text-sm text-[var(--ss-muted)]">Daftar Trip dari server akan tampil setelah Anda masuk.</p>
+      <p class="mt-4 text-sm text-[var(--ss-muted)]">Daftar Trip dari server akan tampil setelah Anda masuk.</p>
     {:else if loading}
-      <p role="status" class="mt-3 text-sm text-[var(--ss-muted)]">Memuat daftar Trip...</p>
+      <p role="status" class="mt-4 text-sm text-[var(--ss-muted)]">Memuat daftar Trip...</p>
     {:else if trips.length === 0}
-      <p class="mt-3 text-sm text-[var(--ss-muted)]">Belum ada Trip terjadwal.</p>
+      <p class="mt-4 text-sm text-[var(--ss-muted)]">Belum ada Trip. Pakai Tambah Trip atau Impor CSV untuk mulai.</p>
+    {:else if filteredTrips.length === 0}
+      <p class="mt-4 text-sm text-[var(--ss-muted)]">Tidak ada Trip yang cocok. Ubah kata kunci atau filter status.</p>
     {:else}
       <div class="mt-4 overflow-x-auto">
-        <table class="w-full text-left text-sm">
+        <table class="w-full text-left text-sm" aria-label="Jadwal keberangkatan Trip">
           <thead class="border-b border-[var(--ss-line)] text-xs text-[var(--ss-muted)]">
             <tr>
               <th class="pb-2.5 pr-4 font-semibold">Rute & Kapal</th>
               <th class="pb-2.5 pr-4 font-semibold">Berangkat</th>
               <th class="pb-2.5 pr-4 font-semibold">Status</th>
+              <th class="pb-2.5 pr-4 font-semibold">Peserta</th>
               <th class="pb-2.5 pr-4 font-semibold">Biaya Vendor</th>
               <th class="pb-2.5 text-right font-semibold">Aksi</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[var(--ss-line)]">
-            {#each trips as trip (trip.id)}
+            {#each filteredTrips as trip (trip.id)}
               <tr>
                 <td class="py-3 pr-4">
-                  <div class="font-semibold text-[var(--ss-coastal)]">
-                    {routeMap.get(trip.route_id)?.name ?? trip.route_id.slice(0, 8)}
-                  </div>
-                  <div class="text-xs text-[var(--ss-muted)]">
-                    {vesselMap.get(trip.vessel_id)?.name ?? trip.vessel_id.slice(0, 8)}
+                  <div class="font-semibold text-[var(--ss-coastal)]">{@render tripLink(trip)}</div>
+                  <div class="text-xs text-[var(--ss-muted)]">{vesselName(trip)}</div>
+                </td>
+                <td class="py-3 pr-4 whitespace-nowrap text-[var(--ss-coastal)]">{formatWib(trip.departure_at)}</td>
+                <td class="py-3 pr-4">
+                  <div class="flex flex-wrap items-center gap-x-2">
+                    <Badge tone={statusTone(trip.status)}>{TRIP_STATUS_LABELS[trip.status] ?? trip.status}</Badge>
+                    {@render caseBadge(trip, activeCases[trip.id])}
                   </div>
                 </td>
-                <td class="py-3 pr-4 text-[var(--ss-coastal)]">{formatWib(trip.departure_at)}</td>
-                <td class="py-3 pr-4">
-                  <Badge tone={statusTone(trip.status)}>{TRIP_STATUS_LABELS[trip.status] ?? trip.status}</Badge>
+                <td class="py-3 pr-4 whitespace-nowrap">
+                  {#if onOpenParticipants}
+                    <button
+                      type="button"
+                      onclick={() => onOpenParticipants(trip.id)}
+                      aria-label={`${participantLabel(trip)}, buka daftar Peserta ${tripLabel(trip)}`}
+                      class="min-h-[34px] cursor-pointer font-semibold text-[var(--ss-ocean)] underline-offset-4 hover:underline"
+                    >
+                      {participantLabel(trip)}
+                    </button>
+                  {:else}
+                    {participantLabel(trip)}
+                  {/if}
                 </td>
                 <td class="py-3 pr-4 text-xs text-[var(--ss-muted)]">
                   {#if trip.vendor_costs.length === 0}
                     —
                   {:else}
-                    {trip.vendor_costs.length} item · {formatRupiah(trip.vendor_costs.reduce((sum, item) => sum + item.amount, 0))}
+                    {trip.vendor_costs.length} item · {formatRupiah(totalVendorCost(trip))}
                   {/if}
                 </td>
                 <td class="py-3 text-right">
-                  <div class="inline-flex flex-wrap justify-end gap-2">
-                    {#if onOpenParticipants}
-                      <Button size="sm" variant="ghost" onclick={() => onOpenParticipants(trip.id)}>
-                        Peserta
-                      </Button>
-                    {/if}
-                    <Button size="sm" variant="secondary" onclick={() => startEdit(trip)}>
+                  <div class="inline-flex justify-end gap-1">
+                    <Button size="sm" variant="secondary" aria-label={`Ubah ${tripLabel(trip)}`} onclick={() => openEditModal(trip)}>
                       Ubah
                     </Button>
                     <Button
                       size="sm"
-                      variant="danger"
+                      variant="ghost"
+                      class="text-[#a63737] hover:bg-[#ffeded]"
+                      aria-label={`Hapus ${tripLabel(trip)}`}
                       loading={deletingId === trip.id}
                       disabled={deletingId !== null}
                       onclick={() => (pendingDelete = trip)}
