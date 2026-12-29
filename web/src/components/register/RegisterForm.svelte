@@ -30,6 +30,7 @@
   let errorMessage = $state("");
   let successMessage = $state("");
   let isLoading = $state(false);
+  let isGoogleLoading = $state(false);
 
   function containsDangerousScript(value: string): boolean {
     return CONTROL_CHAR_REGEX.test(value) || DANGEROUS_SCRIPT_REGEX.test(value);
@@ -52,7 +53,7 @@
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
-    if (isLoading) return;
+    if (isLoading || isGoogleLoading) return;
 
     errorMessage = "";
     successMessage = "";
@@ -129,13 +130,20 @@
   }
 
   function handleGoogleRegister() {
-    if (isLoading) return;
+    if (isLoading || isGoogleLoading) return;
     errorMessage = "";
     successMessage = "";
-    isLoading = true;
+    isGoogleLoading = true;
     starAuthGoogle();
   }
+
+  function handlePageShow() {
+    isLoading = false;
+    isGoogleLoading = false;
+  }
 </script>
+
+<svelte:window onpageshow={handlePageShow} />
 
 <form onsubmit={handleSubmit} class="space-y-4" novalidate>
   <div>
@@ -256,7 +264,7 @@
 
   <button
     type="submit"
-    disabled={isLoading}
+    disabled={isLoading || isGoogleLoading}
     class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 bg-[#176B73] px-4 text-sm font-semibold text-[#FAF7F0] transition-colors duration-200 hover:bg-[#16515D] disabled:cursor-not-allowed disabled:opacity-65"
   >
     {#if isLoading}
@@ -293,7 +301,7 @@
     <div class="h-px flex-1 bg-[#C9C2B4]"></div>
   </div>
 
-  <GoogleButton onclick={handleGoogleRegister} disabled={isLoading} label="Daftar dengan Google" />
+  <GoogleButton onclick={handleGoogleRegister} disabled={isLoading || isGoogleLoading} label="Daftar dengan Google" />
 </form>
 
 <style>

@@ -32,6 +32,7 @@
   let errorMessage = $state("");
   let successMessage = $state("");
   let isLoading = $state(false);
+  let isGoogleLoading = $state(false);
   let failedAttempts = $state(0);
   let lockedUntil = $state(0);
 
@@ -69,7 +70,7 @@
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
 
-    if (isLoading) return;
+    if (isLoading || isGoogleLoading) return;
 
     errorMessage = "";
     successMessage = "";
@@ -136,13 +137,20 @@
   }
 
   function handleGoogleLogin() {
-    if (isLoading) return;
+    if (isLoading || isGoogleLoading) return;
     errorMessage = "";
     successMessage = "";
-    isLoading = true;
+    isGoogleLoading = true;
     starAuthGoogle();
   }
+
+  function handlePageShow() {
+    isLoading = false;
+    isGoogleLoading = false;
+  }
 </script>
+
+<svelte:window onpageshow={handlePageShow} />
 
 <form onsubmit={handleSubmit} class="space-y-4" novalidate>
   <div>
@@ -205,7 +213,7 @@
 
   <button
     type="submit"
-    disabled={isLoading}
+    disabled={isLoading || isGoogleLoading}
     class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 bg-[#176B73] px-4 text-sm font-semibold text-[#FAF7F0] transition-colors duration-200 hover:bg-[#16515D] disabled:cursor-not-allowed disabled:opacity-65"
   >
     {#if isLoading}
@@ -242,7 +250,7 @@
     <div class="h-px flex-1 bg-[#C9C2B4]"></div>
   </div>
 
-  <GoogleButton onclick={handleGoogleLogin} disabled={isLoading} />
+  <GoogleButton onclick={handleGoogleLogin} disabled={isLoading || isGoogleLoading} />
 </form>
 
 <style>
