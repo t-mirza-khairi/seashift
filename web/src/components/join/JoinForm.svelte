@@ -1,6 +1,5 @@
 <script lang="ts">
   import RegisterPasswordField from "../register/RegisterPasswordField.svelte";
-  import Button from "../ui/Button.svelte";
   import { ApiError } from "../../lib/api/client";
   import { joinWithInvitation } from "../../lib/api/invitation";
   import { authStore } from "../../lib/stores/auth.svelte";
@@ -51,25 +50,44 @@
 
 <form onsubmit={handleSubmit} class="space-y-4">
   {#if !token}
-    <p role="alert" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+    <p role="alert" class="border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800">
       Link undangan tidak valid atau tidak memiliki token.
     </p>
   {/if}
 
   {#if errorMsg}
-    <p role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{errorMsg}</p>
+    <p role="alert" class="border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700">{errorMsg}</p>
   {/if}
 
   <div>
-    <label for="join-email" class="block text-xs font-semibold text-[#123B4A]">Email</label>
-    <input
-      id="join-email"
-      type="email"
-      required
-      bind:value={email}
-      placeholder="admin@operator.com"
-      class="mt-1 w-full rounded-xl border border-[#C8DDD7] bg-white px-3 py-1.5 text-sm text-[#123B4A] shadow-[0_1px_2px_rgba(18,59,74,0.03)] transition duration-200 placeholder:text-[#5E7A84] hover:border-[#48A9A6] focus:border-[#176B73] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
-    />
+    <label for="join-email" class="block text-sm font-semibold">Email</label>
+    <div class="relative mt-1.5">
+      <span
+        class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#176B73]"
+        aria-hidden="true"
+      >
+        <svg
+          class="h-4 w-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <rect x="3" y="5" width="18" height="14" rx="2.5" />
+          <path d="m4 7 8 6 8-6" />
+        </svg>
+      </span>
+      <input
+        id="join-email"
+        type="email"
+        required
+        bind:value={email}
+        placeholder="admin@operator.com"
+        class="h-12 w-full border border-[#6F8F9B] bg-white pl-11 pr-3.5 text-base text-[#102A3A] transition-colors duration-200 placeholder:text-[#55707C] hover:border-[#176B73] focus:border-[#176B73] focus:outline-2 focus:-outline-offset-2 focus:outline-[#176B73]"
+      />
+    </div>
   </div>
 
   <RegisterPasswordField
@@ -86,12 +104,11 @@
     placeholder="Ulangi kata sandi"
   />
 
-  <Button
+  <button
     type="submit"
-    {loading}
-    disabled={!token}
-    class="w-full"
+    disabled={loading || !token}
+    class="flex min-h-12 w-full cursor-pointer items-center justify-center bg-[#176B73] px-4 text-sm font-semibold text-[#FAF7F0] transition-colors duration-200 hover:bg-[#16515D] disabled:cursor-not-allowed disabled:opacity-65"
   >
     {loading ? "Memproses..." : "Terima Undangan"}
-  </Button>
+  </button>
 </form>

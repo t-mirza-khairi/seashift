@@ -16,6 +16,8 @@
   import RoutesPage from "./master/RoutesPage.svelte";
   import TripsPage from "./master/TripsPage.svelte";
   import ParticipantsPage from "./master/ParticipantsPage.svelte";
+  import { TRIP_STATUS_LABELS } from "../lib/api/master";
+  import { countPendingApprovals } from "../lib/approval";
   import { caseIdFromPath } from "../lib/caseLabels";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
@@ -116,11 +118,7 @@
   });
 
   const pendingApprovals = $derived(
-    caseRows.filter((item) =>
-      role === "owner"
-        ? item.status === "submitted" || item.status === "needs_manual_handling"
-        : item.status === "draft",
-    ).length,
+    countPendingApprovals(caseRows, role, dashboardStore.completeDraftIds),
   );
 
   const groups = $derived(
@@ -137,7 +135,10 @@
   ]);
   const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
   const caseId = $derived(caseIdFromPath(path));
-  const selectedTrip = $derived(tripRows.find(item => path === routes["daftar-trip"] + "/" + item.id));
+  const selectedTrip = $derived(
+    dashboardStore.buildTripRows(liveWeather.raw, true).find(item => path === routes["daftar-trip"] + "/" + item.id),
+  );
+  const selectedTripStatus = $derived(dashboardStore.trips.find(item => item.id === selectedTrip?.id)?.status ?? "scheduled");
   const parent = $derived(caseId || selectedTrip ? routes[active] : home);
   const quickLinks = [
     { label: "Lihat daftar Trip", path: routes["daftar-trip"] },
@@ -160,6 +161,10 @@
   function handleOpenCaseFromNotice(nextCaseId: string) {
     dashboardStore.recordOpenedCase(nextCaseId, "sailing_notice");
     void dashboardStore.load();
+    openApproval(nextCaseId);
+  }
+
+  function openApproval(nextCaseId: string) {
     approvalCaseId = nextCaseId;
     go(routes.persetujuan);
   }
@@ -269,7 +274,7 @@
   {:else}
     <div class="grid grid-cols-1 gap-5">
       {#if active !== "cuaca-maklumat"}
-        <a class="flex w-fit items-center gap-2 text-sm font-semibold text-[var(--ss-ocean)]"
+        <a class="inline-flex min-h-[44px] w-fit items-center gap-2 rounded-lg pr-3 text-sm font-semibold text-[var(--ss-ocean)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ss-ocean)]"
           href={parent} onclick={(event) => follow(event, go)}>
           <DashboardIcon name="chevron-right" class="rotate-180" size={15} />
           Kembali ke {parent === home ? "Dashboard" : title}
@@ -281,7 +286,7 @@
 
       {#if caseId}
         {#key caseId}
-          <CaseDetailPage {caseId} onNavigate={go} />
+          <CaseDetailPage {caseId} {role} onNavigate={go} onOpenApproval={openApproval} />
         {/key}
       {:else if selectedTrip}
         <Card>
@@ -293,7 +298,7 @@
               </p>
             </div>
             <Badge tone={selectedTrip.affected ? "danger" : "info"}>
-              {selectedTrip.affected ? "Terdampak" : "Terjadwal"}
+              {selectedTrip.affected ? "Terdampak" : TRIP_STATUS_LABELS[selectedTripStatus]}
             </Badge>
           </div>
           <div class="mt-4 flex flex-wrap gap-2">
@@ -310,7 +315,12 @@
       {:else if active === "pusat-ai"}
         <CaseListPage filter="all" extraCases={caseRows} onNavigate={go} />
       {:else if active === "persetujuan"}
-        <ApprovalPage {session} {role} initialCaseId={approvalCaseId} />
+        <ApprovalPage
+          {session}
+          {role}
+          initialCaseId={approvalCaseId}
+          onChanged={() => void dashboardStore.load()}
+        />
       {:else if active === "kapal"}
         <VesselsPage {live} onNavigate={go} />
       {:else if active === "destinasi"}
@@ -318,7 +328,12 @@
       {:else if active === "rute"}
         <RoutesPage {live} onNavigate={go} />
       {:else if active === "daftar-trip" || active === "jadwal"}
-        <TripsPage {live} onNavigate={go} onOpenParticipants={handleOpenParticipants} />
+        <TripsPage
+          {live}
+          onNavigate={go}
+          onOpenParticipants={handleOpenParticipants}
+          onChanged={() => void dashboardStore.load()}
+        />
       {:else if active === "daftar-peserta"}
         <ParticipantsPage {live} initialTripId={selectedParticipantTripId} onNavigate={go} />
       {:else if active === "cuaca-maklumat"}

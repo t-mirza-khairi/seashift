@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use seashift::agent::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::approval::{ApproveInput, Decision, approve, submit};
@@ -8,7 +10,8 @@ use seashift::tools::AgentTools;
 use seashift::trace::CaseStatus;
 use seashift::weather::{FixtureSource, Warning, poll};
 use serde_json::json;
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
+use tokio::task::JoinHandle;
 
 const SABANG: &str = "Perairan Sabang Banda Aceh";
 
@@ -394,7 +397,7 @@ async fn approved_case_skips_handled_trips_unless_postponed_date_is_affected(poo
                     trip_option_id: opt_postpone,
                 },
             ],
-            response_deadline: now() + TimeDelta::hours(24),
+            response_deadline: now() + TimeDelta::hours(6),
             message_template: None,
         },
         now(),
@@ -477,4 +480,126 @@ async fn storm_simulation_opens_case_only_for_its_operator(pool: PgPool) {
         .unwrap();
     assert_eq!(op_b_cases, 0);
     assert_eq!(snapshots, 0);
+}
+
+/// Meniru PUT /api/trips/{id} yang belum di-commit: kunci Operator, lalu ubah jadwal Trip.
+async fn begin_reschedule(
+    pool: &PgPool,
+    op_id: Uuid,
+    moves: &[(Uuid, i64)],
+) -> Transaction<'static, Postgres> {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR SHARE")
+        .bind(op_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for &(trip_id, hours) in moves {
+        sqlx::query("UPDATE trips SET departure_at = $3 WHERE operator_id = $1 AND id = $2")
+            .bind(op_id)
+            .bind(trip_id)
+            .bind(now() + TimeDelta::hours(hours))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx
+}
+
+/// Menunggu sampai pembukaan Kasus benar-benar tertahan kunci, bukan sekadar belum mulai.
+async fn wait_until_blocked<T>(pool: &PgPool, opening: &JoinHandle<T>) {
+    for _ in 0..200 {
+        assert!(
+            !opening.is_finished(),
+            "pembukaan Kasus harus menunggu perubahan Trip"
+        );
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if blocked {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("pembukaan Kasus tidak pernah menunggu kunci");
+}
+
+fn simulated_warnings() -> [Warning; 1] {
+    [Warning {
+        sea_area_name: SABANG.into(),
+        category: "sedang".into(),
+        wave_max_m: 2.5,
+        valid_from: now(),
+        valid_until: now() + TimeDelta::hours(48),
+    }]
+}
+
+#[sqlx::test]
+async fn bmkg_case_uses_trip_changes_committed_while_waiting(pool: PgPool) {
+    let (op, route, vessel) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let to_safe = add_trip(&pool, op, route, vessel, 12).await;
+    let to_danger = add_trip(&pool, op, route, vessel, 60).await;
+    let snapshot =
+        seed_snapshot_window(&pool, "sedang", "2027-01-10T07:00", "2027-01-12T07:00").await;
+
+    let change = begin_reschedule(&pool, op, &[(to_safe, 60), (to_danger, 12)]).await;
+    let opening = tokio::spawn({
+        let pool = pool.clone();
+        async move { open_cases_for_snapshot(&pool, snapshot, now()).await }
+    });
+    wait_until_blocked(&pool, &opening).await;
+    change.commit().await.unwrap();
+
+    let opened = opening.await.unwrap().unwrap();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].trip_ids, vec![to_danger]);
+}
+
+#[sqlx::test]
+async fn simulation_case_uses_trip_changes_committed_while_waiting(pool: PgPool) {
+    let (op, route, vessel) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let to_safe = add_trip(&pool, op, route, vessel, 12).await;
+    let to_danger = add_trip(&pool, op, route, vessel, 60).await;
+
+    let change = begin_reschedule(&pool, op, &[(to_safe, 60), (to_danger, 12)]).await;
+    let opening = tokio::spawn({
+        let pool = pool.clone();
+        async move { open_case_for_simulation(&pool, op, &simulated_warnings(), now()).await }
+    });
+    wait_until_blocked(&pool, &opening).await;
+    change.commit().await.unwrap();
+
+    let opened = opening.await.unwrap().unwrap().expect("Kasus dibuka");
+    assert_eq!(opened.trip_ids, vec![to_danger]);
+}
+
+#[sqlx::test]
+async fn bmkg_opens_nothing_when_last_affected_trip_moves_to_safety(pool: PgPool) {
+    let (op, route, vessel) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let trip = add_trip(&pool, op, route, vessel, 12).await;
+    let snapshot =
+        seed_snapshot_window(&pool, "sedang", "2027-01-10T07:00", "2027-01-12T07:00").await;
+
+    let change = begin_reschedule(&pool, op, &[(trip, 60)]).await;
+    let opening = tokio::spawn({
+        let pool = pool.clone();
+        async move { open_cases_for_snapshot(&pool, snapshot, now()).await }
+    });
+    wait_until_blocked(&pool, &opening).await;
+    change.commit().await.unwrap();
+
+    assert!(opening.await.unwrap().unwrap().is_empty());
+    let (cases, triggers): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM cases WHERE operator_id = $1),
+                (SELECT count(*) FROM triggers WHERE operator_id = $1)",
+    )
+    .bind(op)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((cases, triggers), (0, 0));
 }

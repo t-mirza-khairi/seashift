@@ -65,3 +65,54 @@ describe("label Terdampak pada buildTripRows", () => {
     expect(await isAffected(24 * HOUR, 2.5)).toBe(false);
   });
 });
+
+it("menyertakan Trip batal hanya bila diminta, tanpa label Terdampak", async () => {
+  await isAffected(HOUR);
+  const [trip] = responses["/api/trips"] as { status: string; departure_at: string }[];
+  trip.status = "cancelled";
+  trip.departure_at = new Date(Date.now() + HOUR).toISOString();
+  const dashboard = createDashboardResource();
+  await dashboard.load();
+
+  expect(dashboard.buildTripRows(weather)).toEqual([]);
+  expect(dashboard.buildTripRows(weather, true)).toMatchObject([{ id: "t1", affected: false }]);
+});
+
+describe("buildSearchEntries untuk Kasus", () => {
+  afterEach(() => {
+    delete responses["/api/cases"];
+  });
+
+  it("menemukan Kasus lewat kode KAS dan kata Kasus", async () => {
+    responses["/api/vessels"] = [];
+    responses["/api/destinations"] = [];
+    responses["/api/routes"] = [];
+    responses["/api/trips"] = [];
+    responses["/api/cases"] = [
+      {
+        id: "3f2b9c1e-8a4d-4f6e-9b2a-1c7d5e8f61e5",
+        status: "submitted",
+        trigger_kind: "storm_simulation",
+        trip_count: 2,
+        created_at: "2027-01-07T03:37:00Z",
+      },
+    ];
+
+    const dashboard = createDashboardResource();
+    await dashboard.load();
+    const entries = dashboard.buildSearchEntries(null);
+    const search = (q: string) =>
+      entries.filter((item) =>
+        `${item.label} ${item.detail}`.toLowerCase().includes(q.toLowerCase().trim()),
+      );
+
+    expect(search("KAS-61E5")).toHaveLength(1);
+    expect(search("kas-61e5")).toHaveLength(1);
+    expect(search("Kasus")).toHaveLength(1);
+    expect(search("Kasus KAS-61E5")).toHaveLength(1);
+    expect(search("Simulasi Badai")).toHaveLength(1);
+    expect(search("KAS-61E5")[0].path).toBe(
+      "/dashboard/kasus/3f2b9c1e-8a4d-4f6e-9b2a-1c7d5e8f61e5",
+    );
+  });
+});

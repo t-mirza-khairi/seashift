@@ -24,7 +24,7 @@ async fn seed_case(pool: &PgPool, owner_email: &str) -> (Uuid, Uuid, Uuid) {
          ct AS (INSERT INTO case_trips (case_id, trip_id, operator_id)
                 SELECT c.id, t.id, op FROM u, c, t),
          o AS (INSERT INTO trip_options (operator_id, case_id, trip_id, kind, new_departure_at, cash_simulation, summary)
-               SELECT op, c.id, t.id, 'postpone', now() + interval '5 days', '{}', 'Tunda' FROM u, c, t RETURNING id)
+               SELECT op, c.id, t.id, 'postpone', timestamptz '2099-02-01', '{}', 'Tunda' FROM u, c, t RETURNING id)
          SELECT c.id, t.id, o.id FROM c, t, o",
     )
     .bind(owner_email)

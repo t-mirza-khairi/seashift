@@ -7,13 +7,16 @@ use axum::{
     response::Response,
 };
 use chrono::{DateTime, TimeDelta, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Uuid};
+use sqlx::{
+    PgConnection, PgPool, Postgres, Transaction,
+    types::{Json as SqlJson, Uuid},
+};
 
 use crate::{
     AppState,
-    affected::{self, Destination, HORIZON_HOURS, SailingNotice, Trip},
+    affected::{self, Destination, HORIZON_HOURS, Reason, SailingNotice, Trip},
     agent::{self, LlmClient, RunOutcome, ToolExecutor},
     api_error, followup, internal,
     session::SessionUser,
@@ -218,17 +221,18 @@ async fn open_case_in_tx(
     notices: &[SailingNotice],
     now: DateTime<Utc>,
 ) -> Result<Option<OpenedCase>, OpenCaseError> {
+    // Kunci baris Operator sebelum membaca Trip, supaya perubahan Trip yang baru di-commit ikut
+    // terbaca. Kunci yang sama membuat cek batas pemakaian aman dari request paralel.
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
+        .bind(operator_id)
+        .execute(&mut *tx)
+        .await?;
+
     let trips = load_operator_trips(&mut *tx, operator_id, now).await?;
     let affected = affected::find_affected_trips(&trips, warnings, notices, now);
     if matches!(source, TriggerSource::BmkgWarning(_)) && affected.is_empty() {
         return Ok(None);
     }
-
-    // Kunci baris Operator agar cek batas pemakaian aman dari request paralel.
-    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
-        .bind(operator_id)
-        .execute(&mut *tx)
-        .await?;
 
     if matches!(source, TriggerSource::StormSimulation) {
         let recently_simulated: bool = sqlx::query_scalar(
@@ -371,16 +375,22 @@ async fn open_case_in_tx(
         }
     };
 
-    for &trip_id in &trip_ids {
+    for item in affected.iter().filter(|a| trip_ids.contains(&a.trip_id)) {
         sqlx::query(
-            "INSERT INTO case_trips (case_id, trip_id, operator_id, active)
-             VALUES ($1, $2, $3, true)
+            "INSERT INTO case_trips (case_id, trip_id, operator_id, active,
+                                     original_vessel_id, original_route_id, affected_reasons)
+             SELECT $1, t.id, t.operator_id, true, t.vessel_id, t.route_id, $4
+             FROM trips t WHERE t.operator_id = $3 AND t.id = $2
              ON CONFLICT (case_id, trip_id) DO UPDATE
-             SET active = true, decision_option_id = NULL, decided_by = NULL, decided_at = NULL",
+             SET active = true, decision_option_id = NULL, decided_by = NULL, decided_at = NULL,
+                 original_vessel_id = EXCLUDED.original_vessel_id,
+                 original_route_id = EXCLUDED.original_route_id,
+                 affected_reasons = EXCLUDED.affected_reasons",
         )
         .bind(case_id)
-        .bind(trip_id)
+        .bind(item.trip_id)
         .bind(operator_id)
+        .bind(SqlJson(&item.reasons))
         .execute(&mut *tx)
         .await?;
     }
@@ -575,6 +585,9 @@ pub struct CaseSummary {
     status: CaseStatus,
     trigger_kind: String,
     trip_count: i64,
+    trip_names: Vec<String>,
+    next_departure_at: Option<DateTime<Utc>>,
+    last_trigger_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
 }
 
@@ -582,15 +595,26 @@ pub async fn list_cases(
     State(state): State<AppState>,
     user: SessionUser,
 ) -> Result<Json<Vec<CaseSummary>>, Response> {
+    // `cases.trigger_id` selalu menunjuk Pemicu terakhir. Nama Trip memakai Rute saat Kasus dibuka,
+    // sama seperti `get_case`.
     let rows: Vec<CaseSummary> = sqlx::query_as(
-        "SELECT c.id, c.status, t.kind AS trigger_kind,
-                COUNT(ct.trip_id) FILTER (WHERE ct.active) AS trip_count,
+        "SELECT c.id, c.status, tg.kind AS trigger_kind,
+                count(ct.trip_id) AS trip_count,
+                coalesce(
+                    array_agg(r.name ORDER BY t.departure_at, t.id) FILTER (WHERE r.id IS NOT NULL),
+                    '{}'
+                ) AS trip_names,
+                min(t.departure_at) AS next_departure_at,
+                tg.created_at AS last_trigger_at,
                 c.created_at
          FROM cases c
-         JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
-         LEFT JOIN case_trips ct ON ct.operator_id = c.operator_id AND ct.case_id = c.id
+         JOIN triggers tg ON tg.operator_id = c.operator_id AND tg.id = c.trigger_id
+         LEFT JOIN case_trips ct ON ct.operator_id = c.operator_id AND ct.case_id = c.id AND ct.active
+         LEFT JOIN trips t ON t.operator_id = c.operator_id AND t.id = ct.trip_id
+         LEFT JOIN routes r ON r.operator_id = c.operator_id
+                           AND r.id = coalesce(ct.original_route_id, t.route_id)
          WHERE c.operator_id = $1
-         GROUP BY c.id, c.status, t.kind, c.created_at
+         GROUP BY c.id, c.status, tg.kind, tg.created_at, c.created_at
          ORDER BY c.created_at DESC, c.id DESC",
     )
     .bind(user.operator_id)
@@ -609,12 +633,26 @@ pub struct CaseDetail {
     messages: Vec<followup::OutboxMessage>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, sqlx::FromRow)]
 struct CaseTripDetail {
     trip_id: Uuid,
     departure_at: DateTime<Utc>,
+    route_name: String,
+    vessel_name: String,
+    #[sqlx(json)]
+    destinations: Vec<DestinationOut>,
+    participant_count: i64,
+    #[sqlx(json)]
+    reasons: Vec<Reason>,
+    #[sqlx(skip)]
     options: Vec<TripOptionOut>,
     decision: Option<Uuid>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct DestinationOut {
+    id: Uuid,
+    name: String,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -626,7 +664,9 @@ struct TripOptionOut {
     summary: String,
     new_departure_at: Option<DateTime<Utc>>,
     new_vessel_id: Option<Uuid>,
+    new_vessel_name: Option<String>,
     new_route_id: Option<Uuid>,
+    new_route_name: Option<String>,
     cash_simulation: Value,
 }
 
@@ -655,10 +695,26 @@ pub async fn get_case(
         ));
     };
 
-    let trip_rows: Vec<(Uuid, DateTime<Utc>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT ct.trip_id, t.departure_at, ct.decision_option_id
+    // Rute dan Kapal diambil dari keadaan saat Kasus dibuka; `trips` sudah berubah setelah disetujui.
+    let mut trips: Vec<CaseTripDetail> = sqlx::query_as(
+        "SELECT ct.trip_id, t.departure_at, r.name AS route_name, v.name AS vessel_name,
+                (SELECT coalesce(
+                     jsonb_agg(jsonb_build_object('id', d.id, 'name', d.name) ORDER BY stop.position),
+                     '[]')
+                 FROM unnest(r.destination_ids) WITH ORDINALITY AS stop (id, position)
+                 JOIN destinations d ON d.operator_id = ct.operator_id AND d.id = stop.id
+                ) AS destinations,
+                (SELECT count(*) FROM participants p
+                 WHERE p.operator_id = ct.operator_id AND p.trip_id = ct.trip_id
+                ) AS participant_count,
+                coalesce(ct.affected_reasons, '[]') AS reasons,
+                ct.decision_option_id AS decision
          FROM case_trips ct
          JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
+         JOIN routes r ON r.operator_id = ct.operator_id
+                      AND r.id = coalesce(ct.original_route_id, t.route_id)
+         JOIN vessels v ON v.operator_id = ct.operator_id
+                       AND v.id = coalesce(ct.original_vessel_id, t.vessel_id)
          WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active
          ORDER BY t.departure_at ASC, ct.trip_id ASC",
     )
@@ -669,10 +725,15 @@ pub async fn get_case(
     .map_err(internal)?;
 
     let option_rows: Vec<TripOptionOut> = sqlx::query_as(
-        "SELECT id, trip_id, kind, summary, new_departure_at, new_vessel_id, new_route_id, cash_simulation
-         FROM trip_options
-         WHERE operator_id = $1 AND case_id = $2
-         ORDER BY id ASC",
+        "SELECT o.id, o.trip_id, o.kind, o.summary, o.new_departure_at, o.cash_simulation,
+                o.new_vessel_id, v.name AS new_vessel_name,
+                o.new_route_id, r.name AS new_route_name
+         FROM trip_options o
+         LEFT JOIN vessels v ON v.operator_id = o.operator_id AND v.id = o.new_vessel_id
+         LEFT JOIN routes r ON r.operator_id = o.operator_id AND r.id = o.new_route_id
+         WHERE o.operator_id = $1 AND o.case_id = $2
+         ORDER BY array_position(ARRAY['postpone', 'swap_vessel', 'reroute', 'cancel'], o.kind),
+                  o.new_departure_at, v.name, r.name, o.id",
     )
     .bind(user.operator_id)
     .bind(case_id)
@@ -685,15 +746,9 @@ pub async fn get_case(
         options_by_trip.entry(opt.trip_id).or_default().push(opt);
     }
 
-    let trips = trip_rows
-        .into_iter()
-        .map(|(trip_id, departure_at, decision)| CaseTripDetail {
-            trip_id,
-            departure_at,
-            options: options_by_trip.remove(&trip_id).unwrap_or_default(),
-            decision,
-        })
-        .collect();
+    for trip in &mut trips {
+        trip.options = options_by_trip.remove(&trip.trip_id).unwrap_or_default();
+    }
 
     let messages =
         followup::fetch_outbox_messages(&state.pool, user.operator_id, Some(case_id)).await?;

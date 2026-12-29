@@ -1,15 +1,14 @@
 <!--
   LandingPage.svelte
-  Halaman utama Seashift berbasis perpindahan scene 1 layar penuh (full-viewport):
-  - Scene 1 (Hero)       : Latar laut senja, animasi kapal & ombak, serta kartu pengantar
+  Halaman utama Seashift dengan tiga adegan yang mengalir mengikuti gulir:
+  - Scene 1 (Hero)       : Poster kapal senja dengan menu, judul, dan tombol aksi
   - Scene 2 (Masalah)    : Pemaparan masalah nyata operator open trip saat cuaca buruk
   - Scene 3 (Cara Kerja) : Peta alur antar-pulau yang menjelaskan cara kerja AI Agent
 -->
 <script lang="ts">
   import { onMount } from "svelte";
   import AgentFlowSection from "../components/landing/AgentFlowSection.svelte";
-  import HeroBackground from "../components/landing/HeroBackground.svelte";
-  import HeroCard from "../components/landing/HeroCard.svelte";
+  import HeroPoster from "../components/landing/HeroPoster.svelte";
   import LandingFooter from "../components/landing/LandingFooter.svelte";
   import ProblemSection from "../components/landing/ProblemSection.svelte";
 
@@ -25,197 +24,102 @@
     "Ke cara kerja AI Agent",
   ];
 
-  let scrollerEl: HTMLElement | undefined = $state();
-  let heroSceneEl: HTMLElement | undefined = $state();
-  let problemSceneEl: HTMLElement | undefined = $state();
-  let agentSceneEl: HTMLElement | undefined = $state();
+  // Jeda lembut antara posisi gulir dan gerak ilustrasi, dalam milidetik
+  const GLIDE_MS = 110;
 
-  let heroProgress = $state(0);
+  let mainEl: HTMLElement | undefined = $state();
   let activeScene = $state(0);
-  let prefersReducedMotion = false;
-  let isTransitioning = false;
-  let unlockTimer: number | undefined;
 
-  function getSceneElements(): HTMLElement[] {
-    return [heroSceneEl, problemSceneEl, agentSceneEl].filter(
-      (el): el is HTMLElement => Boolean(el),
-    );
+  // Adegan 0-2 adalah Hero, Masalah, dan Cara Kerja; anak ke-3 adalah footer
+  function getSections(): HTMLElement[] {
+    return mainEl ? (Array.from(mainEl.children).slice(0, 4) as HTMLElement[]) : [];
   }
 
   function goToScene(index: number) {
-    if (!scrollerEl) return;
-    const scenes = getSceneElements();
-    if (scenes.length === 0) return;
-
-    const clamped = Math.max(0, Math.min(scenes.length - 1, index));
-    const target = scenes[clamped];
+    const target = getSections()[index];
     if (!target) return;
-
-    activeScene = clamped;
-    isTransitioning = true;
-    window.clearTimeout(unlockTimer);
-
-    scrollerEl.scrollTo({
-      top: target.offsetTop,
-      behavior: prefersReducedMotion ? "auto" : "smooth",
-    });
-
-    unlockTimer = window.setTimeout(
-      () => {
-        isTransitioning = false;
-      },
-      prefersReducedMotion ? 100 : 720,
-    );
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: target.offsetTop, behavior: reduced ? "instant" : "smooth" });
   }
 
   onMount(() => {
-    if (!scrollerEl) return;
-
-    prefersReducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sections = getSections();
+    const shown = sections.map(() => -1);
     let rafId = 0;
+    let lastTime = 0;
 
-    function syncScrollState() {
+    // --masuk: 0 saat bagian baru mengintip di tepi bawah layar, 1 saat sudah penuh terlihat.
+    // Hero memakai --keluar: 0 di puncak halaman, 1 saat sudah tergulir habis.
+    function tick(time: number) {
       rafId = 0;
-      if (!scrollerEl) return;
-      const scenes = getSceneElements();
-      const vh = scrollerEl.clientHeight || 1;
-      const top = scrollerEl.scrollTop;
-      heroProgress = Math.min(Math.max(top / vh, 0), 1);
+      const vh = window.innerHeight;
+      const top = window.scrollY;
+      const boxes = sections.map((el) => ({ top: el.offsetTop, height: el.offsetHeight }));
 
-      let closest = 0;
-      let minDist = Infinity;
-      for (let i = 0; i < scenes.length; i++) {
-        const dist = Math.abs(top - scenes[i].offsetTop);
-        if (dist < minDist) {
-          minDist = dist;
-          closest = i;
+      let current = 0;
+      for (let i = 1; i < 3; i++) if (top >= boxes[i].top - vh / 2) current = i;
+      activeScene = current;
+
+      if (reducedMotion.matches) {
+        for (const el of sections) {
+          el.style.removeProperty("--masuk");
+          el.style.removeProperty("--keluar");
         }
-      }
-      activeScene = closest;
-    }
-
-    function handleScroll() {
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(syncScrollState);
-      }
-    }
-
-    function handleWheel(event: WheelEvent) {
-      if (!scrollerEl) return;
-      if (Math.abs(event.deltaY) < 10) return;
-
-      const scenes = getSceneElements();
-      const currentEl = scenes[activeScene];
-      if (!currentEl) return;
-
-      const goingDown = event.deltaY > 0;
-      const goingUp = event.deltaY < 0;
-
-      if (isTransitioning) {
-        event.preventDefault();
+        shown.fill(-1);
+        lastTime = 0;
         return;
       }
 
-      const sceneTop = currentEl.offsetTop;
-      const sceneBottom = sceneTop + currentEl.offsetHeight;
-      const viewTop = scrollerEl.scrollTop;
-      const viewBottom = viewTop + scrollerEl.clientHeight;
-
-      if (goingDown && activeScene < scenes.length - 1) {
-        const atBottomOfScene = viewBottom >= sceneBottom - 6;
-        if (atBottomOfScene) {
-          event.preventDefault();
-          goToScene(activeScene + 1);
-        }
-        return;
-      }
-
-      if (goingUp && activeScene > 0) {
-        const atTopOfScene = viewTop <= sceneTop + 6;
-        if (atTopOfScene) {
-          event.preventDefault();
-          goToScene(activeScene - 1);
-        }
-      }
+      const ease = 1 - Math.exp(-(lastTime ? Math.min(time - lastTime, 50) : 16) / GLIDE_MS);
+      let moving = false;
+      boxes.forEach((box, i) => {
+        const raw = i === 0 ? top / vh : (top + vh - box.top) / Math.min(box.height, vh);
+        const target = Math.min(Math.max(raw, 0), 1);
+        const gap = target - shown[i];
+        // Muat pertama langsung ke posisi akhir, tanpa meluncur
+        const next = shown[i] < 0 || Math.abs(gap) < 0.0005 ? target : shown[i] + gap * ease;
+        if (next !== target) moving = true;
+        if (next === shown[i]) return;
+        shown[i] = next;
+        sections[i].style.setProperty(i === 0 ? "--keluar" : "--masuk", next.toFixed(4));
+      });
+      lastTime = moving ? time : 0;
+      if (moving) rafId = requestAnimationFrame(tick);
     }
 
-    function handleKeyDown(event: KeyboardEvent) {
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-      const scenes = getSceneElements();
-      const currentEl = scenes[activeScene];
-      if (!scrollerEl || !currentEl) return;
-
-      const sceneTop = currentEl.offsetTop;
-      const sceneBottom = sceneTop + currentEl.offsetHeight;
-      const viewTop = scrollerEl.scrollTop;
-      const viewBottom = viewTop + scrollerEl.clientHeight;
-
-      if (event.key === "ArrowDown" || event.key === "PageDown") {
-        if (activeScene < scenes.length - 1 && viewBottom >= sceneBottom - 6) {
-          event.preventDefault();
-          goToScene(activeScene + 1);
-        }
-      } else if (event.key === "ArrowUp" || event.key === "PageUp") {
-        if (activeScene > 0 && viewTop <= sceneTop + 6) {
-          event.preventDefault();
-          goToScene(activeScene - 1);
-        }
-      }
+    function schedule() {
+      if (!rafId) rafId = requestAnimationFrame(tick);
     }
 
-    syncScrollState();
-    scrollerEl.addEventListener("scroll", handleScroll, { passive: true });
-    scrollerEl.addEventListener("wheel", handleWheel, { passive: false });
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("resize", handleScroll, { passive: true });
-
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    reducedMotion.addEventListener("change", schedule);
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.clearTimeout(unlockTimer);
-      scrollerEl?.removeEventListener("scroll", handleScroll);
-      scrollerEl?.removeEventListener("wheel", handleWheel);
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("resize", handleScroll);
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      reducedMotion.removeEventListener("change", schedule);
     };
   });
 </script>
 
 <main
-  bind:this={scrollerEl}
-  class="landing-scroller h-dvh w-full overflow-y-auto bg-[#FAF7F0] text-[#102A3A] snap-y snap-mandatory"
+  bind:this={mainEl}
+  class="relative w-full bg-[#FAF7F0] text-[#102A3A]"
 >
   <!-- Scene 1: Hero 1 layar penuh -->
   <section
-    bind:this={heroSceneEl}
     aria-labelledby="hero-heading"
-    class="hero-scene relative z-10 flex h-dvh w-full shrink-0 snap-start snap-always flex-col justify-center overflow-hidden bg-[#0E2938]"
-    style={`--hero-p: ${heroProgress};`}
+    class="hero-scene relative z-10 flex h-dvh w-full shrink-0 flex-col justify-center overflow-hidden bg-[#FAF7F0]"
   >
     <div
       class="hero-stage relative flex h-full w-full flex-1 flex-col justify-center"
     >
-      <!-- Latar laut senja, animasi ombak, dan kapal berjalan mendekat -->
-      <HeroBackground />
+      <HeroPoster {onNavigate} onSelectScene={goToScene} />
 
-      <!-- Kartu editorial utama di sisi kiri -->
-      <div
-        class="relative z-10 flex flex-1 items-center px-4 py-8 sm:px-8 lg:px-12 lg:py-6"
-      >
-        <div class="mx-auto w-full max-w-[1360px]">
-          <HeroCard
-            {onNavigate}
-            onDemo={() => goToScene(2)}
-            onScrollNext={() => goToScene(1)}
-          />
-        </div>
-      </div>
-
-      <!-- Lapisan redup lembut saat berpindah ke Scene 2 -->
+      <!-- Senja menggelap menjadi badai saat berpindah ke Scene 2 -->
       <div
         class="hero-veil pointer-events-none absolute inset-0 z-20 bg-[#0E2938]"
         aria-hidden="true"
@@ -224,19 +128,13 @@
   </section>
 
   <!-- Scene 2: Masalah yang diselesaikan Seashift (1 layar penuh) -->
-  <div
-    bind:this={problemSceneEl}
-    class="relative z-20 min-h-dvh w-full shrink-0 snap-start snap-always"
-  >
-    <ProblemSection isActive={activeScene >= 1 || heroProgress > 0.25} />
+  <div class="relative z-20 min-h-dvh w-full">
+    <ProblemSection />
   </div>
 
   <!-- Scene 3: Peta alur cara kerja AI Agent Seashift (1 layar penuh) -->
-  <div
-    bind:this={agentSceneEl}
-    class="relative z-30 min-h-dvh w-full shrink-0 snap-start snap-always"
-  >
-    <AgentFlowSection isActive={activeScene === 2} />
+  <div class="relative z-30 min-h-dvh w-full">
+    <AgentFlowSection />
   </div>
 
   <!-- Footer penutup -->
@@ -245,7 +143,11 @@
   <!-- Indikator posisi scene yang minimal di sisi kanan (desktop) -->
   <nav
     aria-label="Navigasi scene"
-    class="fixed top-1/2 right-5 z-40 hidden -translate-y-1/2 flex-col items-center gap-2.5 sm:flex"
+    class={[
+      "fixed top-1/2 right-5 z-40 hidden -translate-y-1/2 flex-col items-center gap-2.5",
+      // Hero sudah punya menu sendiri
+      activeScene !== 0 && "sm:flex",
+    ]}
   >
     {#each sceneLabels as label, index (label)}
       <button
@@ -255,13 +157,9 @@
         aria-current={activeScene === index ? "step" : undefined}
         class={[
           "w-1.5 cursor-pointer rounded-full transition-all duration-300",
-          activeScene === index
-            ? activeScene === 0
-              ? "h-7 bg-[#FAF7F0] shadow-sm"
-              : "h-7 bg-[#176B73]"
-            : activeScene === 0
-              ? "h-2 bg-[#FAF7F0]/55 hover:bg-[#FAF7F0]"
-              : "h-2 bg-[#176B73]/30 hover:bg-[#176B73]/65",
+          activeScene === index ? "h-7" : "h-2 opacity-50 hover:opacity-100",
+          // Scene Masalah berlatar laut gelap
+          activeScene === 1 ? "bg-[#FAF7F0]" : "bg-[#176B73]",
         ]}
       ></button>
     {/each}
@@ -269,34 +167,14 @@
 </main>
 
 <style>
-  .landing-scroller {
-    scroll-behavior: smooth;
-    overscroll-behavior-y: contain;
-  }
-
+  /* Hero tertahan di belakang selagi badai naik menutupinya */
   .hero-stage {
-    transform: translate3d(0, calc(var(--hero-p, 0) * 18vh), 0)
-      scale(calc(1 - var(--hero-p, 0) * 0.04));
-    transform-origin: center center;
-    will-change: transform;
+    translate: 0 calc(var(--keluar, 0) * 42vh);
+    will-change: translate;
   }
 
   .hero-veil {
-    opacity: calc(var(--hero-p, 0) * 0.45);
+    opacity: calc(var(--keluar, 0) * 0.85);
     will-change: opacity;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .landing-scroller {
-      scroll-behavior: auto;
-    }
-
-    .hero-stage {
-      transform: none;
-    }
-
-    .hero-veil {
-      opacity: 0;
-    }
   }
 </style>

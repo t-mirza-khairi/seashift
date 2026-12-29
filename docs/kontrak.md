@@ -31,7 +31,7 @@ Status: **revisi 3, menunggu persetujuan keempat role** (revisi 2 sudah disetuju
 | `sailing_notices` | id, **operator_id**, file_path, status (`read`/`confirmed`), closed_destination_ids, closed_vessel_types, valid_from, valid_until, confirmed_by |
 | `triggers` | id, **operator_id**, kind (`bmkg_warning`/`sailing_notice`/`storm_simulation`), snapshot_id, notice_id, simulated_warnings (jsonb), created_at |
 | `cases` | id, **operator_id**, trigger_id, status, rejection_count, rejection_note, response_deadline, submitted_by, approved_by, approved_at, message_template (nullable) |
-| `case_trips` | case_id, trip_id, **operator_id**, active (bool), decision_option_id (nullable), decided_by, decided_at; **unique index (trip_id) WHERE active** |
+| `case_trips` | case_id, trip_id, **operator_id**, active (bool), original_vessel_id, original_route_id, affected_reasons (jsonb), decision_option_id (nullable), decided_by, decided_at; **unique index (trip_id) WHERE active** |
 | `trip_options` | id, **operator_id**, case_id, trip_id, kind (`postpone`/`swap_vessel`/`reroute`/`cancel`), new_departure_at, new_vessel_id, new_route_id, cash_simulation (jsonb), summary |
 | `option_links` | token_hash (pk), **operator_id**, case_id, participant_id, allowed_choices, refund_amount, voucher_amount, voucher_valid_until, default_choice, expires_at, choice (`join`/`voucher`/`refund`, nullable), is_default, chosen_at; **unique (case_id, participant_id)** |
 | `refund_obligations` | id, **operator_id**, case_id, participant_id, amount, paid_at, paid_by |
@@ -47,6 +47,7 @@ Alasan:
 
 - **`case_trips` dengan partial unique index**: DB sendiri yang menjamin satu Trip hanya di satu Kasus aktif, tidak hanya kode.
 - **Nominal terkunci dan Pilihan Peserta di `option_links`**: satu baris per Peserta per Kasus. Nominal diisi saat approval dan tidak ada endpoint yang mengubahnya; `choice` diisi Peserta sampai tenggat, atau Pilihan Bawaan (`is_default = true`) saat tenggat lewat.
+- **Kapal asal, Rute asal, dan alasan terdampak di `case_trips`**: persetujuan menimpa Kapal dan Rute di `trips`, jadi keadaan saat Kasus dibuka dicatat terpisah.
 - **Keputusan Trip di `case_trips`**: sudah satu baris per Trip per Kasus, jadi cukup kolom `decision_option_id`.
 - **Undangan di `operators`**: satu undangan aktif per Operator; membuat undangan baru menimpa yang lama, dan token dikosongkan setelah dipakai.
 - **`routes.destination_ids` sebagai array**: Postgres tidak bisa memasang foreign key pada isi array, jadi kode wajib mengecek setiap Destinasi milik Operator yang sama saat menyimpan Rute.

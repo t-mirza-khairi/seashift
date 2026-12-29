@@ -1,13 +1,14 @@
 import { ApiError } from "../api/client";
 import {
+  getCaseDetail,
   listCases,
   type CaseSummary as ApiCaseSummary,
   type TriggerKind,
 } from "../api/cases";
+import { hasCompleteDraft } from "../approval";
 import {
   KNOWN_SEA_AREAS,
   listDestinations,
-  listParticipants,
   listRoutes,
   listSeaAreas,
   listTrips,
@@ -20,9 +21,10 @@ import {
 } from "../api/master";
 import type { StormSeaAreaOption } from "../api/triggers";
 import type { LatestWeatherResponse } from "../api/weather";
-import { caseStatusLabel, triggerKindLabel } from "../caseLabels";
+import { caseCode, caseStatusLabel, triggerKindLabel } from "../caseLabels";
 import { routes as navRoutes } from "../config/navigation";
 import { formatWib } from "../format";
+import { loadParticipantCounts } from "../tripList";
 import {
   buildTripWeatherSlides,
   findWorstWarning,
@@ -76,10 +78,11 @@ export type DashboardResource = {
   readonly destinations: Destination[];
   readonly participantCounts: Record<string, number>;
   readonly apiCases: ApiCaseSummary[];
+  readonly completeDraftIds: ReadonlySet<string>;
   readonly activities: TraceRow[];
   load(signal?: AbortSignal): Promise<void>;
   recordOpenedCase(id: string, triggerKind: TriggerKind): void;
-  buildTripRows(weather: LatestWeatherResponse | null): TripRow[];
+  buildTripRows(weather: LatestWeatherResponse | null, includeCancelled?: boolean): TripRow[];
   buildCaseRows(): CaseSummary[];
   buildWeatherSlides(weather: LatestWeatherResponse | null): WeatherSlide[];
   buildSeaAreaOptions(weather: LatestWeatherResponse | null): StormSeaAreaOption[];
@@ -97,6 +100,7 @@ export function createDashboardResource(): DashboardResource {
   let seaAreas = $state<SeaArea[]>([...KNOWN_SEA_AREAS]);
   let participantCounts = $state<Record<string, number>>({});
   let apiCases = $state<ApiCaseSummary[]>([]);
+  let completeDraftIds = $state<Set<string>>(new Set());
   let sessionCases = $state<ApiCaseSummary[]>([]);
   let activities = $state<TraceRow[]>([]);
 
@@ -118,32 +122,41 @@ export function createDashboardResource(): DashboardResource {
       if (areas.length > 0) seaAreas = areas;
 
       // Ambil jumlah peserta asli per Trip secara paralel.
-      const countEntries = await Promise.all(
-        t.map(async (trip) => {
-          try {
-            const list = await listParticipants(trip.id, signal);
-            return [trip.id, list.length] as const;
-          } catch {
-            return [trip.id, 0] as const;
-          }
-        }),
-      );
-      participantCounts = Object.fromEntries(countEntries);
+      participantCounts = await loadParticipantCounts(t.map((trip) => trip.id), signal);
 
       // Ambil daftar Kasus dari server; bila endpoint belum terpasang (404/405/501), tampilkan kosong.
       try {
         const res = await listCases(signal);
         apiCases = res.data;
+        const draftIds = res.data
+          .filter((item) => item.status === "draft")
+          .map((item) => item.id);
+        const readyIds = new Set<string>();
+        await Promise.all(
+          draftIds.map(async (id) => {
+            try {
+              const detailRes = await getCaseDetail(id, signal);
+              if (hasCompleteDraft(detailRes.data)) {
+                readyIds.add(id);
+              }
+            } catch {
+              // Abaikan kegagalan per-Kasus agar dashboard tetap termuat.
+            }
+          }),
+        );
+        completeDraftIds = readyIds;
       } catch (e) {
         if (
           e instanceof ApiError &&
           (e.status === 404 || e.status === 405 || e.status === 501)
         ) {
           apiCases = [];
+          completeDraftIds = new Set();
         } else if (e instanceof ApiError && e.code === "aborted") {
           return;
         } else {
           apiCases = [];
+          completeDraftIds = new Set();
         }
       }
 
@@ -183,14 +196,14 @@ export function createDashboardResource(): DashboardResource {
     return combined;
   }
 
-  function buildTripRows(weather: LatestWeatherResponse | null): TripRow[] {
+  function buildTripRows(weather: LatestWeatherResponse | null, includeCancelled = false): TripRow[] {
     const now = new Date();
     const routeMap = new Map(routesList.map((r) => [r.id, r]));
     const vesselMap = new Map(vessels.map((v) => [v.id, v]));
     const destMap = new Map(destinations.map((d) => [d.id, d]));
 
     return [...trips]
-      .filter((t) => t.status !== "cancelled")
+      .filter((t) => includeCancelled || t.status !== "cancelled")
       .sort((a, b) => Date.parse(a.departure_at) - Date.parse(b.departure_at))
       .map((trip, index) => {
         const route = routeMap.get(trip.route_id);
@@ -203,6 +216,7 @@ export function createDashboardResource(): DashboardResource {
         const untilDeparture = Date.parse(trip.departure_at) - now.getTime();
         // shortcut: masa berlaku peringatan dan Maklumat belum dicek, ganti saat API mengirim status terdampak.
         const affected =
+          trip.status !== "cancelled" &&
           untilDeparture >= 0 &&
           untilDeparture <= HORIZON_MS &&
           worst !== null &&
@@ -300,8 +314,8 @@ export function createDashboardResource(): DashboardResource {
     const tripRows = buildTripRows(weather);
     return [
       ...caseRows.map((item) => ({
-        label: item.title,
-        detail: `${item.id.slice(0, 8)} · ${item.statusLabel}`,
+        label: `Kasus ${caseCode(item.id)} · ${item.title}`,
+        detail: `${item.statusLabel} · ${item.tripCount} Trip`,
         path: `${navRoutes["pusat-ai"]}/${item.id}`,
       })),
       ...tripRows.map((item) => ({
@@ -352,6 +366,7 @@ export function createDashboardResource(): DashboardResource {
     get destinations() { return destinations; },
     get participantCounts() { return participantCounts; },
     get apiCases() { return apiCases; },
+    get completeDraftIds() { return completeDraftIds; },
     get activities() { return activities; },
     load,
     recordOpenedCase,

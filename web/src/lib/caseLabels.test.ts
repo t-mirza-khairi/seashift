@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caseIdFromPath, caseStatusLabel, caseStatusTone, isUuid, triggerKindLabel, tripOptionKindLabel } from "./caseLabels";
+import { caseCode, caseIdFromPath, caseStatusLabel, caseStatusTone, isUuid, triggerKindLabel, tripOptionKindLabel } from "./caseLabels";
 import type { CaseStatus } from "./types/cases";
 
 describe("isUuid", () => {
@@ -64,5 +64,22 @@ describe("caseIdFromPath", () => {
 
   it("URL rusak tidak membuat halaman error", () => {
     expect(caseIdFromPath("/dashboard/kasus/%E0%A4%A")).toBe("%E0%A4%A");
+  });
+});
+
+describe("caseCode", () => {
+  it("mengambil 4 karakter terakhir UUID dalam huruf besar dengan awalan KAS-", () => {
+    expect(caseCode("3f2b9c1e-8a4d-4f6e-9b2a-1c7d5e8f61e5")).toBe("KAS-61E5");
+  });
+
+  it("tidak menggandakan awalan untuk ID contoh yang sudah berawalan KAS-", () => {
+    expect(caseCode("KAS-042")).toBe("KAS-042");
+    expect(caseCode("kas-042")).toBe("KAS-042");
+  });
+
+  it("mengembalikan penanda aman bila ID kosong, spasi, atau hanya awalan KAS-", () => {
+    expect(caseCode("")).toBe("KAS-—");
+    expect(caseCode("   ")).toBe("KAS-—");
+    expect(caseCode("KAS-")).toBe("KAS-—");
   });
 });

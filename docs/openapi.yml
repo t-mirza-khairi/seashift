@@ -96,6 +96,18 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /auth/demo-login:
+    post:
+      tags: [auth]
+      summary: Masuk sebagai Owner Operator demo tanpa kredensial
+      security: []
+      responses:
+        '200':
+          description: Login sebagai Owner demo (Set-Cookie), sesi sebelumnya diganti
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '404': { $ref: '#/components/responses/Error' }
   /auth/demo-switch:
     post:
       tags: [auth]
@@ -311,6 +323,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Trip' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Trip sedang ditangani Kasus yang masih berjalan (trip_in_case), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/Error' }
     delete:
       tags: [master]
@@ -510,7 +523,19 @@ paths:
                     id: { type: string, format: uuid }
                     status: { $ref: '#/components/schemas/CaseStatus' }
                     trigger_kind: { type: string, enum: [bmkg_warning, sailing_notice, storm_simulation] }
-                    trip_count: { type: integer }
+                    trip_count: { type: integer, description: Jumlah Trip aktif }
+                    trip_names:
+                      type: array
+                      items: { type: string }
+                      description: >-
+                        Nama Rute asal tiap Trip aktif, sama dengan `route_name` di detail Kasus.
+                        Satu nama per Trip, urut keberangkatan; nama yang sama bisa berulang.
+                        Kosong bila tidak ada Trip aktif.
+                    next_departure_at:
+                      type: [string, 'null']
+                      format: date-time
+                      description: Keberangkatan paling awal dari Trip aktif, termasuk yang sudah lewat; null bila tidak ada Trip aktif
+                    last_trigger_at: { type: string, format: date-time, description: Waktu Pemicu terakhir yang masuk ke Kasus }
                     created_at: { type: string, format: date-time }
   /cases/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -577,7 +602,13 @@ paths:
                     properties:
                       trip_id: { type: string, format: uuid }
                       trip_option_id: { type: string, format: uuid }
-                response_deadline: { type: string, format: date-time }
+                response_deadline:
+                  type: string
+                  format: date-time
+                  description: >-
+                    Harus di masa depan dan sebelum keberangkatan efektif paling awal di Kasus.
+                    Tunda memakai jadwal baru, ganti kapal dan alih rute memakai jadwal semula,
+                    batal tidak membatasi. Pelanggaran dijawab 422 dengan batas waktunya dalam WIB.
                 message_template: { type: string, example: 'Halo {nama}, …' }
       responses:
         '200': { $ref: '#/components/responses/CaseStatus' }
@@ -957,8 +988,30 @@ components:
         summary: { type: string }
         new_departure_at: { type: [string, 'null'], format: date-time }
         new_vessel_id: { type: [string, 'null'], format: uuid }
+        new_vessel_name: { type: [string, 'null'], description: Nama Kapal baru; hanya untuk swap_vessel }
         new_route_id: { type: [string, 'null'], format: uuid }
+        new_route_name: { type: [string, 'null'], description: Nama Rute baru; hanya untuk reroute }
         cash_simulation: { $ref: '#/components/schemas/CashSimulation' }
+    AffectedReason:
+      description: Alasan Trip terdampak menurut data Pemicu, dicatat saat Kasus dibuka atau diperbarui Pemicu baru.
+      oneOf:
+        - type: object
+          required: [kind, sea_area_name, wave_max_m, vessel_max_wave_m]
+          properties:
+            kind: { type: string, const: wave }
+            sea_area_name: { type: string, example: Perairan Sabang Banda Aceh }
+            wave_max_m: { type: number, description: Tinggi gelombang maksimum di peringatan, example: 2.5 }
+            vessel_max_wave_m: { type: number, description: Batas gelombang Kapal asal, example: 1.5 }
+        - type: object
+          required: [kind, destination_id]
+          properties:
+            kind: { type: string, const: notice_destination }
+            destination_id: { type: string, format: uuid, description: Destinasi yang ditutup Maklumat; namanya ada di `destinations` }
+        - type: object
+          required: [kind, vessel_type]
+          properties:
+            kind: { type: string, const: notice_vessel_type }
+            vessel_type: { type: string, enum: [open_deck, cabin, speedboat] }
     CaseDetail:
       type: object
       properties:
@@ -972,7 +1025,28 @@ components:
             properties:
               trip_id: { type: string, format: uuid }
               departure_at: { type: string, format: date-time }
-              options: { type: array, items: { $ref: '#/components/schemas/TripOption' } }
+              route_name: { type: string, description: Rute asal; tidak berubah setelah alih rute disetujui }
+              vessel_name: { type: string, description: Kapal asal; tidak berubah setelah ganti kapal disetujui }
+              destinations:
+                type: array
+                description: Destinasi di Rute asal, sesuai urutan kunjungan
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: { type: string, format: uuid }
+                    name: { type: string }
+              participant_count: { type: integer }
+              reasons:
+                type: array
+                description: Kosong untuk Kasus yang dibuka sebelum alasan mulai dicatat
+                items: { $ref: '#/components/schemas/AffectedReason' }
+              options:
+                type: array
+                description: >-
+                  Urutan tetap: postpone, swap_vessel, reroute, cancel. Di jenis yang sama, urut
+                  jadwal baru, lalu nama Kapal atau Rute baru, lalu id.
+                items: { $ref: '#/components/schemas/TripOption' }
               decision: { type: [string, 'null'], format: uuid, description: trip_option_id terpilih }
         messages:
           type: array

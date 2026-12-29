@@ -63,6 +63,13 @@ pub struct SpareVessel {
     pub capacity: i32,
 }
 
+/// Tanggal dan jam WIB untuk teks yang dibaca pengguna.
+pub(crate) fn format_wib(at: DateTime<Utc>) -> String {
+    (at + TimeDelta::hours(WIB_OFFSET_HOURS))
+        .format("%d-%m-%Y %H:%M")
+        .to_string()
+}
+
 pub(crate) fn wib_date(at: DateTime<Utc>) -> NaiveDate {
     (at + TimeDelta::hours(WIB_OFFSET_HOURS)).date_naive()
 }

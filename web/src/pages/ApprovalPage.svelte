@@ -17,19 +17,24 @@
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { ApiError } from "../lib/api/client";
   import {
+    caseCode,
     caseStatusGlyph,
     caseStatusLabel,
     caseStatusTone,
     triggerKindLabel,
   } from "../lib/caseLabels";
   import {
+    approvalSubtitle,
     buildApproveBody,
     canOwnerAct,
+    defaultMessageTemplate,
+    defaultResponseDeadline,
+    earliestEffectiveDeparture,
     hasCompleteDraft,
-    isFutureDeadline,
-    toDatetimeLocalValue,
+    initialSelectedDecisions,
     validateMessageTemplate,
     validateRejectNote,
+    validateResponseDeadline,
   } from "../lib/approval";
   import {
     approveCase,
@@ -51,10 +56,12 @@
     session = null,
     role,
     initialCaseId = null,
+    onChanged,
   }: {
     session?: AuthSession | null;
     role?: UserRole;
     initialCaseId?: string | null;
+    onChanged?: () => void;
   } = $props();
 
   let cases = $state<CaseSummary[]>([]);
@@ -65,14 +72,17 @@
   let loadingList = $state(true);
   let loadingDetail = $state(false);
   let submitting = $state(false);
-  let errorMessage = $state<string | null>(null);
+  let loadError = $state<string | null>(null);
+  let actionError = $state<string | null>(null);
   let feedbackMessage = $state<string | null>(null);
 
   const effectiveRole = $derived<UserRole>(session?.user.role ?? role ?? "owner");
 
   let selectedDecisions = $state<Record<string, string>>({});
   let responseDeadlineInput = $state("");
+  let deadlineEdited = $state(false);
   let messageTemplate = $state(DEFAULT_MESSAGE_TEMPLATE);
+  let messageEdited = $state(false);
 
   const selectedSummary = $derived(
     cases.find((item) => item.id === selectedCaseId) ?? null,
@@ -96,27 +106,30 @@
       canOwnerAct(effectiveRole, activeDetail.status),
   );
 
+  const earliestDeparture = $derived(
+    activeDetail
+      ? earliestEffectiveDeparture(activeDetail.trips, selectedDecisions)
+      : null,
+  );
+
   function hydrateFormFromDetail(detail: CaseDetail) {
-    const nextDecisions: Record<string, string> = {};
-    for (const trip of detail.trips) {
-      if (trip.decision) {
-        nextDecisions[trip.trip_id] = trip.decision;
-      } else if (trip.options.length > 0) {
-        nextDecisions[trip.trip_id] = trip.options[0].id;
-      }
-    }
+    const nextDecisions = initialSelectedDecisions(detail);
     selectedDecisions = nextDecisions;
-    const savedFuture =
-      detail.response_deadline && isFutureDeadline(detail.response_deadline)
-        ? detail.response_deadline
-        : null;
-    responseDeadlineInput = toDatetimeLocalValue(savedFuture);
-    messageTemplate = detail.messages[0]?.body ?? DEFAULT_MESSAGE_TEMPLATE;
+    deadlineEdited = false;
+    responseDeadlineInput = defaultResponseDeadline(
+      detail.trips,
+      nextDecisions,
+      detail.response_deadline,
+    );
+    const savedMessage = detail.messages[0]?.body;
+    messageEdited = Boolean(savedMessage);
+    messageTemplate = savedMessage ?? defaultMessageTemplate(detail.trips, nextDecisions);
   }
 
   async function loadCaseDetailById(id: string) {
     loadingDetail = true;
-    errorMessage = null;
+    loadError = null;
+    actionError = null;
     try {
       const result = await getCaseDetail(id);
       activeDetail = result.data;
@@ -124,7 +137,7 @@
       hydrateFormFromDetail(result.data);
     } catch (error) {
       activeDetail = null;
-      errorMessage =
+      loadError =
         error instanceof ApiError
           ? error.message
           : "Gagal memuat detail Kasus.";
@@ -135,7 +148,7 @@
 
   async function loadCasesList(preferredId?: string | null) {
     loadingList = true;
-    errorMessage = null;
+    loadError = null;
     try {
       const result = await listCases();
       cases = result.data;
@@ -158,7 +171,7 @@
         activeDetail = null;
       }
     } catch (error) {
-      errorMessage =
+      loadError =
         error instanceof ApiError
           ? error.message
           : "Gagal memuat daftar Kasus.";
@@ -171,21 +184,34 @@
     if (id === selectedCaseId) return;
     selectedCaseId = id;
     feedbackMessage = null;
-    errorMessage = null;
+    loadError = null;
+    actionError = null;
     void loadCaseDetailById(id);
   }
 
   function handleSelectOption(tripId: string, optionId: string) {
-    selectedDecisions = {
+    actionError = null;
+    const nextDecisions = {
       ...selectedDecisions,
       [tripId]: optionId,
     };
+    selectedDecisions = nextDecisions;
+    if (!deadlineEdited && activeDetail) {
+      responseDeadlineInput = defaultResponseDeadline(
+        activeDetail.trips,
+        nextDecisions,
+        activeDetail.response_deadline,
+      );
+    }
+    if (!messageEdited && activeDetail) {
+      messageTemplate = defaultMessageTemplate(activeDetail.trips, nextDecisions);
+    }
   }
 
   async function handleSubmitToOwner() {
     if (!activeDetail || !draftComplete) return;
     submitting = true;
-    errorMessage = null;
+    actionError = null;
     feedbackMessage = null;
     try {
       const res =
@@ -194,9 +220,10 @@
           : simulateMockSubmit(activeDetail.id);
       dataSource = res.source;
       feedbackMessage = "Kasus berhasil diajukan ke Owner.";
+      onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
-      errorMessage =
+      actionError =
         error instanceof ApiError
           ? error.message
           : "Gagal mengajukan Kasus ke Owner.";
@@ -207,18 +234,22 @@
 
   async function handleApprove() {
     if (!activeDetail || !allTripsDecided) return;
-    if (!isFutureDeadline(responseDeadlineInput)) {
-      errorMessage = "Tenggat Jawaban harus di masa depan.";
+    const deadlineError = validateResponseDeadline(
+      responseDeadlineInput,
+      earliestDeparture,
+    );
+    if (deadlineError) {
+      actionError = deadlineError;
       return;
     }
     const templateError = validateMessageTemplate(messageTemplate);
     if (templateError) {
-      errorMessage = templateError;
+      actionError = templateError;
       return;
     }
 
     submitting = true;
-    errorMessage = null;
+    actionError = null;
     feedbackMessage = null;
     try {
       const payload = buildApproveBody(
@@ -234,9 +265,10 @@
       dataSource = res.source;
       feedbackMessage =
         "Kasus disetujui. Keputusan Trip dan nominal terkunci, pesan siap dikirim di Outbox.";
+      onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
-      errorMessage =
+      actionError =
         error instanceof ApiError
           ? error.message
           : "Gagal menyetujui Kasus.";
@@ -249,12 +281,12 @@
     if (!activeDetail || !draftComplete) return;
     const noteError = validateRejectNote(note);
     if (noteError) {
-      errorMessage = noteError;
+      actionError = noteError;
       return;
     }
 
     submitting = true;
-    errorMessage = null;
+    actionError = null;
     feedbackMessage = null;
     try {
       const res =
@@ -266,9 +298,10 @@
         res.data.status === "needs_manual_handling"
           ? "Kasus ditolak kedua kalinya dan dipindahkan ke Perlu Penanganan Manual."
           : "Kasus ditolak dengan catatan. Agen dapat menyusun ulang Opsi Trip.";
+      onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
-      errorMessage =
+      actionError =
         error instanceof ApiError ? error.message : "Gagal menolak Kasus.";
     } finally {
       submitting = false;
@@ -281,14 +314,14 @@
 </script>
 
 <div class="grid grid-cols-1 gap-5">
-  <!-- Ringkasan & status sumber data -->
+  <!-- Ringkasan peran -->
   <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm text-[var(--ss-muted)]">
-      Tinjau Opsi Trip, periksa Simulasi Kas terkunci, lalu ajukan atau sahkan Keputusan Trip.
+      {approvalSubtitle(effectiveRole)}
     </p>
-    <Badge tone={dataSource === "api" ? "success" : "info"}>
-      {dataSource === "api" ? "Terhubung ke API" : "Data simulasi"}
-    </Badge>
+    {#if dataSource === "mock"}
+      <Badge tone="info">Data simulasi</Badge>
+    {/if}
   </div>
 
   {#if dataSource === "mock" && !loadingList}
@@ -296,8 +329,7 @@
       role="status"
       class="rounded-[var(--ss-radius-control)] border border-[#cfe5ec] bg-[#eff8fb] px-4 py-3 text-xs text-[var(--ss-coastal)]"
     >
-      Endpoint <code class="font-mono font-semibold">GET /api/cases</code> belum tersedia di server.
-      Daftar di bawah memakai data simulasi; saat endpoint baca terpasang, aksi ajukan, setujui, dan tolak langsung mengirim ke API approval (<code class="font-mono">/api/cases/&#123;id&#125;/submit|approve|reject</code>).
+      Menampilkan data contoh karena daftar Kasus belum tersedia.
     </div>
   {/if}
 
@@ -318,24 +350,24 @@
     </div>
   {/if}
 
-  {#if errorMessage}
+  {#if loadError}
     <div
       role="alert"
       class="flex items-center justify-between gap-3 rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-[#ffeded] px-4 py-3 text-xs font-medium text-[#a63737]"
     >
-      <span>{errorMessage}</span>
+      <span>{loadError}</span>
       <Button
         size="sm"
         variant="ghost"
         aria-label="Tutup pesan galat"
-        onclick={() => (errorMessage = null)}
+        onclick={() => (loadError = null)}
       >
         <DashboardIcon name="close" size={14} />
       </Button>
     </div>
   {/if}
 
-  <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+  <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
     <!-- Daftar Kasus -->
     <aside class="lg:col-span-4">
       <Card class="!p-0 overflow-hidden">
@@ -362,15 +394,16 @@
               <li>
                 <button
                   type="button"
+                  aria-current={item.id === selectedCaseId ? "true" : undefined}
                   onclick={() => handleSelectCase(item.id)}
                   class="flex w-full flex-col gap-2 px-5 py-4 text-left transition-colors {item.id ===
                   selectedCaseId
-                    ? 'bg-[#eaf6f3]'
+                    ? 'bg-[#eaf6f3] shadow-[inset_3px_0_0_0_var(--ss-ocean)]'
                     : 'hover:bg-[var(--ss-warm)]'}"
                 >
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-mono text-xs font-bold text-[var(--ss-coastal)]">
-                      KAS-{item.id.slice(-4).toUpperCase()}
+                      {caseCode(item.id)}
                     </span>
                     <Badge
                       tone={caseStatusTone(item.status)}
@@ -394,7 +427,7 @@
     </aside>
 
     <!-- Detail Kasus -->
-    <div class="grid grid-cols-1 gap-5 lg:col-span-8">
+    <div class="grid grid-cols-1 content-start gap-5 lg:col-span-8">
       {#if loadingDetail}
         <Card class="py-12 text-center text-sm text-[var(--ss-muted)]">
           Memuat detail Kasus...
@@ -410,7 +443,7 @@
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base font-bold text-[var(--ss-coastal)]">
-                  KAS-{activeDetail.id.slice(-4).toUpperCase()}
+                  {caseCode(activeDetail.id)}
                 </h2>
                 <Badge
                   tone={caseStatusTone(activeDetail.status)}
@@ -454,6 +487,9 @@
           caseId={activeDetail.id}
           role={effectiveRole}
           status={activeDetail.status}
+          trips={activeDetail.trips}
+          {selectedDecisions}
+          {earliestDeparture}
           {draftComplete}
           {allTripsDecided}
           {totalTrips}
@@ -462,6 +498,16 @@
           bind:messageTemplate
           savedDeadline={activeDetail.response_deadline}
           {submitting}
+          {actionError}
+          onDismissError={() => (actionError = null)}
+          onDeadlineManualEdit={() => {
+            deadlineEdited = true;
+            actionError = null;
+          }}
+          onMessageManualEdit={() => {
+            messageEdited = true;
+            actionError = null;
+          }}
           onSubmitToOwner={handleSubmitToOwner}
           onApprove={handleApprove}
           onReject={handleReject}

@@ -5,11 +5,13 @@
 
   let {
     open,
+    kind = "trips",
     live = false,
     onClose,
     onImported,
   }: {
     open: boolean;
+    kind?: "trips" | "participants";
     live?: boolean;
     onClose: () => void;
     onImported?: () => void;
@@ -35,7 +37,9 @@
     <header class="dialog-header">
       <div>
         <p class="eyebrow">Impor massal</p>
-        <h2 id="csv-import-dialog-title">Impor CSV Trip</h2>
+        <h2 id="csv-import-dialog-title">
+          {kind === "participants" ? "Impor CSV Peserta" : "Impor CSV Trip"}
+        </h2>
       </div>
       <button
         type="button"
@@ -48,7 +52,7 @@
     </header>
 
     <div class="dialog-body">
-      <CsvImportCard kind="trips" {live} embedded {onImported} />
+      <CsvImportCard {kind} {live} embedded {onImported} />
     </div>
 
     <footer class="dialog-footer">
