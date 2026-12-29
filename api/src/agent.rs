@@ -25,6 +25,8 @@ Aturan wajib:
 3. Jangan pernah mengarang Rute atau Kapal di luar hasil tool.
 4. Setiap kali memanggil tool, tuliskan tepat satu kalimat singkat alasan dalam Bahasa Indonesia tanpa rantai pikir panjang.
 5. Gunakan hanya tool yang tersedia. Jika tool mengembalikan {\"error\": ...}, perbaiki argumen sesuai kontrak.
+6. Field summary pada setiap Opsi Trip di submit_for_approval ditujukan untuk dibaca Owner dalam Bahasa Indonesia menggunakan istilah: tunda, ganti Kapal, alih Rute, batal, Trip, Kapal, Rute, Peserta, Destinasi, Perairan, Maklumat Pelayaran. Dilarang mencampur istilah Inggris atau kode seperti Postpone, swap_vessel, reroute, cancel.
+7. Isi summary cukup 1-2 kalimat alasan operasional singkat (misalnya ketersediaan Kapal, kapasitas, batas gelombang, jendela cuaca, atau alasan bila suatu jenis opsi tidak tersedia). Dilarang menulis nominal rupiah Simulasi Kas atau nama field seperti all_join, all_refund, mixed, held, out, vendor_lost karena tabel Simulasi Kas tampil terpisah.
 ";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -288,11 +290,34 @@ pub fn tool_definitions() -> Vec<Value> {
         tool_def("simulate_cash", "Hitung Simulasi Kas Tiga skenario untuk satu Opsi Trip.",
         json!({"type": "object", "required": ["trip_id", "option"], "properties":
             {"trip_id": {"type": "string"}, "option": {"type": "object", "required": ["kind"], "properties": option_props}}})),
-        tool_def("submit_for_approval", "Simpan draf Opsi Trip agar siap diajukan ke Owner.",
-                 json!({"type": "object", "required": ["options"], "properties": {"options": {"type":
-                     "array", "items": {"type": "object", "required": ["trip_id", "kind", "summary"], "properties":
-                         {"trip_id": {"type": "string"}, "kind": {"type": "string"}, "new_departure_at": {"type": "string"}, "new_vessel_id":
-                             {"type": "string"}, "new_route_id": {"type": "string"}, "summary": {"type": "string"}}}}}})),
+        tool_def(
+            "submit_for_approval",
+            "Simpan draf Opsi Trip agar siap diajukan ke Owner. Tulis summary sebagai alasan operasional singkat untuk Owner tanpa nominal atau nama field Simulasi Kas.",
+            json!({
+                "type": "object",
+                "required": ["options"],
+                "properties": {
+                    "options": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["trip_id", "kind", "summary"],
+                            "properties": {
+                                "trip_id": {"type": "string"},
+                                "kind": {"type": "string"},
+                                "new_departure_at": {"type": "string"},
+                                "new_vessel_id": {"type": "string"},
+                                "new_route_id": {"type": "string"},
+                                "summary": {
+                                    "type": "string",
+                                    "description": "Alasan operasional singkat 1-2 kalimat dalam Bahasa Indonesia untuk Owner (contoh: 'KM Weh Jaya kosong pada 30 Des dan muat 12 orang. Batas gelombangnya 3 m.' atau alasan bila opsi lain tidak tersedia). Pakai 'tidak terdampak menurut data', bukan 'aman'. Dilarang memuat nominal Simulasi Kas atau istilah kode seperti all_join, held, vendor_lost, Postpone."
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
+        ),
         tool_def("read_notice", "Baca hasil ekstraksi Maklumat Pelayaran.",
         json!({"type": "object", "required": ["notice_id"], "properties": {"notice_id": {"type": "string"}}})),
     ]

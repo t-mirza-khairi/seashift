@@ -117,3 +117,27 @@ async fn session_resumes_after_restart_and_isolates_operator(pool: PgPool) {
     assert_eq!(sent[1], LlmMessage::User { content: "Pemicu awal".into() });
     assert!(seashift::agent::load_session(&pool, op2, case).await.unwrap().is_empty());
 }
+
+#[test]
+fn summary_rules_exist_in_prompt_and_submit_tool() {
+    let prompt = seashift::agent::SYSTEM_PROMPT;
+    assert!(prompt.contains("summary"));
+    assert!(prompt.contains("tidak terdampak menurut data"));
+    assert!(prompt.contains("all_join") && prompt.contains("vendor_lost"));
+    assert!(prompt.contains("tidak tersedia"));
+
+    let defs = seashift::agent::tool_definitions();
+    let submit = defs
+        .iter()
+        .find(|t| t["function"]["name"] == "submit_for_approval")
+        .expect("definisi submit_for_approval wajib ada");
+
+    let summary_desc = submit["function"]["parameters"]["properties"]["options"]["items"]
+        ["properties"]["summary"]["description"]
+        .as_str()
+        .expect("properti summary wajib punya description");
+
+    assert!(summary_desc.contains("Owner"));
+    assert!(summary_desc.contains("Simulasi Kas"));
+    assert!(!summary_desc.trim().is_empty());
+}
