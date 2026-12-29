@@ -4,6 +4,21 @@ import { formatTripDate, formatWib } from "./format";
 
 export type ActiveCase = { id: string; status: CaseStatus };
 
+/** Status Kasus yang membuat server menolak perubahan Trip (selaras dengan `case_locks_trip` di API). */
+export function caseLocksTrip(status: CaseStatus): boolean {
+  switch (status) {
+    case "draft":
+    case "submitted":
+    case "rejected":
+    case "approved":
+    case "awaiting_responses":
+      return true;
+    case "needs_manual_handling":
+    case "done":
+      return false;
+  }
+}
+
 /** Kasus aktif per ID Trip. `incomplete` berarti ada detail Kasus yang gagal dimuat. */
 export async function loadActiveCases(
   signal?: AbortSignal,
