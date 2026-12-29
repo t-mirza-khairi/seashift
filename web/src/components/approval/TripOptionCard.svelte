@@ -1,7 +1,7 @@
 <!--
   TripOptionCard.svelte
-  Menampilkan satu Trip Terdampak beserta pilihan Opsi Trip dan Simulasi Kas read-only.
-  Nominal ditampilkan sebagai teks terkunci tanpa input agar tidak bisa diubah manual.
+  Menampilkan identitas satu Trip Terdampak, alasan terdampak, Opsi Trip, dan Simulasi Kas.
+  Nominal dihitung otomatis dari Kebijakan Pembatalan tanpa input ubah manual.
 -->
 <script lang="ts">
   import DashboardIcon from "../icons/DashboardIcon.svelte";
@@ -14,6 +14,11 @@
     type CaseTripDetail,
     type TripOptionKind,
   } from "../../lib/api/cases";
+  import {
+    formatAffectedReasons,
+    optionTitle,
+    tripHeading,
+  } from "../../lib/approval";
 
   let {
     trip,
@@ -28,6 +33,22 @@
     canSelect?: boolean;
     onSelectOption?: (tripId: string, optionId: string) => void;
   } = $props();
+
+  const heading = $derived(tripHeading(trip, index));
+  const destinationList = $derived(
+    (trip.destinations ?? [])
+      .map((dest) => dest.name.trim())
+      .filter(Boolean)
+      .join(" → "),
+  );
+  const affectedReasons = $derived(formatAffectedReasons(trip));
+  const optionItems = $derived(
+    trip.options.map((option) => ({
+      option,
+      title: optionTitle(trip, option),
+      agentReason: option.summary.trim(),
+    })),
+  );
 
   function isSavedDecision(optionId: string): boolean {
     return trip.decision === optionId;
@@ -52,26 +73,45 @@
 </script>
 
 <Card class="!p-0 overflow-hidden">
-  <div
-    class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ss-line)] px-5 py-4"
-  >
-    <div class="flex items-center gap-3">
+  <div class="border-b border-[var(--ss-line)] px-5 py-4">
+    <div class="flex items-start gap-3">
       <div
-        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--ss-radius-control)] bg-[var(--ss-mint)] text-[var(--ss-ocean)]"
+        class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--ss-radius-control)] bg-[var(--ss-mint)] text-[var(--ss-ocean)]"
       >
         <DashboardIcon name="ship" size={18} />
       </div>
-      <div>
+      <div class="min-w-0 flex-1">
+        {#if trip.route_name?.trim()}
+          <p class="text-[11px] font-semibold text-[var(--ss-muted)]">Rute</p>
+        {/if}
         <h3 class="text-sm font-bold text-[var(--ss-coastal)]">
-          Trip Terdampak #{index + 1}
+          {heading}
         </h3>
-        <p class="mt-0.5 text-xs text-[var(--ss-muted)] tabular-nums">
-          Keberangkatan awal: {formatDateTimeId(trip.departure_at)}
-        </p>
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ss-muted)]">
+          {#if trip.route_name?.trim() && destinationList}
+            <span>Destinasi: <strong class="font-medium text-[var(--ss-coastal)]">{destinationList}</strong></span>
+          {/if}
+          {#if trip.vessel_name}
+            <span>Kapal: <strong class="font-medium text-[var(--ss-coastal)]">{trip.vessel_name}</strong></span>
+          {/if}
+          {#if typeof trip.participant_count === "number"}
+            <span class="tabular-nums">
+              <strong class="font-medium text-[var(--ss-coastal)]">{trip.participant_count}</strong> Peserta
+            </span>
+          {/if}
+          <span class="tabular-nums">
+            Berangkat: {formatDateTimeId(trip.departure_at)}
+          </span>
+        </div>
+
+        {#if affectedReasons.length > 0}
+          <div class="mt-2.5 rounded-[var(--ss-radius-control)] border border-[#f5dfa6] bg-[#fffbeb] px-3 py-2 text-xs text-[#92400e]">
+            <span class="font-semibold">Alasan terdampak:</span>
+            <span>{affectedReasons.join(" · ")}</span>
+          </div>
+        {/if}
       </div>
     </div>
-
-    <Badge tone="neutral">Nominal terkunci (read-only)</Badge>
   </div>
 
   {#if trip.options.length === 0}
@@ -79,8 +119,8 @@
       Belum ada Opsi Trip yang dihasilkan agen untuk Trip ini.
     </div>
   {:else}
-    <div class="space-y-3 p-5" role="radiogroup" aria-label="Pilihan Opsi Trip">
-      {#each trip.options as option (option.id)}
+    <div class="space-y-3 p-5" role="radiogroup" aria-label="Pilihan Opsi Trip {heading}">
+      {#each optionItems as { option, title, agentReason } (option.id)}
         <div
           class="rounded-[16px] border p-4 transition-colors {isSavedDecision(option.id) ||
           isOwnerChoice(option.id)
@@ -129,24 +169,24 @@
                     for="option-{option.id}"
                     class="mt-1.5 block cursor-pointer text-sm font-semibold text-[var(--ss-coastal)]"
                   >
-                    {option.summary}
+                    {title}
                   </label>
                 {:else}
                   <p class="mt-1.5 text-sm font-semibold text-[var(--ss-coastal)]">
-                    {option.summary}
+                    {title}
                   </p>
                 {/if}
 
-                {#if option.new_departure_at}
-                  <p class="mt-1 text-xs text-[var(--ss-muted)] tabular-nums">
-                    Jadwal baru: {formatDateTimeId(option.new_departure_at)}
+                {#if agentReason}
+                  <p class="mt-1 text-xs leading-relaxed text-[var(--ss-muted)]">
+                    {agentReason}
                   </p>
                 {/if}
               </div>
             </div>
           </div>
 
-          <!-- Simulasi Kas (nominal read-only, tidak bisa diedit) -->
+          <!-- Simulasi Kas berdasarkan Kebijakan Pembatalan -->
           <div class="mt-4 overflow-x-auto rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white">
             <table class="w-full min-w-[440px] text-left text-xs">
               <thead>
@@ -199,6 +239,13 @@
           </div>
         </div>
       {/each}
+
+      <p class="text-[11px] leading-relaxed text-[var(--ss-muted)]">
+        <strong class="font-medium text-[var(--ss-coastal)]">Kas ditahan:</strong> uang Peserta yang tetap di Operator (ikut atau voucher).
+        <strong class="font-medium text-[var(--ss-coastal)]">Kas keluar:</strong> refund dan biaya tambahan Rute.
+        <strong class="font-medium text-[var(--ss-coastal)]">Biaya Vendor hangus:</strong> biaya pihak ketiga yang tidak bisa ditarik.
+        Nominal dihitung otomatis dari Kebijakan Pembatalan.
+      </p>
     </div>
   {/if}
 </Card>

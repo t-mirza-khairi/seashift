@@ -1,24 +1,34 @@
 import { describe, expect, it } from "vitest";
 import {
+  approvalSubtitle,
   approveBlockReason,
   buildApproveBody,
   canAdminSubmit,
   canOwnerAct,
   countPendingApprovals,
+  defaultMessageTemplate,
   defaultResponseDeadline,
   earliestEffectiveDeparture,
   effectiveDepartureForOption,
+  formatAffectedReasons,
   hasCompleteDraft,
   initialSelectedDecisions,
   isFutureDeadline,
   MAX_APPROVAL_TEXT_CHARS,
   nextCaseStep,
+  optionTitle,
   summarizeApprovalCashOut,
+  tripHeading,
   validateMessageTemplate,
   validateRejectNote,
   validateResponseDeadline,
 } from "./approval";
-import type { CaseDetail, CaseTripDetail, TripOption } from "./api/cases";
+import {
+  DEFAULT_MESSAGE_TEMPLATE,
+  type CaseDetail,
+  type CaseTripDetail,
+  type TripOption,
+} from "./api/cases";
 
 function makeOption(overrides: Partial<TripOption> & { id: string }): TripOption {
   return {
@@ -405,5 +415,195 @@ describe("langkah berikutnya di detail Kasus", () => {
 
   it("tidak menampilkan langkah untuk Perlu Penanganan Manual", () => {
     expect(nextCaseStep("owner", make("needs_manual_handling"))).toBeNull();
+  });
+});
+
+describe("teks dan identitas layar approval (issue #104)", () => {
+  it("menyesuaikan subjudul halaman per peran tanpa mengajak Admin Ops mengesahkan", () => {
+    const ownerSubtitle = approvalSubtitle("owner");
+    const adminSubtitle = approvalSubtitle("admin_ops");
+
+    expect(ownerSubtitle.toLowerCase()).toContain("sahkan");
+    expect(adminSubtitle.toLowerCase()).not.toContain("sahkan");
+    expect(adminSubtitle.toLowerCase()).not.toContain("setujui");
+    expect(adminSubtitle.toLowerCase()).toContain("ajukan");
+  });
+
+  it("membentuk judul kartu Trip dari Rute, Destinasi, atau fallback urutan", () => {
+    expect(
+      tripHeading(
+        {
+          ...sampleTrip(1),
+          route_name: "Snorkeling Rubiah",
+          destinations: [{ id: "d1", name: "Pulau Rubiah" }],
+        },
+        0,
+      ),
+    ).toBe("Snorkeling Rubiah");
+
+    expect(
+      tripHeading(
+        {
+          ...sampleTrip(1),
+          route_name: "",
+          destinations: [
+            { id: "d1", name: "Pulau Rubiah" },
+            { id: "d2", name: "Pantai Iboih" },
+          ],
+        },
+        0,
+      ),
+    ).toBe("Pulau Rubiah – Pantai Iboih");
+
+    expect(tripHeading(sampleTrip(1), 1)).toBe("Trip #2");
+  });
+
+  it("memformat alasan terdampak gelombang dan Maklumat Pelayaran", () => {
+    const trip: CaseTripDetail = {
+      ...sampleTrip(1),
+      destinations: [{ id: "dest-rondo", name: "Pulau Rondo" }],
+      reasons: [
+        {
+          kind: "wave",
+          sea_area_name: "Perairan Sabang Banda Aceh",
+          wave_max_m: 2.5,
+          vessel_max_wave_m: 1.5,
+        },
+        { kind: "notice_destination", destination_id: "dest-rondo" },
+        { kind: "notice_vessel_type", vessel_type: "open_deck" },
+        { kind: "notice_vessel_type", vessel_type: "open_deck" },
+      ],
+    };
+
+    expect(formatAffectedReasons(trip)).toEqual([
+      "Gelombang 2,5 m di Perairan Sabang Banda Aceh (batas Kapal 1,5 m)",
+      "Maklumat Pelayaran menutup Pulau Rondo",
+      "Maklumat Pelayaran menutup Kapal Open Deck",
+    ]);
+
+    expect(formatAffectedReasons(sampleTrip(1))).toEqual([]);
+  });
+
+  it("menyusun judul opsi singkat dari data Trip dan opsi", () => {
+    const trip: CaseTripDetail = {
+      ...sampleTrip(0),
+      departure_at: "2026-12-30T07:00:00+07:00",
+    };
+
+    expect(
+      optionTitle(
+        trip,
+        makeOption({
+          id: "o-swap",
+          kind: "swap_vessel",
+          new_vessel_name: "KM Weh Jaya",
+        }),
+      ),
+    ).toBe("Ganti ke KM Weh Jaya, tetap 30 Des");
+
+    expect(
+      optionTitle(trip, makeOption({ id: "o-swap-fallback", kind: "swap_vessel" })),
+    ).toBe("Ganti Kapal, tetap 30 Des");
+
+    expect(
+      optionTitle(
+        trip,
+        makeOption({
+          id: "o-reroute",
+          kind: "reroute",
+          new_route_name: "Rubiah–Iboih",
+        }),
+      ),
+    ).toBe("Alih ke Rute Rubiah–Iboih, tetap 30 Des");
+
+    expect(
+      optionTitle(
+        trip,
+        makeOption({
+          id: "o-reroute-prefixed",
+          kind: "reroute",
+          new_route_name: "Rute Teluk Sabang",
+        }),
+      ),
+    ).toBe("Alih ke Rute Teluk Sabang, tetap 30 Des");
+
+    expect(
+      optionTitle(
+        trip,
+        makeOption({
+          id: "o-postpone",
+          kind: "postpone",
+          new_departure_at: "2026-12-31T07:00:00+07:00",
+        }),
+      ),
+    ).toBe("Tunda ke 31 Des, 07.00 WIB");
+
+    expect(
+      optionTitle(trip, makeOption({ id: "o-cancel", kind: "cancel" })),
+    ).toBe("Batalkan Trip");
+  });
+
+  it("menyesuaikan pesan bawaan agar tidak menyebut dijadwalkan ulang bila Trip dibatalkan", () => {
+    const postponeTrip: CaseTripDetail = {
+      ...sampleTrip(0, "t1"),
+      options: [
+        makeOption({ id: "t1-postpone", kind: "postpone", new_departure_at: "2026-12-31T07:00:00+07:00" }),
+        makeOption({ id: "t1-cancel", kind: "cancel" }),
+      ],
+    };
+    const swapTrip: CaseTripDetail = {
+      ...sampleTrip(0, "t2"),
+      options: [
+        makeOption({ id: "t2-swap", kind: "swap_vessel", new_vessel_name: "KM Weh Jaya" }),
+        makeOption({ id: "t2-cancel", kind: "cancel" }),
+      ],
+    };
+    const cancelOnlyTrip: CaseTripDetail = {
+      ...sampleTrip(0, "t3"),
+      options: [makeOption({ id: "t3-cancel", kind: "cancel" })],
+    };
+
+    expect(DEFAULT_MESSAGE_TEMPLATE.toLowerCase()).not.toContain("jadwalkan ulang");
+
+    const allCancelled = defaultMessageTemplate(
+      [postponeTrip, swapTrip],
+      { t1: "t1-cancel", t2: "t2-cancel" },
+    );
+    expect(allCancelled.toLowerCase()).not.toContain("jadwalkan ulang");
+    expect(allCancelled.toLowerCase()).toContain("batalkan");
+    expect(allCancelled.toLowerCase()).not.toContain("ikut");
+
+    const mixedWithCancel = defaultMessageTemplate(
+      [postponeTrip, swapTrip],
+      { t1: "t1-postpone", t2: "t2-cancel" },
+    );
+    expect(mixedWithCancel.toLowerCase()).not.toContain("jadwalkan ulang");
+
+    const partialWithUndecidedCancelOnly = defaultMessageTemplate(
+      [postponeTrip, cancelOnlyTrip],
+      { t1: "t1-postpone" },
+    );
+    expect(partialWithUndecidedCancelOnly.toLowerCase()).not.toContain("jadwalkan ulang");
+
+    const partialWithUndecided = defaultMessageTemplate(
+      [postponeTrip, swapTrip],
+      { t1: "t1-postpone" },
+    );
+    expect(partialWithUndecided.toLowerCase()).not.toContain("jadwalkan ulang");
+
+    const undecidedCancelOnly = defaultMessageTemplate([cancelOnlyTrip], {});
+    expect(undecidedCancelOnly.toLowerCase()).not.toContain("jadwalkan ulang");
+    expect(undecidedCancelOnly.toLowerCase()).toContain("batalkan");
+
+    const undecidedGeneral = defaultMessageTemplate([postponeTrip], {});
+    expect(undecidedGeneral.toLowerCase()).not.toContain("jadwalkan ulang");
+
+    const allPostponed = defaultMessageTemplate([postponeTrip], { t1: "t1-postpone" });
+    expect(allPostponed.toLowerCase()).toContain("dijadwalkan ulang");
+    expect(allPostponed.toLowerCase()).toContain("ikut");
+
+    const swapped = defaultMessageTemplate([swapTrip], { t2: "t2-swap" });
+    expect(swapped.toLowerCase()).not.toContain("jadwalkan ulang");
+    expect(swapped.toLowerCase()).toContain("ikut");
   });
 });
