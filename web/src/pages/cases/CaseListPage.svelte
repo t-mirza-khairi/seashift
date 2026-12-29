@@ -3,7 +3,7 @@
   import Badge from "../../components/ui/Badge.svelte";
   import Button from "../../components/ui/Button.svelte";
   import Card from "../../components/ui/Card.svelte";
-  import { caseCode, caseStatusGlyph, caseStatusLabel, caseStatusTone, triggerKindLabel } from "../../lib/caseLabels";
+  import { caseCode, caseStatusGlyph, caseStatusLabel, caseStatusTone, summarizeCaseTrips, triggerKindLabel } from "../../lib/caseLabels";
   import { formatWib } from "../../lib/format";
   import { listCases, type CaseSummary as ApiCaseSummary } from "../../lib/api/cases";
   import { ApiError } from "../../lib/api/client";
@@ -59,9 +59,10 @@
       )
       .map((item) => ({
         id: item.id,
-        title: triggerKindLabel(item.trigger_kind),
-        tripCount: item.trip_count,
-        dateLabel: formatWib(item.created_at),
+        tripSummary: summarizeCaseTrips(item.trip_names, item.trip_count),
+        nextDepartureLabel: item.next_departure_at ? formatWib(item.next_departure_at) : null,
+        triggerLabel: triggerKindLabel(item.trigger_kind),
+        lastTriggerLabel: formatWib(item.last_trigger_at ?? item.created_at),
         status: item.status,
       })),
     ...extraCases
@@ -74,9 +75,10 @@
       )
       .map((item) => ({
         id: item.id,
-        title: item.title,
-        tripCount: item.tripCount,
-        dateLabel: item.dateLabel,
+        tripSummary: summarizeCaseTrips(item.tripNames, item.tripCount),
+        nextDepartureLabel: item.nextDepartureLabel ?? null,
+        triggerLabel: item.title,
+        lastTriggerLabel: item.lastTriggerLabel ?? item.dateLabel,
         status: item.status,
       })),
   ]);
@@ -95,20 +97,23 @@
   <Card class="!p-0 overflow-hidden divide-y divide-[var(--ss-line)]">
     {#each rows as item (item.id)}
       <a
-        class="group flex min-h-[44px] flex-wrap items-center justify-between gap-3 px-5 py-4 transition-colors hover:bg-[#f3faf7] focus-visible:bg-[#f3faf7] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ss-ocean)]"
+        class="group flex min-h-[44px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5 transition-colors hover:bg-[#f3faf7] focus-visible:bg-[#f3faf7] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ss-ocean)]"
         href={routes["pusat-ai"] + "/" + item.id}
         onclick={(event) => follow(event, onNavigate)}
       >
-        <span class="min-w-0">
-          <span class="flex flex-wrap items-center gap-2">
+        <span class="min-w-0 flex-1 basis-[200px]">
+          <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span class="font-mono text-xs font-bold text-[var(--ss-ocean)]">{caseCode(item.id)}</span>
-            <span class="font-semibold text-[var(--ss-coastal)]">{item.title}</span>
+            <span class="font-semibold text-[var(--ss-coastal)] break-words">{item.tripSummary}</span>
           </span>
-          <small class="mt-0.5 block font-normal text-[var(--ss-muted)] tabular-nums">
-            {item.tripCount} Trip · Dibuat {item.dateLabel}
+          <small class="mt-1 block text-xs font-normal text-[var(--ss-muted)] tabular-nums break-words">
+            {#if item.nextDepartureLabel}
+              Berangkat terdekat {item.nextDepartureLabel} ·
+            {/if}
+            {item.triggerLabel} · Pemicu terakhir {item.lastTriggerLabel}
           </small>
         </span>
-        <span class="flex items-center gap-2">
+        <span class="flex shrink-0 items-center gap-2">
           <Badge tone={caseStatusTone(item.status)} glyph={caseStatusGlyph(item.status)}>{caseStatusLabel(item.status)}</Badge>
           <DashboardIcon name="chevron-right" size={16} class="text-[var(--ss-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--ss-ocean)]" />
         </span>

@@ -11,7 +11,7 @@
   import type { TraceStep } from "../../lib/types/cases";
   import { ApiError } from "../../lib/api/client";
   import type { UserRole } from "../../lib/api/auth";
-  import { nextCaseStep } from "../../lib/approval";
+  import { formatAffectedReasons, nextCaseStep, tripHeading } from "../../lib/approval";
   import { follow, routes } from "../../lib/config/navigation";
 
   let { caseId, role, onNavigate, onOpenApproval }: {
@@ -36,6 +36,18 @@
   );
   const nextStep = $derived(
     detail && effectiveStatus ? nextCaseStep(role, { ...detail, status: effectiveStatus }) : null,
+  );
+  const tripCards = $derived(
+    (detail?.trips ?? []).map((trip, i) => ({
+      trip,
+      hasRouteName: Boolean(trip.route_name?.trim()),
+      heading: tripHeading(trip, i),
+      destinationList: (trip.destinations ?? [])
+        .map((dest) => dest.name.trim())
+        .filter(Boolean)
+        .join(" → "),
+      affectedReasons: formatAffectedReasons(trip),
+    })),
   );
 
   $effect(() => {
@@ -138,10 +150,31 @@
     </div>
   {/if}
 
-  {#each detail.trips as trip, i (trip.trip_id)}
+  {#each tripCards as { trip, hasRouteName, heading, destinationList, affectedReasons } (trip.trip_id)}
     <Card>
-      <h2 class="font-semibold">Trip #{i + 1}</h2>
-      <p class="text-sm text-[var(--ss-muted)]">Berangkat {formatWib(trip.departure_at)}</p>
+      <div class="min-w-0">
+        {#if hasRouteName}
+          <p class="text-xs font-semibold text-[var(--ss-muted)]">Rute</p>
+        {/if}
+        <h2 class="text-base font-semibold text-[var(--ss-coastal)] break-words">{heading}</h2>
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ss-muted)]">
+          {#if hasRouteName && destinationList}
+            <span class="break-words">Destinasi: <strong class="font-medium text-[var(--ss-coastal)]">{destinationList}</strong></span>
+          {/if}
+          {#if trip.vessel_name}
+            <span class="break-words">Kapal: <strong class="font-medium text-[var(--ss-coastal)]">{trip.vessel_name}</strong></span>
+          {/if}
+          {#if typeof trip.participant_count === "number"}
+            <span class="tabular-nums"><strong class="font-medium text-[var(--ss-coastal)]">{trip.participant_count}</strong> Peserta</span>
+          {/if}
+          <span class="tabular-nums">Berangkat {formatWib(trip.departure_at)}</span>
+        </div>
+        {#if affectedReasons.length > 0}
+          <p class="mt-2.5 rounded-[var(--ss-radius-control)] border border-[#f5dfa6] bg-[#fffbeb] px-3 py-2 text-xs leading-relaxed text-[#92400e] break-words">
+            <strong class="font-semibold">Alasan terdampak:</strong> {affectedReasons.join(" · ")}
+          </p>
+        {/if}
+      </div>
       {#if trip.options.length === 0}
         <p class="mt-3 text-sm">
           {redraftSince
@@ -149,7 +182,7 @@
             : "Belum ada Opsi Trip."}
         </p>
       {:else}
-        <div class="mt-3 grid gap-3">
+        <div class="mt-3 grid grid-cols-1 gap-3">
           {#each trip.options as option (option.id)}
             <TripOptionCard {option} chosen={trip.decision === option.id} />
           {/each}

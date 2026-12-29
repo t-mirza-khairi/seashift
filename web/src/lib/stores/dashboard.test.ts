@@ -115,4 +115,37 @@ describe("buildSearchEntries untuk Kasus", () => {
       "/dashboard/kasus/3f2b9c1e-8a4d-4f6e-9b2a-1c7d5e8f61e5",
     );
   });
+
+  it("buildCaseRows meneruskan nama Trip, keberangkatan terdekat, dan waktu Pemicu terakhir", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    try {
+      responses["/api/vessels"] = [];
+      responses["/api/destinations"] = [];
+      responses["/api/routes"] = [];
+      responses["/api/trips"] = [];
+      responses["/api/cases"] = [
+        {
+          id: "3f2b9c1e-8a4d-4f6e-9b2a-1c7d5e8f61e5",
+          status: "submitted",
+          trigger_kind: "bmkg_warning",
+          trip_count: 3,
+          trip_names: ["Snorkeling Rubiah", "Diving Rondo", "Sabang Explorer"],
+          next_departure_at: "2027-01-08T01:00:00Z",
+          last_trigger_at: "2027-01-07T04:15:00Z",
+          created_at: "2027-01-06T03:00:00Z",
+        },
+      ];
+
+      const dashboard = createDashboardResource();
+      await dashboard.load();
+      const [row] = dashboard.buildCaseRows();
+
+      expect(row.tripNames).toEqual(["Snorkeling Rubiah", "Diving Rondo", "Sabang Explorer"]);
+      expect(row.nextDepartureLabel).toBe("8 Jan, 08.00 WIB");
+      expect(row.lastTriggerLabel).toBe("11.15 WIB");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

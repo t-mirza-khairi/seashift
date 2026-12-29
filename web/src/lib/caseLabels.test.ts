@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caseCode, caseIdFromPath, caseStatusLabel, caseStatusTone, isUuid, triggerKindLabel, tripOptionKindLabel } from "./caseLabels";
+import { caseCode, caseIdFromPath, caseStatusLabel, caseStatusTone, isUuid, summarizeCaseTrips, triggerKindLabel, tripOptionKindLabel } from "./caseLabels";
 import type { CaseStatus } from "./types/cases";
 
 describe("isUuid", () => {
@@ -81,5 +81,35 @@ describe("caseCode", () => {
     expect(caseCode("")).toBe("KAS-—");
     expect(caseCode("   ")).toBe("KAS-—");
     expect(caseCode("KAS-")).toBe("KAS-—");
+  });
+});
+
+describe("summarizeCaseTrips", () => {
+  it("menampilkan satu atau dua nama Trip tanpa ringkasan tambahan", () => {
+    expect(summarizeCaseTrips(["Snorkeling Rubiah"], 1)).toBe("Snorkeling Rubiah");
+    expect(summarizeCaseTrips(["Snorkeling Rubiah", "Diving Pulau Rondo"], 2)).toBe(
+      "Snorkeling Rubiah, Diving Pulau Rondo",
+    );
+  });
+
+  it("meringkas Trip ketiga dan seterusnya menjadi +N Trip", () => {
+    expect(
+      summarizeCaseTrips(
+        ["Snorkeling Rubiah", "Diving Pulau Rondo", "Sabang Explorer", "Jelajah Iboih"],
+        4,
+      ),
+    ).toBe("Snorkeling Rubiah, Diving Pulau Rondo, +2 Trip");
+  });
+
+  it("tetap mempertahankan nama Rute yang berulang untuk Trip berbeda", () => {
+    expect(
+      summarizeCaseTrips(["Snorkeling Rubiah", "Snorkeling Rubiah", "Diving Pulau Rondo"], 3),
+    ).toBe("Snorkeling Rubiah, Snorkeling Rubiah, +1 Trip");
+  });
+
+  it("menangani Kasus tanpa Trip aktif dan fallback bila daftar nama belum tersedia", () => {
+    expect(summarizeCaseTrips([], 0)).toBe("Belum ada Trip aktif");
+    expect(summarizeCaseTrips(undefined, 2)).toBe("2 Trip");
+    expect(summarizeCaseTrips(["  ", ""], 1)).toBe("1 Trip");
   });
 });

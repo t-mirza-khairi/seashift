@@ -15,6 +15,9 @@ export type TripRow = {
 
 export type CaseSummary = CaseItem & {
   status: "draft" | "submitted" | "approved" | "awaiting_responses" | "done" | "rejected" | "needs_manual_handling";
+  tripNames?: string[];
+  nextDepartureLabel?: string | null;
+  lastTriggerLabel?: string;
 };
 
 export type TraceRow = {
