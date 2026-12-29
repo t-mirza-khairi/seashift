@@ -209,7 +209,12 @@ fn to_openai_message(msg: &LlmMessage) -> Value {
 }
 
 #[derive(Deserialize)]
-struct ChatCompletion { choices: Vec<Choice>}
+struct ChatCompletion { choices: Vec<Choice>, usage: Option<Usage>}
+
+// default: penyedia yang tidak mengirim salah satu angka tidak boleh menggagalkan balasan agen.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Usage {prompt_tokens: u64, completion_tokens: u64}
 
 #[derive(Deserialize)]
 struct Choice {message: RawMessage}
@@ -242,6 +247,9 @@ impl LlmClient for DeepSeekClient {
             return Err(format!("LLM menjawab {}", res.status()))
         }
         let parsed: ChatCompletion = res.json().await.map_err(|e| format!("response LLM tidak terbaca: {e}"))?;
+        if let Some(u) = &parsed.usage {
+            println!("token LLM: model={} masuk={} keluar={}", self.model, u.prompt_tokens, u.completion_tokens);
+        }
         let msg = parsed.choices.into_iter().next().ok_or("response LLM kosong")?.message;
         let mut tool_calls = Vec::new();
         for tc in msg.tool_calls.unwrap_or_default() {
