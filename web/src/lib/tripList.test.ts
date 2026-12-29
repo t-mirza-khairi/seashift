@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "./api/client";
-import { loadActiveCases, loadParticipantCounts } from "./tripList";
+import { formatTripDate, formatTripTime, loadActiveCases, loadParticipantCounts, matchesTripSearch } from "./tripList";
 
 const { responses } = vi.hoisted(() => ({ responses: {} as Record<string, unknown> }));
 
@@ -51,4 +51,26 @@ it("membedakan nol Peserta dari jumlah yang gagal dimuat", async () => {
   responses["/api/trips/t3/participants"] = new ApiError(500, "internal", "gagal");
 
   expect(await loadParticipantCounts(["t1", "t2", "t3"])).toEqual({ t1: 2, t2: 0 });
+});
+
+it("menulis waktu berangkat dalam WIB dan menahan tanggal rusak", () => {
+  expect(formatTripDate("2026-12-31T01:00:00Z")).toBe("Kam, 31 Des 2026");
+  expect(formatTripTime("2026-12-31T01:00:00Z")).toBe("08.00 WIB");
+  expect(formatTripDate("rusak")).toBe("—");
+});
+
+it.each([
+  ["", true],
+  ["iboih", true],
+  ["31 Des", true],
+  ["31 desember 2026", true],
+  ["31 des 2026", true],
+  ["kamis 31", true],
+  ["Kam, 31 Des", true],
+  ["08.00", true],
+  // Awal kata, supaya "1 Des" tidak ikut menampilkan 31 Des.
+  ["1 Des", false],
+  ["30 Des", false],
+])("mencari Trip dengan %j", (query, expected) => {
+  expect(matchesTripSearch(query, ["Pantai Iboih", "KM Iboih Ceria"], "2026-12-31T01:00:00Z")).toBe(expected);
 });

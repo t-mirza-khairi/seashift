@@ -10,7 +10,7 @@
   import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { follow, routes } from "../../lib/config/navigation";
   import { formatRupiah, formatWib } from "../../lib/format";
-  import { loadActiveCases, loadParticipantCounts, type ActiveCase } from "../../lib/tripList";
+  import { formatTripDate, formatTripTime, loadActiveCases, loadParticipantCounts, matchesTripSearch, type ActiveCase } from "../../lib/tripList";
   import {
     createTrip,
     deleteTrip,
@@ -67,11 +67,14 @@
   // Filter, pencarian, dan dialog, dipakai di mobile dan desktop.
   let searchQuery = $state("");
   let statusFilter = $state<"all" | TripStatus>("all");
+  let caseOnly = $state(false);
   let tripModalOpen = $state(false);
   let csvModalOpen = $state(false);
 
   const routeMap = $derived(new Map(routesList.map((r) => [r.id, r])));
   const vesselMap = $derived(new Map(vessels.map((v) => [v.id, v])));
+
+  const editingTrip = $derived(trips.find((t) => t.id === editingId));
 
   const scheduledCount = $derived.by(() => {
     const now = Date.now();
@@ -83,45 +86,16 @@
     return trips.filter((t) => t.status === "scheduled" && Date.parse(t.departure_at) < now).length;
   });
 
-  const filteredTrips = $derived.by(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return trips.filter((trip) => {
-      if (statusFilter !== "all" && trip.status !== statusFilter) return false;
-      if (!q) return true;
-      return routeName(trip).toLowerCase().includes(q) || vesselName(trip).toLowerCase().includes(q);
-    });
-  });
+  const inCaseCount = $derived(trips.filter((t) => activeCases[t.id]).length);
 
-  const mobileDateFmt = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-
-  const mobileTimeFmt = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-
-  function formatMobileDate(iso: string): string {
-    const ms = Date.parse(iso);
-    if (Number.isNaN(ms)) return "—";
-    return mobileDateFmt.format(new Date(ms)).replace(/[\u00A0\u202F]/g, " ");
-  }
-
-  function formatMobileTime(iso: string): string {
-    const ms = Date.parse(iso);
-    if (Number.isNaN(ms)) return "—";
-    const clock = mobileTimeFmt
-      .format(new Date(ms))
-      .replace(/[\u00A0\u202F]/g, " ")
-      .replace(":", ".");
-    return `${clock} WIB`;
-  }
+  const filteredTrips = $derived(
+    trips.filter(
+      (trip) =>
+        (statusFilter === "all" || trip.status === statusFilter) &&
+        (!caseOnly || activeCases[trip.id]) &&
+        matchesTripSearch(searchQuery, [routeName(trip), vesselName(trip)], trip.departure_at),
+    ),
+  );
 
   function routeName(trip: Trip): string {
     return routeMap.get(trip.route_id)?.name ?? trip.route_id.slice(0, 8);
@@ -137,7 +111,8 @@
   }
 
   function participantLabel(trip: Trip): string {
-    return `${participantCounts[trip.id] ?? "—"} Peserta`;
+    const capacity = vesselMap.get(trip.vessel_id)?.capacity;
+    return `${participantCounts[trip.id] ?? "—"}${capacity === undefined ? "" : `/${capacity}`} Peserta`;
   }
 
   // Peserta dan Kasus merujuk Trip lewat foreign key, jadi server menolak penghapusannya.
@@ -209,8 +184,6 @@
       routesList = r;
       vessels = v;
       loadRelated(t.map((trip) => trip.id), signal);
-      if (!routeId && r.length > 0) routeId = r[0].id;
-      if (!vesselId && v.length > 0) vesselId = v[0].id;
     } catch (err) {
       if (err instanceof ApiError && err.code === "aborted") return;
       listError = err instanceof ApiError ? err.message : "Gagal memuat daftar Trip.";
@@ -241,8 +214,8 @@
 
   function resetForm() {
     editingId = null;
-    routeId = routesList[0]?.id ?? "";
-    vesselId = vessels[0]?.id ?? "";
+    routeId = "";
+    vesselId = "";
     departureLocal = "";
     vendorCosts = [];
     formError = "";
@@ -284,11 +257,6 @@
     if (!live || saving) return;
 
     formError = "";
-    if (!routeId || !vesselId) {
-      formError = "Trip butuh Rute dan Kapal. Tambahkan dulu di halaman Rute dan Kapal.";
-      return;
-    }
-
     saving = true;
     feedback = "";
     const payload = {
@@ -371,23 +339,13 @@
   {/if}
 {/snippet}
 
-{#snippet tripLink(trip: Trip)}
-  <a
-    href={`${routes["daftar-trip"]}/${trip.id}`}
-    onclick={(event) => follow(event, (path) => onNavigate?.(path))}
-    class="underline-offset-4 hover:text-[var(--ss-ocean)] hover:underline"
-  >
-    {routeName(trip)}
-  </a>
-{/snippet}
-
 {#snippet caseBadge(trip: Trip, activeCase: ActiveCase | undefined)}
   {#if activeCase}
     <a
       href={`${routes["pusat-ai"]}/${activeCase.id}`}
       onclick={(event) => follow(event, (path) => onNavigate?.(path))}
       aria-label={`Kasus: ${caseStatusLabel(activeCase.status)}. Buka Kasus untuk ${tripLabel(trip)}`}
-      class="inline-flex rounded-full py-1"
+      class="inline-flex min-h-[44px] items-center rounded-full md:min-h-0 md:py-1"
     >
       <Badge tone={caseStatusTone(activeCase.status)} glyph={caseStatusGlyph(activeCase.status)}>
         Kasus: {caseStatusLabel(activeCase.status)}
@@ -397,8 +355,8 @@
 {/snippet}
 
 {#snippet filters()}
-  <div class="flex items-center gap-2.5">
-    <div class="relative min-w-0 flex-1">
+  <div class="flex flex-wrap items-center gap-2.5 md:flex-nowrap">
+    <div class="relative min-w-0 basis-full md:flex-1 md:basis-auto">
       <Icon
         name="search"
         size={17}
@@ -407,17 +365,17 @@
       <input
         type="search"
         bind:value={searchQuery}
-        placeholder="Cari rute atau kapal"
-        aria-label="Cari rute atau kapal"
-        class="min-h-[44px] w-full rounded-[13px] border border-[var(--ss-line)] bg-white pr-3 pl-10 text-[13.5px] text-[var(--ss-coastal)] placeholder:text-[var(--ss-muted)]/75 focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+        placeholder="Cari rute, kapal, atau tanggal"
+        aria-label="Cari rute, kapal, atau tanggal"
+        class="min-h-[44px] w-full rounded-[13px] border border-[var(--ss-line)] bg-white pr-3 pl-10 text-[13.5px] text-[var(--ss-coastal)] placeholder:text-[var(--ss-muted)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
       />
     </div>
 
-    <div class="relative shrink-0">
+    <div class="relative flex-auto md:flex-none">
       <select
         bind:value={statusFilter}
         aria-label="Filter status trip"
-        class="min-h-[44px] appearance-none rounded-[13px] border border-[var(--ss-line)] bg-white py-2 pr-8 pl-3.5 text-[13.5px] font-bold text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
+        class="min-h-[44px] w-full appearance-none whitespace-nowrap rounded-[13px] border border-[var(--ss-line)] bg-white py-2 pr-8 pl-3.5 text-[13.5px] leading-[26px] font-bold text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none focus:ring-4 focus:ring-[#48A9A6]/20"
       >
         <option value="all">Semua status</option>
         <option value="scheduled">Terjadwal</option>
@@ -430,11 +388,26 @@
         class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--ss-coastal)]"
       />
     </div>
+
+    <button
+      type="button"
+      aria-pressed={caseOnly}
+      onclick={() => (caseOnly = !caseOnly)}
+      class={[
+        "inline-flex min-h-[44px] flex-auto cursor-pointer items-center justify-center gap-1.5 rounded-[13px] border px-3.5 text-[13.5px] font-bold whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#48A9A6]/40 md:flex-none",
+        caseOnly
+          ? "border-[var(--ss-ocean)] bg-[var(--ss-ocean)] text-white"
+          : "border-[var(--ss-line)] bg-white text-[var(--ss-coastal)]",
+      ]}
+    >
+      {#if caseOnly}<Icon name="check" size={15} />{/if}
+      Kasus aktif{inCaseCount > 0 ? ` (${inCaseCount})` : ""}
+    </button>
   </div>
 {/snippet}
 
 <!-- ======================== TAMPILAN MOBILE (< 768px) ======================== -->
-<div class="flex flex-col gap-5 md:hidden">
+<div class="flex flex-col gap-3 md:hidden">
   {#if !live}
     <div class="flex items-center justify-between gap-3 rounded-2xl border border-[var(--ss-line)] bg-white p-3.5 shadow-[var(--ss-shadow-control)]">
       <div class="min-w-0">
@@ -449,111 +422,32 @@
     </div>
   {/if}
 
-  <!-- Hero Banner -->
-  <section
-    class="relative overflow-hidden rounded-[22px] bg-[#0f3949] px-5 py-6 text-white shadow-[0_14px_32px_-12px_#123b4a55]"
-    aria-label="Ringkasan Daftar Trip"
-  >
-    <img
-      src="/images/hero-kapal-cepat.jpg"
-      alt=""
-      aria-hidden="true"
-      class="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-55"
-    />
-    <div
-      aria-hidden="true"
-      class="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,#0c3140_0%,#0f3d4f_44%,rgba(14,57,73,0.68)_72%,rgba(14,57,73,0.35)_100%)]"
-    ></div>
-
-    <div class="relative z-10">
-      <div class="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.09em] text-[#f4c27a] uppercase">
-        <Icon name="compass" size={14} class="text-[#f4c27a]" />
-        <span>Operasional Penyeberangan</span>
-      </div>
-
-      <h1 class="mt-2.5 text-[28px] leading-[1.15] font-extrabold tracking-[-0.025em] text-white">
-        Daftar Trip
-      </h1>
-      <p class="mt-2 max-w-[235px] text-[13.5px] leading-relaxed text-white/85">
-        Kelola jadwal kapal dan peserta penyeberangan.
-      </p>
-
-      <div class="mt-5 grid grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onclick={openCreateModal}
-          disabled={loading}
-          class="disabled:opacity-60 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[13px] bg-[#f8bc5e] px-3.5 py-2.5 text-[13.5px] font-bold text-[#123b4a] shadow-[0_6px_16px_rgba(0,0,0,0.2)] transition active:scale-[0.98]"
-        >
-          <Icon name="plus" size={16} />
-          <span>Tambah Trip</span>
-        </button>
-
-        <button
-          type="button"
-          onclick={() => (csvModalOpen = true)}
-          class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[13px] border border-white/40 bg-[#123b4a]/65 px-3.5 py-2.5 text-[13.5px] font-semibold text-white backdrop-blur-[2px] transition active:scale-[0.98]"
-        >
-          <Icon name="upload" size={16} />
-          <span>Impor CSV</span>
-        </button>
-      </div>
-    </div>
-  </section>
-
-  <!-- 3 Kartu Statistik -->
-  <section class="grid grid-cols-3 gap-2.5" aria-label="Ringkasan jumlah trip">
-    <div class="rounded-[18px] border border-[var(--ss-line)] bg-white p-3.5 shadow-[var(--ss-shadow-control)]">
-      <span class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#edf3f5] text-[var(--ss-coastal)]">
-        <Icon name="ship" size={18} />
-      </span>
-      <p class="mt-3 text-[24px] leading-none font-extrabold tracking-[-0.02em] text-[var(--ss-coastal)]">
-        {trips.length}
-      </p>
-      <p class="mt-1.5 text-[12px] font-medium text-[var(--ss-muted)]">Total trip</p>
-    </div>
-
-    <div class="rounded-[18px] border border-[var(--ss-line)] bg-white p-3.5 shadow-[var(--ss-shadow-control)]">
-      <span class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#fcf0e2] text-[#a8621d]">
-        <Icon name="calendar" size={18} />
-      </span>
-      <p class="mt-3 text-[24px] leading-none font-extrabold tracking-[-0.02em] text-[var(--ss-coastal)]">
-        {scheduledCount}
-      </p>
-      <p class="mt-1.5 text-[12px] font-medium text-[var(--ss-muted)]">Terjadwal</p>
-    </div>
-
-    <div class="rounded-[18px] border border-[var(--ss-line)] bg-white p-3.5 shadow-[var(--ss-shadow-control)]">
-      <span class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#e8f5ec] text-[#27845a]">
-        <Icon name="check" size={18} />
-      </span>
-      <p class="mt-3 text-[24px] leading-none font-extrabold tracking-[-0.02em] text-[var(--ss-coastal)]">
-        {completedCount}
-      </p>
-      <p class="mt-1.5 text-[12px] font-medium text-[var(--ss-muted)]">Selesai</p>
-    </div>
-  </section>
+  <div class="grid grid-cols-2 gap-2.5">
+    <Button onclick={openCreateModal} disabled={loading} class="min-h-[44px]">
+      <Icon name="plus" size={16} />Tambah Trip
+    </Button>
+    <Button variant="secondary" onclick={() => (csvModalOpen = true)} class="min-h-[44px]">
+      <Icon name="upload" size={16} />Impor CSV
+    </Button>
+  </div>
 
   {@render messages()}
 
   <!-- Jadwal Keberangkatan -->
-  <section class="space-y-3.5" aria-labelledby="mobile-schedule-heading">
-    <div class="flex items-start justify-between gap-3">
-      <div>
-        <h2 id="mobile-schedule-heading" class="text-[22px] leading-tight font-extrabold tracking-[-0.02em] text-[var(--ss-coastal)]">
+  <section class="space-y-2.5" aria-labelledby="mobile-schedule-heading">
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h2 id="mobile-schedule-heading" class="text-[17px] leading-snug font-bold tracking-[-0.01em] text-[var(--ss-coastal)]">
           Jadwal Keberangkatan
         </h2>
-        <p class="mt-1 text-[13px] text-[var(--ss-muted)]">Semua waktu ditampilkan dalam WIB.</p>
+        <p class="text-[12.5px] text-[var(--ss-muted)]">
+          {#if live && !loading}{trips.length} Trip · {scheduledCount} terjadwal · {completedCount} selesai{:else}Semua waktu dalam WIB{/if}
+        </p>
       </div>
       {#if live}
-        <button
-          type="button"
-          onclick={reload}
-          disabled={loading}
-          class="mt-0.5 shrink-0 rounded-xl border border-[var(--ss-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--ss-coastal)] shadow-[var(--ss-shadow-control)] disabled:opacity-60"
-        >
+        <Button variant="secondary" onclick={reload} disabled={loading} class="min-h-[44px] shrink-0">
           {loading ? "Memuat..." : "Muat ulang"}
-        </button>
+        </Button>
       {/if}
     </div>
 
@@ -579,7 +473,7 @@
     {:else if filteredTrips.length === 0}
       <div class="rounded-[18px] border border-[var(--ss-line)] bg-white p-5 text-center">
         <p class="text-sm font-semibold text-[var(--ss-coastal)]">Tidak ada Trip yang cocok</p>
-        <p class="mt-1 text-xs text-[var(--ss-muted)]">Coba ubah kata kunci pencarian atau filter status.</p>
+        <p class="mt-1 text-xs text-[var(--ss-muted)]">Coba ubah kata kunci atau filternya.</p>
       </div>
     {:else}
       <div class="space-y-3">
@@ -590,14 +484,17 @@
                 <span class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#eef3f5] text-[var(--ss-coastal)]">
                   <Icon name="ship" size={20} />
                 </span>
-                <div class="min-w-0">
-                  <h3 class="truncate text-[15px] leading-snug font-bold text-[var(--ss-coastal)]">
-                    {@render tripLink(trip)}
-                  </h3>
-                  <p class="mt-0.5 truncate text-[13px] text-[var(--ss-muted)]">
-                    {vesselName(trip)}
-                  </p>
-                </div>
+                <h3 class="min-w-0">
+                  <!-- Nama Kapal ikut di dalam tautan, supaya area sentuhnya 44 px. -->
+                  <a
+                    href={`${routes["daftar-trip"]}/${trip.id}`}
+                    onclick={(event) => follow(event, (path) => onNavigate?.(path))}
+                    class="flex min-h-[44px] flex-col justify-center"
+                  >
+                    <span class="truncate text-[15px] leading-snug font-bold text-[var(--ss-coastal)]">{routeName(trip)}</span>
+                    <span class="truncate text-[13px] text-[var(--ss-muted)]">{vesselName(trip)}</span>
+                  </a>
+                </h3>
               </div>
 
               <span class={["inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold", mobileStatusClasses(trip.status).pill]}>
@@ -607,20 +504,20 @@
             </div>
 
             {#if activeCases[trip.id]}
-              <div class="mt-2.5">{@render caseBadge(trip, activeCases[trip.id])}</div>
+              <div class="-mb-2 mt-1">{@render caseBadge(trip, activeCases[trip.id])}</div>
             {/if}
 
-            <div class="my-3.5 border-t border-[#edf2f4]"></div>
+            <div class="my-3 border-t border-[#edf2f4]"></div>
 
             <div class="flex items-start justify-between gap-3">
               <div class="flex items-start gap-2.5">
                 <Icon name="calendar" size={16} class="mt-0.5 text-[var(--ss-muted)]" />
                 <div>
                   <p class="text-[13.5px] leading-snug font-bold text-[var(--ss-coastal)]">
-                    {formatMobileDate(trip.departure_at)}
+                    {formatTripDate(trip.departure_at)}
                   </p>
                   <p class="mt-0.5 text-[12.5px] text-[var(--ss-muted)]">
-                    {formatMobileTime(trip.departure_at)}
+                    {formatTripTime(trip.departure_at)}
                   </p>
                 </div>
               </div>
@@ -637,13 +534,13 @@
               </div>
             </div>
 
-            <div class="mt-3.5 flex items-center gap-2 border-t border-[#f0f4f5] pt-3">
+            <div class="mt-3 flex items-center gap-2 border-t border-[#f0f4f5] pt-3">
               {#if onOpenParticipants}
                 <button
                   type="button"
                   onclick={() => onOpenParticipants(trip.id)}
                   aria-label={`${participantLabel(trip)}, buka daftar Peserta ${tripLabel(trip)}`}
-                  class="min-h-[36px] flex-1 rounded-[10px] bg-[#e9f5f2] px-3 py-1.5 text-xs font-semibold text-[var(--ss-ocean)] transition active:scale-[0.98]"
+                  class="min-h-[44px] flex-1 rounded-[10px] bg-[#e9f5f2] px-3 py-1.5 text-xs font-semibold text-[var(--ss-ocean)] transition active:scale-[0.98]"
                 >
                   {participantLabel(trip)}
                 </button>
@@ -654,7 +551,7 @@
                 type="button"
                 onclick={() => openEditModal(trip)}
                 aria-label={`Ubah ${tripLabel(trip)}`}
-                class="min-h-[36px] flex-1 rounded-[10px] border border-[var(--ss-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--ss-coastal)] transition active:scale-[0.98]"
+                class="min-h-[44px] flex-1 rounded-[10px] border border-[var(--ss-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--ss-coastal)] transition active:scale-[0.98]"
               >
                 Ubah
               </button>
@@ -663,7 +560,7 @@
                 disabled={deletingId !== null}
                 onclick={() => (pendingDelete = trip)}
                 aria-label={`Hapus ${tripLabel(trip)}`}
-                class="min-h-[36px] rounded-[10px] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
+                class="min-h-[44px] rounded-[10px] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
               >
                 Hapus
               </button>
@@ -679,6 +576,11 @@
 <TripFormDialog
   open={tripModalOpen}
   editing={editingId !== null}
+  subject={editingTrip
+    ? `${routeName(editingTrip)} · ${formatTripDate(editingTrip.departure_at)}, ${formatTripTime(editingTrip.departure_at)}`
+    : ""}
+  activeCase={editingTrip && activeCases[editingTrip.id]}
+  participantCount={editingTrip && participantCounts[editingTrip.id]}
   {live}
   {saving}
   {formError}
@@ -688,6 +590,7 @@
   bind:vesselId
   bind:departureLocal
   bind:vendorCosts
+  {onNavigate}
   onClose={closeTripModal}
   onCancel={cancelTripForm}
   onSubmit={handleSubmit}
@@ -758,7 +661,7 @@
       </div>
     </div>
 
-    <div class="mt-4 max-w-xl">{@render filters()}</div>
+    <div class="mt-4 max-w-2xl">{@render filters()}</div>
 
     {#if !live}
       <p class="mt-4 text-sm text-[var(--ss-muted)]">Daftar Trip dari server akan tampil setelah Anda masuk.</p>
@@ -767,7 +670,7 @@
     {:else if trips.length === 0}
       <p class="mt-4 text-sm text-[var(--ss-muted)]">Belum ada Trip. Pakai Tambah Trip atau Impor CSV untuk mulai.</p>
     {:else if filteredTrips.length === 0}
-      <p class="mt-4 text-sm text-[var(--ss-muted)]">Tidak ada Trip yang cocok. Ubah kata kunci atau filter status.</p>
+      <p class="mt-4 text-sm text-[var(--ss-muted)]">Tidak ada Trip yang cocok. Ubah kata kunci atau filternya.</p>
     {:else}
       <div class="mt-4 overflow-x-auto">
         <table class="w-full text-left text-sm" aria-label="Jadwal keberangkatan Trip">
@@ -785,7 +688,13 @@
             {#each filteredTrips as trip (trip.id)}
               <tr>
                 <td class="py-3 pr-4">
-                  <div class="font-semibold text-[var(--ss-coastal)]">{@render tripLink(trip)}</div>
+                  <a
+                    href={`${routes["daftar-trip"]}/${trip.id}`}
+                    onclick={(event) => follow(event, (path) => onNavigate?.(path))}
+                    class="font-semibold text-[var(--ss-coastal)] underline-offset-4 hover:text-[var(--ss-ocean)] hover:underline"
+                  >
+                    {routeName(trip)}
+                  </a>
                   <div class="text-xs text-[var(--ss-muted)]">{vesselName(trip)}</div>
                 </td>
                 <td class="py-3 pr-4 whitespace-nowrap text-[var(--ss-coastal)]">{formatWib(trip.departure_at)}</td>
