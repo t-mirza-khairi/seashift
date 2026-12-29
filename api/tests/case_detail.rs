@@ -347,3 +347,132 @@ async fn sailing_notice_reasons_name_closed_destination_and_vessel_type(pool: Pg
         ])
     );
 }
+
+async fn list(pool: &PgPool, cookie: &str) -> Vec<Value> {
+    let res = call(pool, "GET", "/api/cases", cookie, Value::Null).await;
+    assert_eq!(res.status, StatusCode::OK);
+    res.body.as_array().unwrap().clone()
+}
+
+fn time(value: &Value) -> DateTime<Utc> {
+    value.as_str().unwrap().parse().unwrap()
+}
+
+async fn departure(pool: &PgPool, trip_id: Uuid) -> DateTime<Utc> {
+    sqlx::query_scalar("SELECT departure_at FROM trips WHERE id = $1")
+        .bind(trip_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Menambah Trip dengan Kapal yang sama, `hours` jam dari sekarang.
+async fn add_trip(pool: &PgPool, fx: &Fixture, route_id: Uuid, hours: i32) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
+         VALUES ($1, $2, $3, now() + make_interval(hours => $4)) RETURNING id",
+    )
+    .bind(fx.operator_id)
+    .bind(route_id)
+    .bind(fx.vessel_id)
+    .bind(hours)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn list_has_active_trip_names_and_next_departure_per_operator(pool: PgPool) {
+    let weh = seed(&pool, "Weh", 3).await;
+    let asing = seed(&pool, "Asing", 1).await;
+    let pagi = add_route(&pool, weh.operator_id, "Rute Pagi", &weh.destination_ids).await;
+    let early = add_trip(&pool, &weh, pagi, 6).await;
+    let late = add_trip(&pool, &weh, weh.route_id, 30).await;
+    let case_id = simulate(&pool, weh.operator_id, "sedang", 2.5).await;
+    let foreign_case = simulate(&pool, asing.operator_id, "sedang", 2.5).await;
+
+    let cases = list(&pool, &weh.cookie).await;
+    assert_eq!(cases.len(), 1);
+    assert_eq!(cases[0]["id"], json!(case_id));
+    assert_eq!(cases[0]["trip_count"], 3);
+    assert_eq!(
+        cases[0]["trip_names"],
+        json!(["Rute Pagi", "Rute Weh", "Rute Weh"])
+    );
+    assert_eq!(
+        time(&cases[0]["next_departure_at"]),
+        departure(&pool, early).await
+    );
+
+    let foreign = list(&pool, &asing.cookie).await;
+    assert_eq!(foreign.len(), 1);
+    assert_eq!(foreign[0]["id"], json!(foreign_case));
+    assert_eq!(foreign[0]["trip_names"], json!(["Rute Asing"]));
+
+    // Trip nonaktif tidak dihitung, dan Rute baru di `trips` tidak mengganti nama asal.
+    sqlx::query("UPDATE case_trips SET active = false WHERE case_id = $1 AND trip_id = ANY($2)")
+        .bind(case_id)
+        .bind(vec![early, late])
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE trips SET route_id = $2 WHERE id = $1")
+        .bind(weh.trip_id)
+        .bind(pagi)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cases = list(&pool, &weh.cookie).await;
+    assert_eq!(cases[0]["trip_count"], 1);
+    assert_eq!(cases[0]["trip_names"], json!(["Rute Weh"]));
+    assert_eq!(
+        time(&cases[0]["next_departure_at"]),
+        departure(&pool, weh.trip_id).await
+    );
+}
+
+#[sqlx::test]
+async fn list_keeps_case_without_active_trips(pool: PgPool) {
+    let fx = seed(&pool, "Weh", 1).await;
+    let case_id = simulate(&pool, fx.operator_id, "sedang", 2.5).await;
+    sqlx::query("UPDATE case_trips SET active = false WHERE case_id = $1")
+        .bind(case_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let cases = list(&pool, &fx.cookie).await;
+    assert_eq!(cases.len(), 1);
+    assert_eq!(cases[0]["id"], json!(case_id));
+    assert_eq!(cases[0]["trip_count"], 0);
+    assert_eq!(cases[0]["trip_names"], json!([]));
+    assert_eq!(cases[0]["next_departure_at"], Value::Null);
+}
+
+#[sqlx::test]
+async fn list_last_trigger_moves_when_new_trigger_joins_same_case(pool: PgPool) {
+    let fx = seed(&pool, "Weh", 1).await;
+    let case_id = simulate(&pool, fx.operator_id, "sedang", 2.5).await;
+    // Mundurkan waktunya supaya simulasi kedua lolos batas satu per menit.
+    for table in ["triggers", "cases"] {
+        sqlx::query(&format!(
+            "UPDATE {table} SET created_at = created_at - interval '1 hour' WHERE operator_id = $1"
+        ))
+        .bind(fx.operator_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let before = list(&pool, &fx.cookie).await;
+
+    assert_eq!(
+        simulate(&pool, fx.operator_id, "tinggi", 3.5).await,
+        case_id
+    );
+
+    let after = list(&pool, &fx.cookie).await;
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["created_at"], before[0]["created_at"]);
+    let moved = time(&after[0]["last_trigger_at"]) - time(&before[0]["last_trigger_at"]);
+    assert!(moved >= TimeDelta::minutes(59), "{moved}");
+}
