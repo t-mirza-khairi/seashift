@@ -1,13 +1,20 @@
 import type { UserRole } from "./api/auth";
-import type {
-  ApproveCasePayload,
-  CaseDetail,
-  CaseStatus,
-  CaseTripDetail,
+import {
+  formatDateTimeId,
+  type ApproveCasePayload,
+  type CaseDetail,
+  type CaseStatus,
+  type CaseTripDetail,
+  type TripOption,
 } from "./api/cases";
 
 /** Batas karakter teks pesan & catatan penolakan, selaras dengan MAX_TEXT_CHARS di api/src/approval.rs. */
 export const MAX_APPROVAL_TEXT_CHARS = 1000;
+
+const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const DEFAULT_DEADLINE_HOURS = 24;
+const DEFAULT_BUFFER_BEFORE_DEPARTURE_HOURS = 2;
 
 /**
  * Kasus baru berstatus draft sebelum agen selesai.
@@ -29,12 +36,143 @@ export function canAdminSubmit(role: UserRole, status: CaseStatus): boolean {
   return role === "admin_ops" && status === "draft";
 }
 
+/**
+ * Inisialisasi pilihan keputusan dari detail Kasus.
+ * Hanya mengisi keputusan yang sudah tersimpan; tidak pernah otomatis memilih opsi pertama.
+ */
+export function initialSelectedDecisions(detail: CaseDetail): Record<string, string> {
+  const decisions: Record<string, string> = {};
+  for (const trip of detail.trips) {
+    if (trip.decision) {
+      decisions[trip.trip_id] = trip.decision;
+    }
+  }
+  return decisions;
+}
+
+/**
+ * Keberangkatan efektif untuk satu Opsi Trip, selaras dengan aturan #101:
+ * - postpone: jadwal baru (fallback ke jadwal semula bila kosong)
+ * - swap_vessel / reroute: jadwal semula
+ * - cancel: tidak membatasi Tenggat Jawaban
+ */
+export function effectiveDepartureForOption(
+  trip: CaseTripDetail,
+  option: TripOption,
+): string | null {
+  switch (option.kind) {
+    case "postpone":
+      return option.new_departure_at ?? trip.departure_at;
+    case "swap_vessel":
+    case "reroute":
+      return trip.departure_at;
+    case "cancel":
+      return null;
+  }
+}
+
+function pickEarliestIso(candidates: Array<string | null | undefined>): string | null {
+  let bestIso: string | null = null;
+  let bestMs = Number.POSITIVE_INFINITY;
+  for (const iso of candidates) {
+    if (!iso) continue;
+    const ms = Date.parse(iso);
+    if (!Number.isNaN(ms) && ms < bestMs) {
+      bestMs = ms;
+      bestIso = iso;
+    }
+  }
+  return bestIso;
+}
+
+/**
+ * Keberangkatan efektif paling dekat berdasarkan opsi yang dipilih Owner (atau keputusan tersimpan).
+ * Mengembalikan null bila tidak ada opsi pembatas (misalnya semua Trip dibatalkan atau belum dipilih).
+ */
+export function earliestEffectiveDeparture(
+  trips: CaseTripDetail[],
+  selectedDecisions: Record<string, string>,
+): string | null {
+  const candidates: Array<string | null> = [];
+  for (const trip of trips) {
+    const chosenId = selectedDecisions[trip.trip_id] ?? trip.decision;
+    if (!chosenId) continue;
+    const option = trip.options.find((opt) => opt.id === chosenId);
+    if (!option) continue;
+    candidates.push(effectiveDepartureForOption(trip, option));
+  }
+  return pickEarliestIso(candidates);
+}
+
+/**
+ * Keberangkatan efektif paling dekat untuk menghitung tenggat bawaan sebelum semua opsi dipilih:
+ * memakai opsi yang sudah dipilih bila ada, atau opsi non-batal paling dekat pada Trip yang belum dipilih.
+ */
+function earliestDefaultLimit(
+  trips: CaseTripDetail[],
+  selectedDecisions: Record<string, string>,
+): string | null {
+  const candidates: Array<string | null> = [];
+  for (const trip of trips) {
+    const chosenId = selectedDecisions[trip.trip_id] ?? trip.decision;
+    if (chosenId) {
+      const option = trip.options.find((opt) => opt.id === chosenId);
+      if (option) {
+        candidates.push(effectiveDepartureForOption(trip, option));
+      }
+      continue;
+    }
+    const tripPotential = pickEarliestIso(
+      trip.options.map((opt) => effectiveDepartureForOption(trip, opt)),
+    );
+    candidates.push(tripPotential);
+  }
+  return pickEarliestIso(candidates);
+}
+
 /** Format ISO/Date menjadi nilai input datetime-local (waktu lokal browser). */
 export function toDatetimeLocalValue(iso: string | null, now = new Date()): string {
-  const base = iso ? new Date(iso) : new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const base = iso ? new Date(iso) : new Date(now.getTime() + DEFAULT_DEADLINE_HOURS * HOUR_MS);
   if (Number.isNaN(base.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}T${pad(base.getHours())}:${pad(base.getMinutes())}`;
+}
+
+/**
+ * Hitung nilai awal input datetime-local untuk Tenggat Jawaban.
+ * Selalu di masa depan dan lebih awal dari keberangkatan efektif paling dekat bila ada.
+ */
+export function defaultResponseDeadline(
+  trips: CaseTripDetail[],
+  selectedDecisions: Record<string, string>,
+  savedDeadline: string | null = null,
+  now = new Date(),
+): string {
+  const limitIso = earliestDefaultLimit(trips, selectedDecisions);
+  const limitMs = limitIso ? Date.parse(limitIso) : Number.NaN;
+  const hasLimit = !Number.isNaN(limitMs);
+
+  if (savedDeadline && isFutureDeadline(savedDeadline, now)) {
+    const savedMs = Date.parse(savedDeadline);
+    if (!hasLimit || savedMs < limitMs) {
+      return toDatetimeLocalValue(savedDeadline, now);
+    }
+  }
+
+  let targetMs = now.getTime() + DEFAULT_DEADLINE_HOURS * HOUR_MS;
+  if (hasLimit && targetMs >= limitMs) {
+    const bufferedMs = limitMs - DEFAULT_BUFFER_BEFORE_DEPARTURE_HOURS * HOUR_MS;
+    if (bufferedMs > now.getTime()) {
+      targetMs = bufferedMs;
+    } else if (limitMs > now.getTime() + MINUTE_MS) {
+      const midMs = Math.floor((now.getTime() + limitMs) / 2 / MINUTE_MS) * MINUTE_MS;
+      targetMs = midMs > now.getTime() && midMs < limitMs ? midMs : limitMs - MINUTE_MS;
+    } else {
+      return "";
+    }
+  }
+
+  return toDatetimeLocalValue(new Date(targetMs).toISOString(), now);
 }
 
 /** Konversi nilai datetime-local ke ISO 8601 UTC untuk dikirim ke backend. */
@@ -50,6 +188,113 @@ export function isFutureDeadline(value: string, now = new Date()): boolean {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return false;
   return parsed.getTime() > now.getTime();
+}
+
+/**
+ * Validasi Tenggat Jawaban terhadap waktu sekarang dan keberangkatan efektif paling dekat.
+ * Mengembalikan pesan galat (dengan batas waktu dalam WIB) atau null bila valid.
+ */
+export function validateResponseDeadline(
+  value: string,
+  earliestDepartureIso: string | null,
+  now = new Date(),
+): string | null {
+  if (!value.trim()) {
+    return "Tenggat Jawaban wajib diisi.";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return "Format Tenggat Jawaban tidak valid.";
+  }
+  if (parsed.getTime() <= now.getTime()) {
+    return "Tenggat Jawaban harus di masa depan.";
+  }
+  if (earliestDepartureIso) {
+    const limitMs = Date.parse(earliestDepartureIso);
+    if (!Number.isNaN(limitMs) && parsed.getTime() >= limitMs) {
+      return `Tenggat Jawaban harus lebih awal dari keberangkatan efektif paling dekat (${formatDateTimeId(earliestDepartureIso)}).`;
+    }
+  }
+  return null;
+}
+
+/** Ringkasan rentang kas keluar lintas skenario Simulasi Kas untuk dialog konfirmasi. */
+export interface CashOutRange {
+  minOut: number;
+  mixedOut: number;
+  maxOut: number;
+}
+
+export function summarizeApprovalCashOut(
+  trips: CaseTripDetail[],
+  selectedDecisions: Record<string, string>,
+): CashOutRange {
+  let allJoinOut = 0;
+  let mixedOut = 0;
+  let allRefundOut = 0;
+
+  for (const trip of trips) {
+    const chosenId = selectedDecisions[trip.trip_id] ?? trip.decision;
+    if (!chosenId) continue;
+    const option = trip.options.find((opt) => opt.id === chosenId);
+    if (!option) continue;
+    allJoinOut += option.cash_simulation.all_join.out;
+    mixedOut += option.cash_simulation.mixed.out;
+    allRefundOut += option.cash_simulation.all_refund.out;
+  }
+
+  return {
+    minOut: Math.min(allJoinOut, mixedOut, allRefundOut),
+    mixedOut,
+    maxOut: Math.max(allJoinOut, mixedOut, allRefundOut),
+  };
+}
+
+/** Alasan tombol "Setujui Kasus" dinonaktifkan agar selalu terlihat jelas oleh Owner. */
+export function approveBlockReason(params: {
+  draftComplete: boolean;
+  totalTrips: number;
+  decidedCount: number;
+  deadlineError: string | null;
+  messageError: string | null;
+  submitting?: boolean;
+}): string | null {
+  if (params.submitting) return null;
+  if (!params.draftComplete) {
+    return "Draf Opsi Trip belum lengkap untuk semua Trip.";
+  }
+  if (params.totalTrips === 0) {
+    return "Belum ada Trip Terdampak pada Kasus ini.";
+  }
+  if (params.decidedCount < params.totalTrips) {
+    const remaining = params.totalTrips - params.decidedCount;
+    return `Pilih Keputusan Trip untuk ${remaining} Trip yang tersisa sebelum menyetujui.`;
+  }
+  if (params.deadlineError) {
+    return params.deadlineError;
+  }
+  if (params.messageError) {
+    return params.messageError;
+  }
+  return null;
+}
+
+/** Hitung badge menu Persetujuan di sidebar sesuai peran. */
+export function countPendingApprovals(
+  cases: ReadonlyArray<{ id: string; status: CaseStatus }>,
+  role: UserRole,
+  completeDraftIds: ReadonlySet<string>,
+): number {
+  return cases.filter((item) => {
+    if (role === "owner") {
+      return (
+        item.status === "submitted" ||
+        item.status === "needs_manual_handling" ||
+        (item.status === "draft" && completeDraftIds.has(item.id))
+      );
+    }
+    return item.status === "draft";
+  }).length;
 }
 
 /** Template pesan opsional; bila diisi, panjang setelah trim wajib 1..=1000 karakter. */

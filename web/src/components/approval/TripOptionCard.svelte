@@ -29,6 +29,14 @@
     onSelectOption?: (tripId: string, optionId: string) => void;
   } = $props();
 
+  function isSavedDecision(optionId: string): boolean {
+    return trip.decision === optionId;
+  }
+
+  function isOwnerChoice(optionId: string): boolean {
+    return canSelect && selectedOptionId === optionId;
+  }
+
   function optionBadgeTone(kind: TripOptionKind): "success" | "info" | "warning" | "danger" {
     switch (kind) {
       case "swap_vessel":
@@ -74,7 +82,8 @@
     <div class="space-y-3 p-5" role="radiogroup" aria-label="Pilihan Opsi Trip">
       {#each trip.options as option (option.id)}
         <div
-          class="rounded-[16px] border p-4 transition-colors {selectedOptionId === option.id
+          class="rounded-[16px] border p-4 transition-colors {isSavedDecision(option.id) ||
+          isOwnerChoice(option.id)
             ? 'border-[var(--ss-ocean)] bg-[#eef7f5] ring-1 ring-[var(--ss-ocean)]/20'
             : 'border-[var(--ss-line)] bg-white'}"
         >
@@ -85,14 +94,14 @@
                   type="radio"
                   name="decision-{trip.trip_id}"
                   id="option-{option.id}"
-                  checked={selectedOptionId === option.id}
+                  checked={isOwnerChoice(option.id)}
                   onchange={() => onSelectOption?.(trip.trip_id, option.id)}
                   class="mt-1 h-4 w-4 cursor-pointer accent-[var(--ss-ocean)]"
                 />
-              {:else if selectedOptionId === option.id}
+              {:else if isSavedDecision(option.id)}
                 <span
                   class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--ss-ocean)] text-white"
-                  title="Keputusan Trip terpilih"
+                  title="Keputusan Trip disahkan"
                 >
                   <DashboardIcon name="check" size={12} />
                 </span>
@@ -104,11 +113,13 @@
                     {optionKindLabel(option.kind)}
                   </Badge>
 
-                  {#if selectedOptionId === option.id}
+                  {#if isSavedDecision(option.id)}
                     <span class="text-[11px] font-semibold text-[var(--ss-ocean)]">
-                      {trip.decision === option.id
-                        ? "Keputusan Trip disahkan"
-                        : "Dipilih Owner"}
+                      Keputusan Trip disahkan
+                    </span>
+                  {:else if isOwnerChoice(option.id)}
+                    <span class="text-[11px] font-semibold text-[var(--ss-ocean)]">
+                      Dipilih Owner
                     </span>
                   {/if}
                 </div>

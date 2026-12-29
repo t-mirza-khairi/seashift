@@ -17,6 +17,7 @@
   import TripsPage from "./master/TripsPage.svelte";
   import ParticipantsPage from "./master/ParticipantsPage.svelte";
   import { TRIP_STATUS_LABELS } from "../lib/api/master";
+  import { countPendingApprovals } from "../lib/approval";
   import { caseIdFromPath } from "../lib/caseLabels";
   import Button from "../components/ui/Button.svelte";
   import Badge from "../components/ui/Badge.svelte";
@@ -117,11 +118,7 @@
   });
 
   const pendingApprovals = $derived(
-    caseRows.filter((item) =>
-      role === "owner"
-        ? item.status === "submitted" || item.status === "needs_manual_handling"
-        : item.status === "draft",
-    ).length,
+    countPendingApprovals(caseRows, role, dashboardStore.completeDraftIds),
   );
 
   const groups = $derived(
@@ -314,7 +311,12 @@
       {:else if active === "pusat-ai"}
         <CaseListPage filter="all" extraCases={caseRows} onNavigate={go} />
       {:else if active === "persetujuan"}
-        <ApprovalPage {session} {role} initialCaseId={approvalCaseId} />
+        <ApprovalPage
+          {session}
+          {role}
+          initialCaseId={approvalCaseId}
+          onChanged={() => void dashboardStore.load()}
+        />
       {:else if active === "kapal"}
         <VesselsPage {live} onNavigate={go} />
       {:else if active === "destinasi"}

@@ -25,11 +25,13 @@
   import {
     buildApproveBody,
     canOwnerAct,
+    defaultResponseDeadline,
+    earliestEffectiveDeparture,
     hasCompleteDraft,
-    isFutureDeadline,
-    toDatetimeLocalValue,
+    initialSelectedDecisions,
     validateMessageTemplate,
     validateRejectNote,
+    validateResponseDeadline,
   } from "../lib/approval";
   import {
     approveCase,
@@ -51,10 +53,12 @@
     session = null,
     role,
     initialCaseId = null,
+    onChanged,
   }: {
     session?: AuthSession | null;
     role?: UserRole;
     initialCaseId?: string | null;
+    onChanged?: () => void;
   } = $props();
 
   let cases = $state<CaseSummary[]>([]);
@@ -72,6 +76,7 @@
 
   let selectedDecisions = $state<Record<string, string>>({});
   let responseDeadlineInput = $state("");
+  let deadlineEdited = $state(false);
   let messageTemplate = $state(DEFAULT_MESSAGE_TEMPLATE);
 
   const selectedSummary = $derived(
@@ -96,21 +101,21 @@
       canOwnerAct(effectiveRole, activeDetail.status),
   );
 
+  const earliestDeparture = $derived(
+    activeDetail
+      ? earliestEffectiveDeparture(activeDetail.trips, selectedDecisions)
+      : null,
+  );
+
   function hydrateFormFromDetail(detail: CaseDetail) {
-    const nextDecisions: Record<string, string> = {};
-    for (const trip of detail.trips) {
-      if (trip.decision) {
-        nextDecisions[trip.trip_id] = trip.decision;
-      } else if (trip.options.length > 0) {
-        nextDecisions[trip.trip_id] = trip.options[0].id;
-      }
-    }
+    const nextDecisions = initialSelectedDecisions(detail);
     selectedDecisions = nextDecisions;
-    const savedFuture =
-      detail.response_deadline && isFutureDeadline(detail.response_deadline)
-        ? detail.response_deadline
-        : null;
-    responseDeadlineInput = toDatetimeLocalValue(savedFuture);
+    deadlineEdited = false;
+    responseDeadlineInput = defaultResponseDeadline(
+      detail.trips,
+      nextDecisions,
+      detail.response_deadline,
+    );
     messageTemplate = detail.messages[0]?.body ?? DEFAULT_MESSAGE_TEMPLATE;
   }
 
@@ -176,10 +181,18 @@
   }
 
   function handleSelectOption(tripId: string, optionId: string) {
-    selectedDecisions = {
+    const nextDecisions = {
       ...selectedDecisions,
       [tripId]: optionId,
     };
+    selectedDecisions = nextDecisions;
+    if (!deadlineEdited && activeDetail) {
+      responseDeadlineInput = defaultResponseDeadline(
+        activeDetail.trips,
+        nextDecisions,
+        activeDetail.response_deadline,
+      );
+    }
   }
 
   async function handleSubmitToOwner() {
@@ -194,6 +207,7 @@
           : simulateMockSubmit(activeDetail.id);
       dataSource = res.source;
       feedbackMessage = "Kasus berhasil diajukan ke Owner.";
+      onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
       errorMessage =
@@ -207,8 +221,12 @@
 
   async function handleApprove() {
     if (!activeDetail || !allTripsDecided) return;
-    if (!isFutureDeadline(responseDeadlineInput)) {
-      errorMessage = "Tenggat Jawaban harus di masa depan.";
+    const deadlineError = validateResponseDeadline(
+      responseDeadlineInput,
+      earliestDeparture,
+    );
+    if (deadlineError) {
+      errorMessage = deadlineError;
       return;
     }
     const templateError = validateMessageTemplate(messageTemplate);
@@ -234,6 +252,7 @@
       dataSource = res.source;
       feedbackMessage =
         "Kasus disetujui. Keputusan Trip dan nominal terkunci, pesan siap dikirim di Outbox.";
+      onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
       errorMessage =
@@ -266,6 +285,7 @@
         res.data.status === "needs_manual_handling"
           ? "Kasus ditolak kedua kalinya dan dipindahkan ke Perlu Penanganan Manual."
           : "Kasus ditolak dengan catatan. Agen dapat menyusun ulang Opsi Trip.";
+      onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
       errorMessage =
@@ -454,6 +474,9 @@
           caseId={activeDetail.id}
           role={effectiveRole}
           status={activeDetail.status}
+          trips={activeDetail.trips}
+          {selectedDecisions}
+          {earliestDeparture}
           {draftComplete}
           {allTripsDecided}
           {totalTrips}
@@ -462,6 +485,7 @@
           bind:messageTemplate
           savedDeadline={activeDetail.response_deadline}
           {submitting}
+          onDeadlineManualEdit={() => (deadlineEdited = true)}
           onSubmitToOwner={handleSubmitToOwner}
           onApprove={handleApprove}
           onReject={handleReject}

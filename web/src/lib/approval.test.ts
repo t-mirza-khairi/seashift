@@ -1,34 +1,48 @@
 import { describe, expect, it } from "vitest";
 import {
+  approveBlockReason,
   buildApproveBody,
   canAdminSubmit,
   canOwnerAct,
+  countPendingApprovals,
+  defaultResponseDeadline,
+  earliestEffectiveDeparture,
+  effectiveDepartureForOption,
   hasCompleteDraft,
+  initialSelectedDecisions,
   isFutureDeadline,
   MAX_APPROVAL_TEXT_CHARS,
+  summarizeApprovalCashOut,
   validateMessageTemplate,
   validateRejectNote,
+  validateResponseDeadline,
 } from "./approval";
-import type { CaseDetail, CaseTripDetail } from "./api/cases";
+import type { CaseDetail, CaseTripDetail, TripOption } from "./api/cases";
+
+function makeOption(overrides: Partial<TripOption> & { id: string }): TripOption {
+  return {
+    kind: "cancel",
+    summary: `Opsi ${overrides.id}`,
+    new_departure_at: null,
+    new_vessel_id: null,
+    new_route_id: null,
+    cash_simulation: {
+      all_join: { held: 0, out: 1_000_000, vendor_lost: 0 },
+      mixed: { held: 500_000, out: 500_000, vendor_lost: 0 },
+      all_refund: { held: 0, out: 1_000_000, vendor_lost: 0 },
+    },
+    ...overrides,
+  };
+}
 
 function sampleTrip(optionsCount: number, tripId = "trip-1"): CaseTripDetail {
   return {
     trip_id: tripId,
     departure_at: "2026-12-30T07:00:00+07:00",
     decision: null,
-    options: Array.from({ length: optionsCount }, (_, i) => ({
-      id: `opt-${i + 1}`,
-      kind: "cancel",
-      summary: `Opsi ${i + 1}`,
-      new_departure_at: null,
-      new_vessel_id: null,
-      new_route_id: null,
-      cash_simulation: {
-        all_join: { held: 0, out: 1000000, vendor_lost: 0 },
-        mixed: { held: 500000, out: 500000, vendor_lost: 0 },
-        all_refund: { held: 0, out: 1000000, vendor_lost: 0 },
-      },
-    })),
+    options: Array.from({ length: optionsCount }, (_, i) =>
+      makeOption({ id: `opt-${i + 1}`, summary: `Opsi ${i + 1}` }),
+    ),
   };
 }
 
@@ -68,12 +82,231 @@ describe("approval helpers (selaras dengan api/src/approval.rs)", () => {
     expect(canAdminSubmit("owner", "draft")).toBe(false);
   });
 
+  it("tidak memilih opsi secara otomatis sebelum Owner memilih, tetapi mempertahankan keputusan tersimpan", () => {
+    const detail: CaseDetail = {
+      id: "case-1",
+      status: "submitted",
+      response_deadline: null,
+      trips: [
+        sampleTrip(2, "t1"),
+        { ...sampleTrip(2, "t2"), decision: "opt-2" },
+      ],
+      messages: [],
+    };
+
+    expect(initialSelectedDecisions(detail)).toEqual({ t2: "opt-2" });
+  });
+
   it("mewajibkan Tenggat Jawaban di masa depan", () => {
     const now = new Date("2026-12-27T12:00:00Z");
     expect(isFutureDeadline("2026-12-27T12:00:00Z", now)).toBe(false);
     expect(isFutureDeadline("2026-12-27T11:59:00Z", now)).toBe(false);
     expect(isFutureDeadline("", now)).toBe(false);
     expect(isFutureDeadline("2026-12-27T12:01:00Z", now)).toBe(true);
+  });
+
+  it("menghitung keberangkatan efektif per jenis opsi sesuai aturan #101", () => {
+    const trip: CaseTripDetail = {
+      trip_id: "t1",
+      departure_at: "2026-12-30T08:00:00+07:00",
+      decision: null,
+      options: [
+        makeOption({
+          id: "opt-postpone",
+          kind: "postpone",
+          new_departure_at: "2026-12-31T08:00:00+07:00",
+        }),
+        makeOption({ id: "opt-swap", kind: "swap_vessel" }),
+        makeOption({ id: "opt-reroute", kind: "reroute" }),
+        makeOption({ id: "opt-cancel", kind: "cancel" }),
+      ],
+    };
+
+    expect(effectiveDepartureForOption(trip, trip.options[0])).toBe("2026-12-31T08:00:00+07:00");
+    expect(effectiveDepartureForOption(trip, trip.options[1])).toBe("2026-12-30T08:00:00+07:00");
+    expect(effectiveDepartureForOption(trip, trip.options[2])).toBe("2026-12-30T08:00:00+07:00");
+    expect(effectiveDepartureForOption(trip, trip.options[3])).toBeNull();
+  });
+
+  it("menemukan keberangkatan efektif paling dekat pada Kasus campuran dan mengabaikan batal", () => {
+    const trip1: CaseTripDetail = {
+      trip_id: "t1",
+      departure_at: "2026-12-30T08:00:00+07:00",
+      decision: null,
+      options: [
+        makeOption({ id: "t1-cancel", kind: "cancel" }),
+        makeOption({
+          id: "t1-postpone",
+          kind: "postpone",
+          new_departure_at: "2026-12-31T09:00:00+07:00",
+        }),
+      ],
+    };
+    const trip2: CaseTripDetail = {
+      trip_id: "t2",
+      departure_at: "2026-12-30T10:00:00+07:00",
+      decision: null,
+      options: [
+        makeOption({ id: "t2-swap", kind: "swap_vessel" }),
+        makeOption({ id: "t2-cancel", kind: "cancel" }),
+      ],
+    };
+
+    expect(earliestEffectiveDeparture([trip1, trip2], {})).toBeNull();
+    expect(
+      earliestEffectiveDeparture([trip1, trip2], { t1: "t1-cancel", t2: "t2-cancel" }),
+    ).toBeNull();
+    expect(
+      earliestEffectiveDeparture([trip1, trip2], { t1: "t1-postpone", t2: "t2-swap" }),
+    ).toBe("2026-12-30T10:00:00+07:00");
+    expect(
+      earliestEffectiveDeparture([trip1, trip2], { t1: "t1-postpone", t2: "t2-cancel" }),
+    ).toBe("2026-12-31T09:00:00+07:00");
+  });
+
+  it("memvalidasi Tenggat Jawaban agar lebih awal dari keberangkatan efektif dan menyebut WIB", () => {
+    const now = new Date("2026-12-29T05:00:00Z"); // 12:00 WIB
+    const limit = "2026-12-30T08:00:00+07:00";
+
+    expect(validateResponseDeadline("", limit, now)).toBe("Tenggat Jawaban wajib diisi.");
+    expect(validateResponseDeadline("2026-12-29T05:00:00Z", limit, now)).toBe(
+      "Tenggat Jawaban harus di masa depan.",
+    );
+
+    const atLimit = validateResponseDeadline("2026-12-30T08:00:00+07:00", limit, now);
+    expect(atLimit).not.toBeNull();
+    expect(atLimit).toContain("WIB");
+
+    const afterLimit = validateResponseDeadline("2026-12-30T12:13:00+07:00", limit, now);
+    expect(afterLimit).not.toBeNull();
+    expect(afterLimit).toContain("WIB");
+
+    expect(validateResponseDeadline("2026-12-30T06:00:00+07:00", limit, now)).toBeNull();
+    expect(validateResponseDeadline("2026-12-30T12:13:00+07:00", null, now)).toBeNull();
+  });
+
+  it("mengisi tenggat bawaan lebih awal dari keberangkatan efektif paling dekat", () => {
+    const now = new Date("2026-12-29T05:13:00Z"); // 12:13 WIB
+    const trip: CaseTripDetail = {
+      trip_id: "t1",
+      departure_at: "2026-12-30T08:00:00+07:00",
+      decision: null,
+      options: [
+        makeOption({ id: "opt-swap", kind: "swap_vessel" }),
+        makeOption({ id: "opt-cancel", kind: "cancel" }),
+      ],
+    };
+
+    const value = defaultResponseDeadline([trip], {}, null, now);
+    expect(value).not.toBe("");
+    const parsedMs = Date.parse(value);
+    expect(parsedMs).toBeGreaterThan(now.getTime());
+    expect(parsedMs).toBeLessThan(Date.parse(trip.departure_at));
+
+    // Bila semua opsi adalah batal, kembali memakai bawaan 24 jam
+    const cancelOnly: CaseTripDetail = {
+      ...trip,
+      options: [makeOption({ id: "opt-cancel", kind: "cancel" })],
+    };
+    const cancelDefault = defaultResponseDeadline([cancelOnly], { t1: "opt-cancel" }, null, now);
+    expect(Date.parse(cancelDefault)).toBeGreaterThan(Date.parse(trip.departure_at));
+  });
+
+  it("merangkum rentang kas keluar lintas skenario untuk semua Trip terpilih", () => {
+    const trip1: CaseTripDetail = {
+      trip_id: "t1",
+      departure_at: "2026-12-30T08:00:00+07:00",
+      decision: null,
+      options: [
+        makeOption({
+          id: "o1",
+          kind: "swap_vessel",
+          cash_simulation: {
+            all_join: { held: 10_000_000, out: 0, vendor_lost: 0 },
+            mixed: { held: 7_000_000, out: 3_000_000, vendor_lost: 0 },
+            all_refund: { held: 0, out: 10_000_000, vendor_lost: 500_000 },
+          },
+        }),
+      ],
+    };
+    const trip2: CaseTripDetail = {
+      trip_id: "t2",
+      departure_at: "2026-12-30T09:00:00+07:00",
+      decision: null,
+      options: [
+        makeOption({
+          id: "o2",
+          kind: "reroute",
+          cash_simulation: {
+            all_join: { held: 8_000_000, out: 200_000, vendor_lost: 0 },
+            mixed: { held: 5_000_000, out: 3_200_000, vendor_lost: 0 },
+            all_refund: { held: 0, out: 8_000_000, vendor_lost: 300_000 },
+          },
+        }),
+      ],
+    };
+
+    expect(summarizeApprovalCashOut([trip1, trip2], { t1: "o1", t2: "o2" })).toEqual({
+      minOut: 200_000,
+      mixedOut: 6_200_000,
+      maxOut: 18_000_000,
+    });
+  });
+
+  it("menjelaskan alasan tombol Setujui nonaktif secara berurutan", () => {
+    expect(
+      approveBlockReason({
+        draftComplete: false,
+        totalTrips: 2,
+        decidedCount: 0,
+        deadlineError: null,
+        messageError: null,
+      }),
+    ).toContain("Draf Opsi Trip belum lengkap");
+
+    expect(
+      approveBlockReason({
+        draftComplete: true,
+        totalTrips: 2,
+        decidedCount: 1,
+        deadlineError: null,
+        messageError: null,
+      }),
+    ).toBe("Pilih Keputusan Trip untuk 1 Trip yang tersisa sebelum menyetujui.");
+
+    expect(
+      approveBlockReason({
+        draftComplete: true,
+        totalTrips: 2,
+        decidedCount: 2,
+        deadlineError: "Tenggat Jawaban harus di masa depan.",
+        messageError: null,
+      }),
+    ).toBe("Tenggat Jawaban harus di masa depan.");
+
+    expect(
+      approveBlockReason({
+        draftComplete: true,
+        totalTrips: 2,
+        decidedCount: 2,
+        deadlineError: null,
+        messageError: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("menghitung badge Persetujuan Owner termasuk Kasus Draf yang opsinya lengkap", () => {
+    const cases = [
+      { id: "c-draft-ready", status: "draft" as const },
+      { id: "c-draft-empty", status: "draft" as const },
+      { id: "c-submitted", status: "submitted" as const },
+      { id: "c-manual", status: "needs_manual_handling" as const },
+      { id: "c-awaiting", status: "awaiting_responses" as const },
+    ];
+    const completeDrafts = new Set(["c-draft-ready"]);
+
+    expect(countPendingApprovals(cases, "owner", completeDrafts)).toBe(3);
+    expect(countPendingApprovals(cases, "admin_ops", completeDrafts)).toBe(2);
   });
 
   it("memvalidasi panjang message_template (opsional, maks 1000) dan reject note (wajib 1..=1000)", () => {
