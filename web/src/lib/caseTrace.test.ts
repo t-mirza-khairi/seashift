@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyStep, redraftStartedAt, toolLabel } from "./caseTrace";
+import { applyStep, groupTraceRuns, redraftStartedAt, toolLabel } from "./caseTrace";
 import type { TraceStep, TraceTool } from "./types/cases";
 
 const step = (
@@ -122,5 +122,76 @@ describe("redraftStartedAt", () => {
       step(1, "find_affected_trips", { at: "2026-12-24T01:00:00Z" }),
     ];
     expect(redraftStartedAt(unsorted, "draft")).toBe("2026-12-24T02:10:00Z");
+  });
+});
+
+describe("groupTraceRuns", () => {
+  it("mengembalikan daftar kosong saat belum ada langkah", () => {
+    expect(groupTraceRuns([])).toEqual([]);
+  });
+
+  it("memulai putaran baru pada tiap langkah find_affected_trips", () => {
+    const rows = [
+      step(1, "find_affected_trips", { at: "2026-12-24T01:00:00Z", result_summary: "2 trip terdampak" }),
+      step(2, "simulate_cash", { at: "2026-12-24T01:01:00Z", result_summary: "Simulasi selesai" }),
+      step(3, "submit_for_approval", { at: "2026-12-24T01:02:00Z", result_summary: "Diajukan ke Owner" }),
+      step(4, "find_affected_trips", { at: "2026-12-24T03:00:00Z", result_summary: "1 trip terdampak" }),
+      step(5, "find_weather_window", { at: "2026-12-24T03:01:00Z", result_summary: "Cuaca tenang besok" }),
+    ];
+
+    const runs = groupTraceRuns(rows);
+    expect(runs).toHaveLength(2);
+    expect(runs[0]).toMatchObject({
+      firstSeq: 1,
+      runNumber: 1,
+      startedAt: "2026-12-24T01:00:00Z",
+      summary: "Diajukan ke Owner",
+    });
+    expect(runs[0].steps.map(s => s.seq)).toEqual([1, 2, 3]);
+    expect(runs[1]).toMatchObject({
+      firstSeq: 4,
+      runNumber: 2,
+      startedAt: "2026-12-24T03:00:00Z",
+      summary: "Cuaca tenang besok",
+    });
+    expect(runs[1].steps.map(s => s.seq)).toEqual([4, 5]);
+  });
+
+  it("tetap menyimpan langkah yang muncul sebelum find_affected_trips pertama", () => {
+    const rows = [
+      step(1, "read_notice", { at: "2026-12-24T00:59:00Z", result_summary: "Maklumat dibaca" }),
+      step(2, "find_affected_trips", { at: "2026-12-24T01:00:00Z", result_summary: "1 trip terdampak" }),
+    ];
+
+    const runs = groupTraceRuns(rows);
+    expect(runs).toHaveLength(2);
+    expect(runs[0].steps.map(s => s.seq)).toEqual([1]);
+    expect(runs[1].steps.map(s => s.seq)).toEqual([2]);
+  });
+
+  it("memakai label tool sebagai ringkasan bila result_summary kosong", () => {
+    const rows = [
+      step(1, "find_affected_trips", { result_summary: "   " }),
+    ];
+
+    const runs = groupTraceRuns(rows);
+    expect(runs[0].summary).toBe("Mencari Trip Terdampak");
+  });
+
+  it("langkah baru dari SSE lewat applyStep masuk ke putaran yang benar", () => {
+    let rows: TraceStep[] = [];
+    rows = applyStep(rows, step(1, "find_affected_trips", { result_summary: "Putaran 1" }));
+    rows = applyStep(rows, step(2, "simulate_cash", { result_summary: "Kas 1" }));
+    expect(groupTraceRuns(rows).map(r => r.steps.map(s => s.seq))).toEqual([[1, 2]]);
+
+    // Putaran baru masuk dari SSE
+    rows = applyStep(rows, step(3, "find_affected_trips", { result_summary: "Putaran 2" }));
+    rows = applyStep(rows, step(4, "check_spare_vessels", { result_summary: "1 kapal kosong" }));
+    // Replay duplikat tidak membentuk putaran baru
+    rows = applyStep(rows, step(3, "find_affected_trips", { result_summary: "Putaran 2" }));
+
+    const runs = groupTraceRuns(rows);
+    expect(runs.map(r => r.steps.map(s => s.seq))).toEqual([[1, 2], [3, 4]]);
+    expect(runs[1].summary).toBe("1 kapal kosong");
   });
 });
