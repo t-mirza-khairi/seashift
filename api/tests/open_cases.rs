@@ -394,7 +394,7 @@ async fn approved_case_skips_handled_trips_unless_postponed_date_is_affected(poo
                     trip_option_id: opt_postpone,
                 },
             ],
-            response_deadline: now() + TimeDelta::hours(24),
+            response_deadline: now() + TimeDelta::hours(6),
             message_template: None,
         },
         now(),

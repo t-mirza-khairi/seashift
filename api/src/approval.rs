@@ -19,6 +19,7 @@ use crate::{
     agent::{self, LlmClient, ToolExecutor},
     api_error, internal, invalid_input,
     option_link::{self, OptionLinkError},
+    reschedule::format_wib,
     session::SessionUser,
     tenant::Role,
     trace::{CaseStatus, CaseStatusEvent},
@@ -34,6 +35,8 @@ pub enum ApprovalError {
     WrongStatus,
     MissingOptions,
     InvalidInput(&'static str),
+    /// Membawa keberangkatan efektif paling awal di Kasus.
+    DeadlineTooLate(DateTime<Utc>),
     Links(OptionLinkError),
     Db(sqlx::Error),
 }
@@ -212,6 +215,30 @@ async fn save_decisions(
     Ok(())
 }
 
+/// Dipanggil setelah `save_decisions`, jadi `trips` sudah berisi keberangkatan efektif:
+/// tunda memakai jadwal baru, ganti kapal dan alih rute jadwal semula, batal tidak membatasi.
+async fn require_deadline_before_departure(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    case_id: Uuid,
+    deadline: DateTime<Utc>,
+) -> Result<(), ApprovalError> {
+    let earliest: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT min(t.departure_at)
+         FROM case_trips ct
+         JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
+         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active AND t.status <> 'cancelled'",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_one(conn)
+    .await?;
+    match earliest {
+        Some(departure) if deadline >= departure => Err(ApprovalError::DeadlineTooLate(departure)),
+        _ => Ok(()),
+    }
+}
+
 pub async fn approve(
     pool: &PgPool,
     user: SessionUser,
@@ -238,6 +265,8 @@ pub async fn approve(
     }
     require_complete_draft(&mut tx, user.operator_id, case_id).await?;
     save_decisions(&mut tx, user, case_id, &input.decisions, now).await?;
+    require_deadline_before_departure(&mut tx, user.operator_id, case_id, input.response_deadline)
+        .await?;
     sqlx::query(
         "UPDATE cases
          SET status = $3, approved_by = $4, approved_at = $5, response_deadline = $6, message_template = $7
@@ -361,6 +390,12 @@ impl IntoResponse for ApprovalError {
                 "setiap Trip di Kasus wajib punya Opsi Trip",
             ),
             Self::InvalidInput(message) => return invalid_input(message),
+            Self::DeadlineTooLate(departure) => {
+                return invalid_input(&format!(
+                    "Tenggat Jawaban harus sebelum keberangkatan paling awal di Kasus, yaitu {} WIB",
+                    format_wib(departure)
+                ));
+            }
             Self::Links(error) => return error.into_response(),
             Self::Db(error) => return internal(error),
         };

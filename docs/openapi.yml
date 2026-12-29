@@ -589,7 +589,13 @@ paths:
                     properties:
                       trip_id: { type: string, format: uuid }
                       trip_option_id: { type: string, format: uuid }
-                response_deadline: { type: string, format: date-time }
+                response_deadline:
+                  type: string
+                  format: date-time
+                  description: >-
+                    Harus di masa depan dan sebelum keberangkatan efektif paling awal di Kasus.
+                    Tunda memakai jadwal baru, ganti kapal dan alih rute memakai jadwal semula,
+                    batal tidak membatasi. Pelanggaran dijawab 422 dengan batas waktunya dalam WIB.
                 message_template: { type: string, example: 'Halo {nama}, …' }
       responses:
         '200': { $ref: '#/components/responses/CaseStatus' }
