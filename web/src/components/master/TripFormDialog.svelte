@@ -7,7 +7,7 @@
   import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { follow, routes } from "../../lib/config/navigation";
   import { formatTripDate, formatTripTime } from "../../lib/format";
-  import type { ActiveCase } from "../../lib/tripList";
+  import { caseLocksTrip, type ActiveCase } from "../../lib/tripList";
 
   let {
     open,
@@ -70,6 +70,11 @@
   let departureError = $state("");
   let confirmingPast = $state(false);
   const departure = $derived(wibLocalInputToIso(departureLocal));
+  const locked = $derived(editing && activeCase !== undefined && caseLocksTrip(activeCase.status));
+  const fieldsDisabled = $derived(!live || saving || locked);
+  const participantSummary = $derived(
+    participantCount === undefined ? "jumlah Peserta yang belum termuat" : `${participantCount} Peserta`,
+  );
 
   $effect(() => {
     if (!dialog) return;
@@ -90,6 +95,7 @@
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
+    if (locked) return;
     routeError = routeId ? "" : routesList.length > 0 ? "Pilih Rute untuk Trip ini." : "Belum ada Rute. Tambahkan dulu di halaman Rute.";
     vesselError = vesselId ? "" : vessels.length > 0 ? "Pilih Kapal untuk Trip ini." : "Belum ada Kapal. Tambahkan dulu di halaman Kapal.";
     departureError = departureLocal ? "" : "Isi tanggal dan jam berangkat.";
@@ -121,6 +127,7 @@
 <dialog
   bind:this={dialog}
   aria-labelledby="trip-form-dialog-title"
+  aria-describedby={locked ? "trip-form-lock-reason" : undefined}
   closedby="closerequest"
   oncancel={(event) => {
     if (saving) event.preventDefault();
@@ -156,10 +163,14 @@
           <Badge tone={caseStatusTone(activeCase.status)} glyph={caseStatusGlyph(activeCase.status)}>
             Kasus: {caseStatusLabel(activeCase.status)}
           </Badge>
-          <p>
-            Trip ini sedang ditangani di Kasus aktif, dengan
-            {participantCount === undefined ? "jumlah Peserta yang belum termuat" : `${participantCount} Peserta`}.
-            Opsi Trip dan Simulasi Kas di Kasus itu bisa tidak cocok lagi setelah waktu berangkat, Kapal, atau Biaya Vendor diubah.
+          <p id={locked ? "trip-form-lock-reason" : undefined}>
+            {#if locked}
+              Trip ini sedang ditangani Kasus ({caseStatusLabel(activeCase.status)}), dengan {participantSummary}.
+              Rute, Kapal, waktu berangkat, dan Biaya Vendor dikunci selama Kasus masih berjalan.
+            {:else}
+              Trip ini berada di Kasus {caseStatusLabel(activeCase.status)}, dengan {participantSummary}.
+              Rute, Kapal, waktu berangkat, dan Biaya Vendor tetap bisa diubah.
+            {/if}
           </p>
           <a
             href={`${routes["pusat-ai"]}/${activeCase.id}`}
@@ -193,7 +204,7 @@
           onchange={() => (routeError = "")}
           aria-invalid={routeError ? "true" : undefined}
           aria-describedby={routeError ? "trip-route-error" : undefined}
-          disabled={!live || saving || routesList.length === 0}
+          disabled={fieldsDisabled || routesList.length === 0}
         >
           {#if routesList.length === 0}
             <option value="">Belum ada Rute</option>
@@ -218,7 +229,7 @@
           onchange={() => (vesselError = "")}
           aria-invalid={vesselError ? "true" : undefined}
           aria-describedby={vesselError ? "trip-vessel-error" : undefined}
-          disabled={!live || saving || vessels.length === 0}
+          disabled={fieldsDisabled || vessels.length === 0}
         >
           {#if vessels.length === 0}
             <option value="">Belum ada Kapal</option>
@@ -248,7 +259,7 @@
           }}
           aria-invalid={departureError ? "true" : undefined}
           aria-describedby={departureError ? "trip-departure-error" : undefined}
-          disabled={!live || saving}
+          disabled={fieldsDisabled}
         />
         {#if departureError}
           <p id="trip-departure-error" role="alert" class="field-error">{departureError}</p>
@@ -261,7 +272,7 @@
             <h3>Biaya Vendor (opsional)</h3>
             <p>Katering, BBM, atau sewa alat bila Trip batal.</p>
           </div>
-          <Button size="sm" variant="secondary" onclick={onAddVendorCost} disabled={!live || saving}>
+          <Button size="sm" variant="secondary" onclick={onAddVendorCost} disabled={fieldsDisabled}>
             <Icon name="plus" size={14} />
             Tambah
           </Button>
@@ -276,7 +287,7 @@
                   bind:value={cost.name}
                   placeholder="Nama biaya (mis. Katering)"
                   aria-label="Nama biaya vendor"
-                  disabled={!live || saving}
+                  disabled={fieldsDisabled}
                 />
                 <div class="vendor-row">
                   <input
@@ -286,13 +297,13 @@
                     bind:value={cost.amount}
                     placeholder="Nominal (Rp)"
                     aria-label="Nominal biaya vendor"
-                    disabled={!live || saving}
+                    disabled={fieldsDisabled}
                   />
                   <label class="refund-check">
                     <input
                       type="checkbox"
                       bind:checked={cost.refundable}
-                      disabled={!live || saving}
+                      disabled={fieldsDisabled}
                     />
                     <span>Refundable</span>
                   </label>
@@ -300,7 +311,7 @@
                     type="button"
                     class="remove-cost"
                     onclick={() => onRemoveVendorCost(idx)}
-                    disabled={saving}
+                    disabled={fieldsDisabled}
                     aria-label="Hapus biaya vendor"
                   >
                     Hapus
@@ -315,7 +326,7 @@
 
     <!-- Pesan ada di luar form yang bergulir, supaya selalu terlihat di atas tombol simpan. -->
     <footer class="dialog-footer">
-      {#if confirmingPast}
+      {#if confirmingPast && !locked}
         <p role="alert" class="notice past-notice">
           Waktu berangkat {formatTripDate(departure)}, {formatTripTime(departure)} sudah lewat. Tetap simpan?
         </p>
@@ -330,9 +341,9 @@
         {/if}
         <div class="dialog-actions">
           <Button variant="secondary" onclick={onCancel} disabled={saving} class="flex-1">
-            Batal
+            {locked ? "Tutup" : "Batal"}
           </Button>
-          <Button type="submit" form="trip-form" loading={saving} disabled={!live} class="flex-1">
+          <Button type="submit" form="trip-form" loading={saving} disabled={!live || locked} class="flex-1">
             {editing ? "Simpan Perubahan" : "Tambah Trip"}
           </Button>
         </div>
@@ -589,6 +600,13 @@
     accent-color: var(--ss-ocean, #176b73);
   }
 
+  .vendor-item input[type="text"]:disabled,
+  .vendor-item input[type="number"]:disabled {
+    background: var(--ss-warm, #faf9f4);
+    opacity: 0.75;
+    cursor: not-allowed;
+  }
+
   .remove-cost {
     font-size: 12px;
     font-weight: 600;
@@ -598,8 +616,13 @@
     cursor: pointer;
   }
 
-  .remove-cost:hover {
+  .remove-cost:enabled:hover {
     background: #ffeded;
+  }
+
+  .remove-cost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .notice {

@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "./api/client";
+import type { CaseStatus } from "./api/cases";
 import { formatTripDate, formatTripTime } from "./format";
-import { loadActiveCases, loadParticipantCounts, matchesTripSearch } from "./tripList";
+import { caseLocksTrip, loadActiveCases, loadParticipantCounts, matchesTripSearch } from "./tripList";
 
 const { responses } = vi.hoisted(() => ({ responses: {} as Record<string, unknown> }));
 
@@ -79,4 +80,16 @@ it.each([
 
 it.each(["5 Agustus", "5 Agu", "kamis, 5 agustus 2027"])("menemukan tanggal satu angka lewat %j", (query) => {
   expect(matchesTripSearch(query, [], "2027-08-05T01:00:00Z")).toBe(true);
+});
+
+it.each<[CaseStatus, boolean]>([
+  ["draft", true],
+  ["submitted", true],
+  ["rejected", true],
+  ["approved", true],
+  ["awaiting_responses", true],
+  ["needs_manual_handling", false],
+  ["done", false],
+])("mengunci perubahan Trip pada status Kasus %s => %s", (status, expected) => {
+  expect(caseLocksTrip(status)).toBe(expected);
 });

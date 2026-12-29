@@ -161,23 +161,31 @@
     return { pill: "bg-[#e5f4ef] text-[#176b73]", dot: "bg-[#1f8a70]" };
   }
 
-  // Data pelengkap: bila gagal, daftar Trip tetap tampil.
-  function loadRelated(tripIds: string[], signal?: AbortSignal) {
+  let casesRequestId = 0;
+
+  function loadCaseStatuses(signal?: AbortSignal) {
+    const requestId = ++casesRequestId;
     casesComplete = false;
-    void loadParticipantCounts(tripIds, signal).then((counts) => {
-      if (!signal?.aborted) participantCounts = { ...participantCounts, ...counts };
-    });
-    loadActiveCases(signal).then(
+    return loadActiveCases(signal).then(
       ({ byTrip, incomplete }) => {
-        if (signal?.aborted) return;
+        if (signal?.aborted || requestId !== casesRequestId) return;
         activeCases = byTrip;
         casesComplete = !incomplete;
         if (incomplete) listError = "Sebagian Kasus gagal dimuat, jadi badge Kasus mungkin belum lengkap. Coba muat ulang.";
       },
       () => {
-        if (!signal?.aborted) listError = "Status Kasus gagal dimuat. Coba muat ulang.";
+        if (signal?.aborted || requestId !== casesRequestId) return;
+        listError = "Status Kasus gagal dimuat. Coba muat ulang.";
       },
     );
+  }
+
+  // Data pelengkap: bila gagal, daftar Trip tetap tampil.
+  function loadRelated(tripIds: string[], signal?: AbortSignal) {
+    void loadParticipantCounts(tripIds, signal).then((counts) => {
+      if (!signal?.aborted) participantCounts = { ...participantCounts, ...counts };
+    });
+    void loadCaseStatuses(signal);
   }
 
   async function loadAll(signal?: AbortSignal) {
@@ -297,6 +305,9 @@
       onChanged?.();
     } catch (err) {
       formError = err instanceof ApiError ? err.message : "Gagal menyimpan Trip.";
+      if (err instanceof ApiError && err.status === 409 && err.code === "trip_in_case") {
+        void loadCaseStatuses();
+      }
     } finally {
       saving = false;
     }
