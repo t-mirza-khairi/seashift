@@ -585,6 +585,9 @@ pub struct CaseSummary {
     status: CaseStatus,
     trigger_kind: String,
     trip_count: i64,
+    trip_names: Vec<String>,
+    next_departure_at: Option<DateTime<Utc>>,
+    last_trigger_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
 }
 
@@ -592,15 +595,26 @@ pub async fn list_cases(
     State(state): State<AppState>,
     user: SessionUser,
 ) -> Result<Json<Vec<CaseSummary>>, Response> {
+    // `cases.trigger_id` selalu menunjuk Pemicu terakhir. Nama Trip memakai Rute saat Kasus dibuka,
+    // sama seperti `get_case`.
     let rows: Vec<CaseSummary> = sqlx::query_as(
-        "SELECT c.id, c.status, t.kind AS trigger_kind,
-                COUNT(ct.trip_id) FILTER (WHERE ct.active) AS trip_count,
+        "SELECT c.id, c.status, tg.kind AS trigger_kind,
+                count(ct.trip_id) AS trip_count,
+                coalesce(
+                    array_agg(r.name ORDER BY t.departure_at, t.id) FILTER (WHERE r.id IS NOT NULL),
+                    '{}'
+                ) AS trip_names,
+                min(t.departure_at) AS next_departure_at,
+                tg.created_at AS last_trigger_at,
                 c.created_at
          FROM cases c
-         JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
-         LEFT JOIN case_trips ct ON ct.operator_id = c.operator_id AND ct.case_id = c.id
+         JOIN triggers tg ON tg.operator_id = c.operator_id AND tg.id = c.trigger_id
+         LEFT JOIN case_trips ct ON ct.operator_id = c.operator_id AND ct.case_id = c.id AND ct.active
+         LEFT JOIN trips t ON t.operator_id = c.operator_id AND t.id = ct.trip_id
+         LEFT JOIN routes r ON r.operator_id = c.operator_id
+                           AND r.id = coalesce(ct.original_route_id, t.route_id)
          WHERE c.operator_id = $1
-         GROUP BY c.id, c.status, t.kind, c.created_at
+         GROUP BY c.id, c.status, tg.kind, tg.created_at, c.created_at
          ORDER BY c.created_at DESC, c.id DESC",
     )
     .bind(user.operator_id)

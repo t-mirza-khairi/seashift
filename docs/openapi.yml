@@ -523,7 +523,19 @@ paths:
                     id: { type: string, format: uuid }
                     status: { $ref: '#/components/schemas/CaseStatus' }
                     trigger_kind: { type: string, enum: [bmkg_warning, sailing_notice, storm_simulation] }
-                    trip_count: { type: integer }
+                    trip_count: { type: integer, description: Jumlah Trip aktif }
+                    trip_names:
+                      type: array
+                      items: { type: string }
+                      description: >-
+                        Nama Rute asal tiap Trip aktif, sama dengan `route_name` di detail Kasus.
+                        Satu nama per Trip, urut keberangkatan; nama yang sama bisa berulang.
+                        Kosong bila tidak ada Trip aktif.
+                    next_departure_at:
+                      type: [string, 'null']
+                      format: date-time
+                      description: Keberangkatan paling awal dari Trip aktif, termasuk yang sudah lewat; null bila tidak ada Trip aktif
+                    last_trigger_at: { type: string, format: date-time, description: Waktu Pemicu terakhir yang masuk ke Kasus }
                     created_at: { type: string, format: date-time }
   /cases/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
