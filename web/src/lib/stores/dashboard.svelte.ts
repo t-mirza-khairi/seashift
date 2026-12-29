@@ -1,9 +1,11 @@
 import { ApiError } from "../api/client";
 import {
+  getCaseDetail,
   listCases,
   type CaseSummary as ApiCaseSummary,
   type TriggerKind,
 } from "../api/cases";
+import { hasCompleteDraft } from "../approval";
 import {
   KNOWN_SEA_AREAS,
   listDestinations,
@@ -76,6 +78,7 @@ export type DashboardResource = {
   readonly destinations: Destination[];
   readonly participantCounts: Record<string, number>;
   readonly apiCases: ApiCaseSummary[];
+  readonly completeDraftIds: ReadonlySet<string>;
   readonly activities: TraceRow[];
   load(signal?: AbortSignal): Promise<void>;
   recordOpenedCase(id: string, triggerKind: TriggerKind): void;
@@ -97,6 +100,7 @@ export function createDashboardResource(): DashboardResource {
   let seaAreas = $state<SeaArea[]>([...KNOWN_SEA_AREAS]);
   let participantCounts = $state<Record<string, number>>({});
   let apiCases = $state<ApiCaseSummary[]>([]);
+  let completeDraftIds = $state<Set<string>>(new Set());
   let sessionCases = $state<ApiCaseSummary[]>([]);
   let activities = $state<TraceRow[]>([]);
 
@@ -124,16 +128,35 @@ export function createDashboardResource(): DashboardResource {
       try {
         const res = await listCases(signal);
         apiCases = res.data;
+        const draftIds = res.data
+          .filter((item) => item.status === "draft")
+          .map((item) => item.id);
+        const readyIds = new Set<string>();
+        await Promise.all(
+          draftIds.map(async (id) => {
+            try {
+              const detailRes = await getCaseDetail(id, signal);
+              if (hasCompleteDraft(detailRes.data)) {
+                readyIds.add(id);
+              }
+            } catch {
+              // Abaikan kegagalan per-Kasus agar dashboard tetap termuat.
+            }
+          }),
+        );
+        completeDraftIds = readyIds;
       } catch (e) {
         if (
           e instanceof ApiError &&
           (e.status === 404 || e.status === 405 || e.status === 501)
         ) {
           apiCases = [];
+          completeDraftIds = new Set();
         } else if (e instanceof ApiError && e.code === "aborted") {
           return;
         } else {
           apiCases = [];
+          completeDraftIds = new Set();
         }
       }
 
@@ -343,6 +366,7 @@ export function createDashboardResource(): DashboardResource {
     get destinations() { return destinations; },
     get participantCounts() { return participantCounts; },
     get apiCases() { return apiCases; },
+    get completeDraftIds() { return completeDraftIds; },
     get activities() { return activities; },
     load,
     recordOpenedCase,

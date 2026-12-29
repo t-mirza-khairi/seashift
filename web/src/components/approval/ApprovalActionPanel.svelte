@@ -1,8 +1,8 @@
 <!--
   ApprovalActionPanel.svelte
   Panel tindakan approval sesuai peran dan aturan backend (api/src/approval.rs):
-  - Owner (draft/submitted): pilih Tenggat Jawaban masa depan, edit teks pesan (opsional, maks 1000 karakter),
-    setujui, atau tolak dengan catatan (wajib 1–1000 karakter).
+  - Owner (draft/submitted): pilih Tenggat Jawaban sebelum keberangkatan efektif, edit teks pesan
+    (opsional, maks 1000 karakter), konfirmasi lewat dialog sebelum menyetujui, atau tolak dengan catatan.
   - Admin Ops (draft): hanya bisa mengajukan Kasus ke Owner.
   - Kasus yang belum punya Opsi Trip untuk semua Trip tidak bisa diajukan/disetujui/ditolak.
 -->
@@ -12,21 +12,33 @@
   import Badge from "../ui/Badge.svelte";
   import Button from "../ui/Button.svelte";
   import type { UserRole } from "../../lib/api/auth";
-  import { formatDateTimeId, type CaseStatus } from "../../lib/api/cases";
   import {
+    formatDateTimeId,
+    formatRupiah,
+    optionKindLabel,
+    type CaseStatus,
+    type CaseTripDetail,
+  } from "../../lib/api/cases";
+  import {
+    approveBlockReason,
     canAdminSubmit,
     canOwnerAct,
-    isFutureDeadline,
     MAX_APPROVAL_TEXT_CHARS,
+    summarizeApprovalCashOut,
     toDatetimeLocalValue,
+    toIsoTimestamp,
     validateMessageTemplate,
     validateRejectNote,
+    validateResponseDeadline,
   } from "../../lib/approval";
 
   let {
     caseId,
     role,
     status,
+    trips = [],
+    selectedDecisions = {},
+    earliestDeparture = null,
     draftComplete,
     allTripsDecided,
     totalTrips,
@@ -35,6 +47,7 @@
     messageTemplate = $bindable(""),
     savedDeadline = null,
     submitting = false,
+    onDeadlineManualEdit,
     onSubmitToOwner,
     onApprove,
     onReject,
@@ -42,6 +55,9 @@
     caseId: string;
     role: UserRole;
     status: CaseStatus;
+    trips?: CaseTripDetail[];
+    selectedDecisions?: Record<string, string>;
+    earliestDeparture?: string | null;
     draftComplete: boolean;
     allTripsDecided: boolean;
     totalTrips: number;
@@ -50,6 +66,7 @@
     messageTemplate: string;
     savedDeadline?: string | null;
     submitting?: boolean;
+    onDeadlineManualEdit?: () => void;
     onSubmitToOwner: () => void;
     onApprove: () => void;
     onReject: (note: string) => void;
@@ -57,13 +74,22 @@
 
   let rejectFormOpen = $state(false);
   let rejectNote = $state("");
+  let confirmDialogOpen = $state(false);
+  let confirmDialog = $state<HTMLDialogElement>();
 
-  // Tutup form penolakan saat berpindah Kasus atau status berubah.
+  // Tutup form penolakan & dialog konfirmasi saat berpindah Kasus atau status berubah.
   $effect(() => {
     void caseId;
     void status;
     rejectFormOpen = false;
     rejectNote = "";
+    confirmDialogOpen = false;
+  });
+
+  $effect(() => {
+    if (!confirmDialog) return;
+    if (confirmDialogOpen && !confirmDialog.open) confirmDialog.showModal();
+    if (!confirmDialogOpen && confirmDialog.open) confirmDialog.close();
   });
 
   const isOwner = $derived(role === "owner");
@@ -73,19 +99,54 @@
   const minDeadlineValue = $derived(
     toDatetimeLocalValue(new Date(Date.now() + 60_000).toISOString()),
   );
-  const deadlineValid = $derived(isFutureDeadline(responseDeadline));
+  const maxDeadlineValue = $derived(
+    earliestDeparture ? toDatetimeLocalValue(earliestDeparture) : undefined,
+  );
+  const deadlineError = $derived(
+    validateResponseDeadline(responseDeadline, earliestDeparture),
+  );
   const messageError = $derived(validateMessageTemplate(messageTemplate));
   const rejectNoteError = $derived(validateRejectNote(rejectNote));
   const messageCharCount = $derived(Array.from(messageTemplate.trim()).length);
   const rejectCharCount = $derived(Array.from(rejectNote.trim()).length);
 
-  const canConfirmApprove = $derived(
-    draftComplete &&
-      allTripsDecided &&
-      deadlineValid &&
-      messageError === null &&
-      !submitting,
+  const blockReason = $derived(
+    approveBlockReason({
+      draftComplete,
+      totalTrips,
+      decidedCount: allTripsDecided ? totalTrips : decidedCount,
+      deadlineError,
+      messageError,
+      submitting,
+    }),
   );
+
+  const canConfirmApprove = $derived(blockReason === null && !submitting);
+
+  const decisionSummary = $derived(
+    trips.map((trip, index) => {
+      const optionId = selectedDecisions[trip.trip_id] ?? trip.decision;
+      const option = trip.options.find((item) => item.id === optionId) ?? null;
+      return {
+        index,
+        trip,
+        option,
+      };
+    }),
+  );
+
+  const cashOutRange = $derived(summarizeApprovalCashOut(trips, selectedDecisions));
+
+  function handleOpenConfirmDialog() {
+    if (!canConfirmApprove) return;
+    confirmDialogOpen = true;
+  }
+
+  function handleConfirmApprove() {
+    if (!canConfirmApprove) return;
+    confirmDialogOpen = false;
+    onApprove();
+  }
 
   function handleConfirmReject() {
     if (rejectNoteError !== null || !draftComplete) return;
@@ -138,14 +199,20 @@
           id="response-deadline"
           type="datetime-local"
           min={minDeadlineValue}
+          max={maxDeadlineValue}
           bind:value={responseDeadline}
+          oninput={() => onDeadlineManualEdit?.()}
           disabled={submitting}
-          aria-invalid={responseDeadline !== "" && !deadlineValid}
+          aria-invalid={deadlineError !== null}
           class="mt-1.5 h-10 w-full rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3 text-sm text-[var(--ss-coastal)] focus:border-[var(--ss-ocean)] focus:outline-none disabled:bg-[var(--ss-warm)]"
         />
-        {#if responseDeadline && !deadlineValid}
+        {#if deadlineError}
           <p class="mt-1 text-[11px] font-medium text-[#a63737]">
-            Tenggat Jawaban harus di masa depan.
+            {deadlineError}
+          </p>
+        {:else if earliestDeparture}
+          <p class="mt-1 text-[11px] text-[var(--ss-muted)]">
+            Harus lebih awal dari keberangkatan efektif paling dekat ({formatDateTimeId(earliestDeparture)}). Setelah tenggat lewat, Pilihan Bawaan berlaku otomatis.
           </p>
         {:else}
           <p class="mt-1 text-[11px] text-[var(--ss-muted)]">
@@ -200,24 +267,39 @@
     </div>
 
     <div
-      class="mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--ss-line)] pt-4"
+      class="mt-5 flex flex-col gap-3 border-t border-[var(--ss-line)] pt-4 sm:flex-row sm:items-center sm:justify-between"
     >
-      <Button
-        variant="secondary"
-        disabled={submitting}
-        onclick={() => (rejectFormOpen = !rejectFormOpen)}
-      >
-        Tolak Kasus
-      </Button>
+      {#if blockReason}
+        <p
+          role="status"
+          class="text-xs font-medium text-[#92400e]"
+        >
+          {blockReason}
+        </p>
+      {:else}
+        <p class="text-xs text-[var(--ss-muted)]">
+          Keputusan akan dikonfirmasi ulang sebelum dikunci.
+        </p>
+      {/if}
 
-      <Button
-        loading={submitting}
-        disabled={!canConfirmApprove}
-        onclick={onApprove}
-      >
-        <DashboardIcon name="check" size={16} />
-        <span>{submitting ? "Menyimpan..." : "Setujui Kasus"}</span>
-      </Button>
+      <div class="flex flex-wrap items-center justify-end gap-2.5">
+        <Button
+          variant="secondary"
+          disabled={submitting}
+          onclick={() => (rejectFormOpen = !rejectFormOpen)}
+        >
+          Tolak Kasus
+        </Button>
+
+        <Button
+          loading={submitting}
+          disabled={!canConfirmApprove}
+          onclick={handleOpenConfirmDialog}
+        >
+          <DashboardIcon name="check" size={16} />
+          <span>{submitting ? "Menyimpan..." : "Setujui Kasus"}</span>
+        </Button>
+      </div>
     </div>
 
     {#if rejectFormOpen}
@@ -315,3 +397,137 @@
     </div>
   {/if}
 </Card>
+
+<dialog
+  bind:this={confirmDialog}
+  aria-labelledby="confirm-approve-dialog-title"
+  aria-describedby="confirm-approve-dialog-desc"
+  closedby={submitting ? "none" : "any"}
+  onclose={() => {
+    if (!submitting) confirmDialogOpen = false;
+  }}
+  class="confirm-approve-dialog"
+>
+  <div class="flex flex-col">
+    <header class="flex items-start justify-between gap-3 border-b border-[var(--ss-line)] px-5 py-4">
+      <div>
+        <p class="text-[11px] font-bold tracking-wider uppercase text-[var(--ss-ocean)]">
+          Konfirmasi persetujuan
+        </p>
+        <h2
+          id="confirm-approve-dialog-title"
+          class="mt-0.5 text-base font-bold text-[var(--ss-coastal)]"
+        >
+          Setujui & Kunci Keputusan Kasus?
+        </h2>
+      </div>
+      <button
+        type="button"
+        aria-label="Tutup dialog konfirmasi"
+        disabled={submitting}
+        onclick={() => (confirmDialogOpen = false)}
+        class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#f2f6f7] text-[var(--ss-muted)] hover:bg-[var(--ss-mint)] disabled:opacity-50"
+      >
+        <DashboardIcon name="close" size={16} />
+      </button>
+    </header>
+
+    <div class="space-y-4 px-5 py-4 text-xs text-[var(--ss-coastal)]">
+      <p id="confirm-approve-dialog-desc" class="text-[var(--ss-muted)]">
+        Setelah disetujui, Keputusan Trip dan nominal Simulasi Kas terkunci serta Tautan Opsi dibuat untuk semua Peserta.
+      </p>
+
+      <div class="space-y-2">
+        <p class="font-semibold text-[var(--ss-coastal)]">Ringkasan Keputusan Trip</p>
+        <ul class="space-y-2">
+          {#each decisionSummary as item (item.trip.trip_id)}
+            <li class="rounded-xl border border-[var(--ss-line)] bg-[var(--ss-warm)] p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-[var(--ss-coastal)]">
+                  Trip Terdampak #{item.index + 1}
+                </span>
+                {#if item.option}
+                  <Badge tone={item.option.kind === "cancel" ? "danger" : "info"}>
+                    {optionKindLabel(item.option.kind)}
+                  </Badge>
+                {/if}
+              </div>
+              {#if item.option}
+                <p class="mt-1 text-[var(--ss-muted)]">{item.option.summary}</p>
+                {#if item.option.new_departure_at}
+                  <p class="mt-1 text-[11px] text-[var(--ss-muted)] tabular-nums">
+                    Jadwal baru: {formatDateTimeId(item.option.new_departure_at)}
+                  </p>
+                {/if}
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 rounded-xl border border-[var(--ss-line)] bg-white p-3.5 sm:grid-cols-2">
+        <div>
+          <p class="text-[11px] text-[var(--ss-muted)]">Tenggat Jawaban</p>
+          <p class="mt-0.5 font-semibold text-[var(--ss-coastal)] tabular-nums">
+            {formatDateTimeId(toIsoTimestamp(responseDeadline))}
+          </p>
+        </div>
+        <div>
+          <p class="text-[11px] text-[var(--ss-muted)]">Rentang kas keluar</p>
+          <p class="mt-0.5 font-semibold text-[var(--ss-coastal)] tabular-nums">
+            {#if cashOutRange.minOut === cashOutRange.maxOut}
+              {formatRupiah(cashOutRange.minOut)}
+            {:else}
+              {formatRupiah(cashOutRange.minOut)} – {formatRupiah(cashOutRange.maxOut)}
+            {/if}
+          </p>
+          <p class="mt-0.5 text-[11px] text-[var(--ss-muted)] tabular-nums">
+            Perkiraan campuran: {formatRupiah(cashOutRange.mixedOut)}
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="flex items-center justify-end gap-2.5 border-t border-[var(--ss-line)] px-5 py-3.5">
+      <Button
+        variant="secondary"
+        disabled={submitting}
+        onclick={() => (confirmDialogOpen = false)}
+      >
+        Batal
+      </Button>
+      <Button
+        loading={submitting}
+        disabled={!canConfirmApprove}
+        onclick={handleConfirmApprove}
+      >
+        <DashboardIcon name="check" size={16} />
+        <span>Ya, Setujui & Kunci</span>
+      </Button>
+    </footer>
+  </div>
+</dialog>
+
+<style>
+  .confirm-approve-dialog {
+    margin: auto;
+    width: min(560px, calc(100vw - 24px));
+    max-height: calc(100vh - 32px);
+    padding: 0;
+    border: 0;
+    border-radius: 22px;
+    background: var(--ss-surface, #ffffff);
+    color: var(--ss-coastal, #123b4a);
+    box-shadow: 0 24px 64px #123b4a42;
+    overflow: auto;
+  }
+
+  .confirm-approve-dialog::backdrop {
+    background: #123b4a7a;
+    backdrop-filter: blur(2px);
+  }
+
+  :global(body:has(dialog.confirm-approve-dialog[open])) {
+    overflow: hidden;
+  }
+</style>
