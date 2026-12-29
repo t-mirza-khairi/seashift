@@ -17,6 +17,7 @@
   import type { AuthSession, UserRole } from "../lib/api/auth";
   import { ApiError } from "../lib/api/client";
   import {
+    caseCode,
     caseStatusGlyph,
     caseStatusLabel,
     caseStatusTone,
@@ -390,7 +391,7 @@
                 >
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-mono text-xs font-bold text-[var(--ss-coastal)]">
-                      KAS-{item.id.slice(-4).toUpperCase()}
+                      {caseCode(item.id)}
                     </span>
                     <Badge
                       tone={caseStatusTone(item.status)}
@@ -430,7 +431,7 @@
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base font-bold text-[var(--ss-coastal)]">
-                  KAS-{activeDetail.id.slice(-4).toUpperCase()}
+                  {caseCode(activeDetail.id)}
                 </h2>
                 <Badge
                   tone={caseStatusTone(activeDetail.status)}
