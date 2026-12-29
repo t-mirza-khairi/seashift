@@ -182,11 +182,13 @@
   // Data pelengkap: bila gagal, daftar Trip tetap tampil.
   function loadRelated(tripIds: string[], signal?: AbortSignal) {
     void loadParticipantCounts(tripIds, signal).then((counts) => {
-      if (!signal?.aborted) participantCounts = counts;
+      if (!signal?.aborted) participantCounts = { ...participantCounts, ...counts };
     });
     loadActiveCases(signal).then(
-      (cases) => {
-        if (!signal?.aborted) activeCases = cases;
+      ({ byTrip, incomplete }) => {
+        if (signal?.aborted) return;
+        activeCases = byTrip;
+        if (incomplete) listError = "Sebagian Kasus gagal dimuat, jadi badge Kasus mungkin belum lengkap. Coba muat ulang.";
       },
       () => {
         if (!signal?.aborted) listError = "Status Kasus gagal dimuat. Coba muat ulang.";
@@ -215,6 +217,11 @@
     } finally {
       loading = false;
     }
+  }
+
+  function reload() {
+    void loadAll();
+    onChanged?.();
   }
 
   $effect(() => {
@@ -337,13 +344,16 @@
   }
 </script>
 
+<!-- Selalu terpasang, supaya pembaca layar mengumumkan perubahan isinya. -->
+<p role="status" class="sr-only">{feedback}</p>
+
 <!-- Menempel di bawah topbar, supaya tetap terlihat saat baris yang diubah ada di bawah. -->
 {#snippet messages()}
   {#if feedback || listError}
     <div class="sticky top-[78px] z-10 space-y-2">
       {#if feedback}
         <div class="flex items-center justify-between gap-3 rounded-xl border border-[#48A9A6] bg-[#D5E9E3] py-1.5 pr-1.5 pl-3.5 text-sm font-medium text-[var(--ss-coastal)]">
-          <p role="status">{feedback}</p>
+          <p>{feedback}</p>
           <button type="button" class="grid size-9 shrink-0 place-items-center rounded-lg" aria-label="Tutup pesan" onclick={() => (feedback = "")}>
             <Icon name="close" size={16} />
           </button>
@@ -472,7 +482,8 @@
         <button
           type="button"
           onclick={openCreateModal}
-          class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[13px] bg-[#f8bc5e] px-3.5 py-2.5 text-[13.5px] font-bold text-[#123b4a] shadow-[0_6px_16px_rgba(0,0,0,0.2)] transition active:scale-[0.98]"
+          disabled={loading}
+          class="disabled:opacity-60 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[13px] bg-[#f8bc5e] px-3.5 py-2.5 text-[13.5px] font-bold text-[#123b4a] shadow-[0_6px_16px_rgba(0,0,0,0.2)] transition active:scale-[0.98]"
         >
           <Icon name="plus" size={16} />
           <span>Tambah Trip</span>
@@ -537,7 +548,7 @@
       {#if live}
         <button
           type="button"
-          onclick={() => loadAll()}
+          onclick={reload}
           disabled={loading}
           class="mt-0.5 shrink-0 rounded-xl border border-[var(--ss-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--ss-coastal)] shadow-[var(--ss-shadow-control)] disabled:opacity-60"
         >
@@ -688,10 +699,7 @@
   open={csvModalOpen}
   {live}
   onClose={() => (csvModalOpen = false)}
-  onImported={() => {
-    void loadAll();
-    onChanged?.();
-  }}
+  onImported={reload}
 />
 
 <ConfirmDeleteDialog
@@ -739,12 +747,12 @@
       </div>
       <div class="flex flex-wrap gap-2">
         {#if live}
-          <Button variant="ghost" onclick={() => loadAll()} disabled={loading}>Muat ulang</Button>
+          <Button variant="ghost" onclick={reload} disabled={loading}>Muat ulang</Button>
         {/if}
         <Button variant="secondary" onclick={() => (csvModalOpen = true)}>
           <Icon name="upload" size={16} />Impor CSV
         </Button>
-        <Button onclick={openCreateModal}>
+        <Button onclick={openCreateModal} disabled={loading}>
           <Icon name="plus" size={16} />Tambah Trip
         </Button>
       </div>

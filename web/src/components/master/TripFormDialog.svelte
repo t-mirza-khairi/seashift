@@ -52,6 +52,11 @@
   });
 
   function handleClose() {
+    // Browser tetap menutup dialog pada Esc kedua walau oncancel dicegah.
+    if (saving) {
+      dialog?.showModal();
+      return;
+    }
     departureError = "";
     onClose();
   }
@@ -67,6 +72,7 @@
   }
 </script>
 
+<!-- Klik di luar dialog tidak menutupnya, supaya isian tidak hilang tanpa sengaja. -->
 <dialog
   bind:this={dialog}
   aria-labelledby="trip-form-dialog-title"

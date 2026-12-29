@@ -7,7 +7,6 @@ import {
 import {
   KNOWN_SEA_AREAS,
   listDestinations,
-  listParticipants,
   listRoutes,
   listSeaAreas,
   listTrips,
@@ -23,6 +22,7 @@ import type { LatestWeatherResponse } from "../api/weather";
 import { caseStatusLabel, triggerKindLabel } from "../caseLabels";
 import { routes as navRoutes } from "../config/navigation";
 import { formatWib } from "../format";
+import { loadParticipantCounts } from "../tripList";
 import {
   buildTripWeatherSlides,
   findWorstWarning,
@@ -118,17 +118,7 @@ export function createDashboardResource(): DashboardResource {
       if (areas.length > 0) seaAreas = areas;
 
       // Ambil jumlah peserta asli per Trip secara paralel.
-      const countEntries = await Promise.all(
-        t.map(async (trip) => {
-          try {
-            const list = await listParticipants(trip.id, signal);
-            return [trip.id, list.length] as const;
-          } catch {
-            return [trip.id, 0] as const;
-          }
-        }),
-      );
-      participantCounts = Object.fromEntries(countEntries);
+      participantCounts = await loadParticipantCounts(t.map((trip) => trip.id), signal);
 
       // Ambil daftar Kasus dari server; bila endpoint belum terpasang (404/405/501), tampilkan kosong.
       try {

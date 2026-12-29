@@ -26,8 +26,8 @@ it("memetakan setiap Trip ke Kasus aktifnya dan melewati Kasus selesai", async (
   responses["/api/cases/k2"] = detail("t3");
 
   expect(await loadActiveCases()).toEqual({
-    t1: { id: "k1", status: "draft" },
-    t2: { id: "k1", status: "draft" },
+    byTrip: { t1: { id: "k1", status: "draft" }, t2: { id: "k1", status: "draft" } },
+    incomplete: false,
   });
 });
 
@@ -36,13 +36,13 @@ it("tetap menampilkan Kasus lain saat satu detail Kasus gagal dimuat", async () 
   responses["/api/cases/k1"] = new ApiError(500, "internal", "gagal");
   responses["/api/cases/k2"] = detail("t2");
 
-  expect(await loadActiveCases()).toEqual({ t2: { id: "k2", status: "rejected" } });
+  expect(await loadActiveCases()).toEqual({ byTrip: { t2: { id: "k2", status: "rejected" } }, incomplete: true });
 });
 
 it("tidak memakai Kasus contoh saat endpoint Kasus belum ada", async () => {
   responses["/api/cases"] = new ApiError(404, "request_failed", "tidak ada");
 
-  expect(await loadActiveCases()).toEqual({});
+  expect(await loadActiveCases()).toEqual({ byTrip: {}, incomplete: false });
 });
 
 it("membedakan nol Peserta dari jumlah yang gagal dimuat", async () => {
