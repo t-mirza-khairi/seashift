@@ -5,6 +5,7 @@ import {
   buildApproveBody,
   canAdminSubmit,
   canOwnerAct,
+  compareTripOptions,
   countPendingApprovals,
   defaultMessageTemplate,
   defaultResponseDeadline,
@@ -605,5 +606,95 @@ describe("teks dan identitas layar approval (issue #104)", () => {
     const swapped = defaultMessageTemplate([swapTrip], { t2: "t2-swap" });
     expect(swapped.toLowerCase()).not.toContain("jadwalkan ulang");
     expect(swapped.toLowerCase()).toContain("ikut");
+  });
+});
+
+describe("perbandingan opsi dan selisih kas per Trip (issue #105)", () => {
+  it("menghitung selisih beban kas (kas keluar + vendor hangus) pada skenario campuran terhadap opsi terhemat", () => {
+    const options: TripOption[] = [
+      makeOption({
+        id: "opt-swap",
+        kind: "swap_vessel",
+        cash_simulation: {
+          all_join: { held: 9_000_000, out: 0, vendor_lost: 0 },
+          mixed: { held: 4_500_000, out: 4_500_000, vendor_lost: 0 },
+          all_refund: { held: 0, out: 9_000_000, vendor_lost: 300_000 },
+        },
+      }),
+      makeOption({
+        id: "opt-postpone",
+        kind: "postpone",
+        cash_simulation: {
+          all_join: { held: 9_000_000, out: 0, vendor_lost: 300_000 },
+          mixed: { held: 4_500_000, out: 4_500_000, vendor_lost: 300_000 },
+          all_refund: { held: 0, out: 9_000_000, vendor_lost: 300_000 },
+        },
+      }),
+      makeOption({
+        id: "opt-reroute",
+        kind: "reroute",
+        cash_simulation: {
+          all_join: { held: 9_000_000, out: 400_000, vendor_lost: 0 },
+          mixed: { held: 4_500_000, out: 4_900_000, vendor_lost: 0 },
+          all_refund: { held: 0, out: 9_000_000, vendor_lost: 300_000 },
+        },
+      }),
+    ];
+
+    const compared = compareTripOptions(options);
+    expect(compared.get("opt-swap")).toEqual({
+      totalBurden: 4_500_000,
+      delta: 0,
+      status: "lowest",
+    });
+    expect(compared.get("opt-postpone")).toEqual({
+      totalBurden: 4_800_000,
+      delta: 300_000,
+      status: "higher",
+    });
+    expect(compared.get("opt-reroute")).toEqual({
+      totalBurden: 4_900_000,
+      delta: 400_000,
+      status: "higher",
+    });
+  });
+
+  it("menandai single saat hanya ada 1 opsi dan equal saat semua opsi punya beban kas sama", () => {
+    const single = compareTripOptions([
+      makeOption({
+        id: "only",
+        cash_simulation: {
+          all_join: { held: 5_000_000, out: 0, vendor_lost: 0 },
+          mixed: { held: 2_500_000, out: 2_500_000, vendor_lost: 200_000 },
+          all_refund: { held: 0, out: 5_000_000, vendor_lost: 200_000 },
+        },
+      }),
+    ]);
+    expect(single.get("only")).toEqual({
+      totalBurden: 2_700_000,
+      delta: 0,
+      status: "single",
+    });
+
+    const equal = compareTripOptions([
+      makeOption({
+        id: "a",
+        cash_simulation: {
+          all_join: { held: 5_000_000, out: 0, vendor_lost: 0 },
+          mixed: { held: 2_500_000, out: 2_500_000, vendor_lost: 0 },
+          all_refund: { held: 0, out: 5_000_000, vendor_lost: 0 },
+        },
+      }),
+      makeOption({
+        id: "b",
+        cash_simulation: {
+          all_join: { held: 5_000_000, out: 0, vendor_lost: 0 },
+          mixed: { held: 2_500_000, out: 2_500_000, vendor_lost: 0 },
+          all_refund: { held: 0, out: 5_000_000, vendor_lost: 0 },
+        },
+      }),
+    ]);
+    expect(equal.get("a")).toEqual({ totalBurden: 2_500_000, delta: 0, status: "equal" });
+    expect(equal.get("b")).toEqual({ totalBurden: 2_500_000, delta: 0, status: "equal" });
   });
 });

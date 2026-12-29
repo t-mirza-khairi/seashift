@@ -4,9 +4,10 @@
   - Owner (draft/submitted): pilih Tenggat Jawaban sebelum keberangkatan efektif, edit teks pesan
     (opsional, maks 1000 karakter), konfirmasi lewat dialog sebelum menyetujui, atau tolak dengan catatan.
   - Admin Ops (draft): hanya bisa mengajukan Kasus ke Owner.
-  - Kasus yang belum punya Opsi Trip untuk semua Trip tidak bisa diajukan/disetujui/ditolak.
+  - Bilah aksi sticky menjaga tombol tindakan, progres Trip terpilih, dan pesan galat tetap terjangkau saat menggulir.
 -->
 <script lang="ts">
+  import { tick } from "svelte";
   import DashboardIcon from "../icons/DashboardIcon.svelte";
   import Card from "../ui/Card.svelte";
   import Badge from "../ui/Badge.svelte";
@@ -49,6 +50,8 @@
     messageTemplate = $bindable(""),
     savedDeadline = null,
     submitting = false,
+    actionError = null,
+    onDismissError,
     onDeadlineManualEdit,
     onMessageManualEdit,
     onSubmitToOwner,
@@ -69,6 +72,8 @@
     messageTemplate: string;
     savedDeadline?: string | null;
     submitting?: boolean;
+    actionError?: string | null;
+    onDismissError?: () => void;
     onDeadlineManualEdit?: () => void;
     onMessageManualEdit?: () => void;
     onSubmitToOwner: () => void;
@@ -78,6 +83,7 @@
 
   let rejectFormOpen = $state(false);
   let rejectNote = $state("");
+  let rejectTextarea = $state<HTMLTextAreaElement>();
   let confirmDialogOpen = $state(false);
   let confirmDialog = $state<HTMLDialogElement>();
 
@@ -99,6 +105,7 @@
   const isOwner = $derived(role === "owner");
   const isOwnerActionable = $derived(canOwnerAct(role, status));
   const isAdminSubmittable = $derived(canAdminSubmit(role, status));
+  const showStickyBar = $derived(isOwnerActionable || isAdminSubmittable);
 
   const minDeadlineValue = $derived(
     toDatetimeLocalValue(new Date(Date.now() + 60_000).toISOString()),
@@ -140,6 +147,19 @@
   );
 
   const cashOutRange = $derived(summarizeApprovalCashOut(trips, selectedDecisions));
+
+  async function toggleRejectForm() {
+    rejectFormOpen = !rejectFormOpen;
+    if (rejectFormOpen) {
+      await tick();
+      rejectTextarea?.focus();
+    }
+  }
+
+  function closeRejectForm() {
+    rejectFormOpen = false;
+    rejectNote = "";
+  }
 
   function handleOpenConfirmDialog() {
     if (!canConfirmApprove) return;
@@ -270,106 +290,14 @@
         </p>
       {/if}
     </div>
-
-    <div
-      class="mt-5 flex flex-col gap-3 border-t border-[var(--ss-line)] pt-4 sm:flex-row sm:items-center sm:justify-between"
-    >
-      {#if blockReason}
-        <p
-          role="status"
-          class="text-xs font-medium text-[#92400e]"
-        >
-          {blockReason}
-        </p>
-      {:else}
-        <p class="text-xs text-[var(--ss-muted)]">
-          Keputusan akan dikonfirmasi ulang sebelum dikunci.
-        </p>
-      {/if}
-
-      <div class="flex flex-wrap items-center justify-end gap-2.5">
-        <Button
-          variant="secondary"
-          disabled={submitting}
-          onclick={() => (rejectFormOpen = !rejectFormOpen)}
-        >
-          Tolak Kasus
-        </Button>
-
-        <Button
-          loading={submitting}
-          disabled={!canConfirmApprove}
-          onclick={handleOpenConfirmDialog}
-        >
-          <DashboardIcon name="check" size={16} />
-          <span>{submitting ? "Menyimpan..." : "Setujui Kasus"}</span>
-        </Button>
-      </div>
-    </div>
-
-    {#if rejectFormOpen}
-      <div class="mt-4 rounded-[16px] border border-[#f5c2c2] bg-[#ffeded]/70 p-4">
-        <div class="flex items-center justify-between gap-2">
-          <label
-            for="reject-note"
-            class="block text-xs font-semibold text-[#a63737]"
-          >
-            Catatan penolakan (wajib diisi)
-          </label>
-          <span class="text-[11px] tabular-nums text-[#a63737]">
-            {rejectCharCount}/{MAX_APPROVAL_TEXT_CHARS}
-          </span>
-        </div>
-        <p class="mt-0.5 text-[11px] text-[#a63737]">
-          Penolakan pertama meminta agen menyusun ulang opsi. Penolakan kedua memindahkan Kasus ke Perlu Penanganan Manual.
-        </p>
-        <textarea
-          id="reject-note"
-          rows="3"
-          maxlength={MAX_APPROVAL_TEXT_CHARS}
-          bind:value={rejectNote}
-          disabled={submitting}
-          placeholder="Contoh: Kapal pengganti sedang perawatan, mohon cari jadwal tunda akhir pekan."
-          class="mt-2 w-full rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-white px-3 py-2 text-sm text-[var(--ss-coastal)] placeholder:text-[var(--ss-muted)]/60 focus:border-[var(--ss-danger)] focus:outline-none"
-        ></textarea>
-        <div class="mt-3 flex items-center justify-end gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={submitting}
-            onclick={() => {
-              rejectFormOpen = false;
-              rejectNote = "";
-            }}
-          >
-            Batal
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            loading={submitting}
-            disabled={rejectNoteError !== null}
-            onclick={handleConfirmReject}
-          >
-            {submitting ? "Mengirim..." : "Konfirmasi Penolakan"}
-          </Button>
-        </div>
-      </div>
-    {/if}
   {:else if isAdminSubmittable}
     <div
-      class="mt-4 flex flex-col gap-3 rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-[var(--ss-warm)] p-4 sm:flex-row sm:items-center sm:justify-between"
+      class="mt-4 rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-[var(--ss-warm)] p-4 text-xs text-[var(--ss-muted)]"
     >
-      <div class="text-xs text-[var(--ss-muted)]">
-        <p class="font-semibold text-[var(--ss-coastal)]">Kasus siap diajukan ke Owner</p>
-        <p class="mt-0.5">
-          Setelah diajukan, Owner akan memilih Keputusan Trip dan mengesahkan pesan Outbox.
-        </p>
-      </div>
-      <Button loading={submitting} disabled={!draftComplete} onclick={onSubmitToOwner}>
-        <DashboardIcon name="approval" size={16} />
-        <span>{submitting ? "Mengajukan..." : "Ajukan ke Owner"}</span>
-      </Button>
+      <p class="font-semibold text-[var(--ss-coastal)]">Kasus siap diajukan ke Owner</p>
+      <p class="mt-0.5">
+        Setelah diajukan, Owner akan memilih Keputusan Trip dan mengesahkan pesan Outbox.
+      </p>
     </div>
   {:else}
     <div
@@ -402,6 +330,149 @@
     </div>
   {/if}
 </Card>
+
+{#if showStickyBar}
+  <section
+    aria-label="Bilah aksi persetujuan Kasus"
+    class="sticky-action-bar rounded-[18px] border border-[var(--ss-line)] bg-white/95 p-3.5 backdrop-blur-sm sm:px-5 sm:py-4"
+  >
+    {#if actionError}
+      <div
+        role="alert"
+        class="mb-3 flex items-start justify-between gap-3 rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-[#ffeded] px-3.5 py-2.5 text-xs font-medium text-[#a63737]"
+      >
+        <span>{actionError}</span>
+        {#if onDismissError}
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Tutup pesan galat"
+            onclick={onDismissError}
+          >
+            <DashboardIcon name="close" size={14} />
+          </Button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if isOwnerActionable && draftComplete && rejectFormOpen}
+      <div class="mb-3 rounded-[14px] border border-[#f5c2c2] bg-[#ffeded]/70 p-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <label
+            for="reject-note"
+            class="block text-xs font-semibold text-[#a63737]"
+          >
+            Catatan penolakan (wajib diisi)
+          </label>
+          <span class="text-[11px] tabular-nums text-[#a63737]">
+            {rejectCharCount}/{MAX_APPROVAL_TEXT_CHARS}
+          </span>
+        </div>
+        <p class="mt-0.5 text-[11px] text-[#a63737]">
+          Penolakan pertama meminta agen menyusun ulang opsi. Penolakan kedua memindahkan Kasus ke Perlu Penanganan Manual.
+        </p>
+        <textarea
+          bind:this={rejectTextarea}
+          id="reject-note"
+          rows="2"
+          maxlength={MAX_APPROVAL_TEXT_CHARS}
+          bind:value={rejectNote}
+          disabled={submitting}
+          placeholder="Contoh: Kapal pengganti sedang perawatan, mohon cari jadwal tunda akhir pekan."
+          class="mt-2 w-full rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-white px-3 py-2 text-sm text-[var(--ss-coastal)] placeholder:text-[var(--ss-muted)]/60 focus:border-[var(--ss-danger)] focus:outline-none"
+        ></textarea>
+        <div class="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={submitting}
+            onclick={closeRejectForm}
+          >
+            Batal
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            loading={submitting}
+            disabled={rejectNoteError !== null}
+            onclick={handleConfirmReject}
+          >
+            {submitting ? "Mengirim..." : "Konfirmasi Penolakan"}
+          </Button>
+        </div>
+      </div>
+    {/if}
+
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="min-w-0">
+        {#if isOwnerActionable}
+          <div class="flex flex-wrap items-center gap-2">
+            <span
+              class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums {allTripsDecided
+                ? 'bg-[#e7f5ec] text-[#216843]'
+                : 'bg-[#fff4de] text-[#92400e]'}"
+            >
+              {decidedCount}/{totalTrips} Trip dipilih
+            </span>
+            {#if !blockReason}
+              <span class="text-xs text-[var(--ss-muted)]">
+                Siap dikonfirmasi sebelum dikunci.
+              </span>
+            {/if}
+          </div>
+          {#if blockReason}
+            <p role="status" class="mt-1 text-xs font-medium text-[#92400e]">
+              {blockReason}
+            </p>
+          {/if}
+        {:else}
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center rounded-full bg-[#eef7f5] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[var(--ss-ocean)]">
+              {totalTrips} Trip Terdampak
+            </span>
+            <span class="text-xs text-[var(--ss-muted)]">
+              {draftComplete
+                ? "Draf lengkap dan siap diajukan ke Owner."
+                : "Draf Opsi Trip belum lengkap."}
+            </span>
+          </div>
+        {/if}
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        {#if isOwnerActionable}
+          <Button
+            variant="secondary"
+            aria-expanded={rejectFormOpen}
+            disabled={submitting || !draftComplete}
+            onclick={toggleRejectForm}
+          >
+            {rejectFormOpen ? "Tutup Penolakan" : "Tolak Kasus"}
+          </Button>
+
+          <Button
+            variant={rejectFormOpen ? "ghost" : "primary"}
+            loading={submitting}
+            disabled={!canConfirmApprove}
+            onclick={handleOpenConfirmDialog}
+          >
+            <DashboardIcon name="check" size={16} />
+            <span>{submitting ? "Menyimpan..." : "Setujui Kasus"}</span>
+          </Button>
+        {:else if isAdminSubmittable}
+          <Button
+            loading={submitting}
+            disabled={!draftComplete}
+            onclick={onSubmitToOwner}
+          >
+            <DashboardIcon name="approval" size={16} />
+            <span>{submitting ? "Mengajukan..." : "Ajukan ke Owner"}</span>
+          </Button>
+        {/if}
+      </div>
+    </div>
+  </section>
+{/if}
 
 <dialog
   bind:this={confirmDialog}
@@ -514,6 +585,21 @@
 </dialog>
 
 <style>
+  .sticky-action-bar {
+    position: sticky;
+    bottom: 12px;
+    z-index: 15;
+    max-height: 75dvh;
+    overflow-y: auto;
+    box-shadow: 0 12px 28px -10px #123b4a33, 0 2px 6px #123b4a12;
+  }
+
+  @media (max-width: 760px) {
+    .sticky-action-bar {
+      bottom: calc(74px + env(safe-area-inset-bottom));
+    }
+  }
+
   .confirm-approve-dialog {
     margin: auto;
     width: min(560px, calc(100vw - 24px));

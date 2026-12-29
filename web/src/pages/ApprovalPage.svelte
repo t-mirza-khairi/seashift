@@ -72,7 +72,8 @@
   let loadingList = $state(true);
   let loadingDetail = $state(false);
   let submitting = $state(false);
-  let errorMessage = $state<string | null>(null);
+  let loadError = $state<string | null>(null);
+  let actionError = $state<string | null>(null);
   let feedbackMessage = $state<string | null>(null);
 
   const effectiveRole = $derived<UserRole>(session?.user.role ?? role ?? "owner");
@@ -127,7 +128,8 @@
 
   async function loadCaseDetailById(id: string) {
     loadingDetail = true;
-    errorMessage = null;
+    loadError = null;
+    actionError = null;
     try {
       const result = await getCaseDetail(id);
       activeDetail = result.data;
@@ -135,7 +137,7 @@
       hydrateFormFromDetail(result.data);
     } catch (error) {
       activeDetail = null;
-      errorMessage =
+      loadError =
         error instanceof ApiError
           ? error.message
           : "Gagal memuat detail Kasus.";
@@ -146,7 +148,7 @@
 
   async function loadCasesList(preferredId?: string | null) {
     loadingList = true;
-    errorMessage = null;
+    loadError = null;
     try {
       const result = await listCases();
       cases = result.data;
@@ -169,7 +171,7 @@
         activeDetail = null;
       }
     } catch (error) {
-      errorMessage =
+      loadError =
         error instanceof ApiError
           ? error.message
           : "Gagal memuat daftar Kasus.";
@@ -182,11 +184,13 @@
     if (id === selectedCaseId) return;
     selectedCaseId = id;
     feedbackMessage = null;
-    errorMessage = null;
+    loadError = null;
+    actionError = null;
     void loadCaseDetailById(id);
   }
 
   function handleSelectOption(tripId: string, optionId: string) {
+    actionError = null;
     const nextDecisions = {
       ...selectedDecisions,
       [tripId]: optionId,
@@ -207,7 +211,7 @@
   async function handleSubmitToOwner() {
     if (!activeDetail || !draftComplete) return;
     submitting = true;
-    errorMessage = null;
+    actionError = null;
     feedbackMessage = null;
     try {
       const res =
@@ -219,7 +223,7 @@
       onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
-      errorMessage =
+      actionError =
         error instanceof ApiError
           ? error.message
           : "Gagal mengajukan Kasus ke Owner.";
@@ -235,17 +239,17 @@
       earliestDeparture,
     );
     if (deadlineError) {
-      errorMessage = deadlineError;
+      actionError = deadlineError;
       return;
     }
     const templateError = validateMessageTemplate(messageTemplate);
     if (templateError) {
-      errorMessage = templateError;
+      actionError = templateError;
       return;
     }
 
     submitting = true;
-    errorMessage = null;
+    actionError = null;
     feedbackMessage = null;
     try {
       const payload = buildApproveBody(
@@ -264,7 +268,7 @@
       onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
-      errorMessage =
+      actionError =
         error instanceof ApiError
           ? error.message
           : "Gagal menyetujui Kasus.";
@@ -277,12 +281,12 @@
     if (!activeDetail || !draftComplete) return;
     const noteError = validateRejectNote(note);
     if (noteError) {
-      errorMessage = noteError;
+      actionError = noteError;
       return;
     }
 
     submitting = true;
-    errorMessage = null;
+    actionError = null;
     feedbackMessage = null;
     try {
       const res =
@@ -297,7 +301,7 @@
       onChanged?.();
       await loadCasesList(activeDetail.id);
     } catch (error) {
-      errorMessage =
+      actionError =
         error instanceof ApiError ? error.message : "Gagal menolak Kasus.";
     } finally {
       submitting = false;
@@ -346,24 +350,24 @@
     </div>
   {/if}
 
-  {#if errorMessage}
+  {#if loadError}
     <div
       role="alert"
       class="flex items-center justify-between gap-3 rounded-[var(--ss-radius-control)] border border-[#f5c2c2] bg-[#ffeded] px-4 py-3 text-xs font-medium text-[#a63737]"
     >
-      <span>{errorMessage}</span>
+      <span>{loadError}</span>
       <Button
         size="sm"
         variant="ghost"
         aria-label="Tutup pesan galat"
-        onclick={() => (errorMessage = null)}
+        onclick={() => (loadError = null)}
       >
         <DashboardIcon name="close" size={14} />
       </Button>
     </div>
   {/if}
 
-  <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+  <div class="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
     <!-- Daftar Kasus -->
     <aside class="lg:col-span-4">
       <Card class="!p-0 overflow-hidden">
@@ -390,10 +394,11 @@
               <li>
                 <button
                   type="button"
+                  aria-current={item.id === selectedCaseId ? "true" : undefined}
                   onclick={() => handleSelectCase(item.id)}
                   class="flex w-full flex-col gap-2 px-5 py-4 text-left transition-colors {item.id ===
                   selectedCaseId
-                    ? 'bg-[#eaf6f3]'
+                    ? 'bg-[#eaf6f3] shadow-[inset_3px_0_0_0_var(--ss-ocean)]'
                     : 'hover:bg-[var(--ss-warm)]'}"
                 >
                   <div class="flex items-center justify-between gap-2">
@@ -422,7 +427,7 @@
     </aside>
 
     <!-- Detail Kasus -->
-    <div class="grid grid-cols-1 gap-5 lg:col-span-8">
+    <div class="grid grid-cols-1 content-start gap-5 lg:col-span-8">
       {#if loadingDetail}
         <Card class="py-12 text-center text-sm text-[var(--ss-muted)]">
           Memuat detail Kasus...
@@ -493,8 +498,16 @@
           bind:messageTemplate
           savedDeadline={activeDetail.response_deadline}
           {submitting}
-          onDeadlineManualEdit={() => (deadlineEdited = true)}
-          onMessageManualEdit={() => (messageEdited = true)}
+          {actionError}
+          onDismissError={() => (actionError = null)}
+          onDeadlineManualEdit={() => {
+            deadlineEdited = true;
+            actionError = null;
+          }}
+          onMessageManualEdit={() => {
+            messageEdited = true;
+            actionError = null;
+          }}
           onSubmitToOwner={handleSubmitToOwner}
           onApprove={handleApprove}
           onReject={handleReject}
