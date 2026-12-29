@@ -5,6 +5,9 @@
   dan tautan gulir ke bagian Masalah.
 -->
 <script lang="ts">
+  import { ApiError } from "../../lib/api/client";
+  import { authStore } from "../../lib/stores/auth.svelte";
+
   let {
     onNavigate,
     onSelectScene,
@@ -17,6 +20,26 @@
     if (!onNavigate) return;
     event.preventDefault();
     onNavigate(path);
+  }
+
+  let demoLoading = $state(false);
+  let demoError = $state("");
+
+  async function openDemo() {
+    if (demoLoading) return;
+    demoLoading = true;
+    demoError = "";
+    try {
+      await authStore.signInDemo();
+      onNavigate?.("/dashboard");
+    } catch (error) {
+      demoError =
+        error instanceof ApiError && error.code === "demo_account_missing"
+          ? "Demo belum tersedia saat ini."
+          : "Demo gagal dibuka. Periksa koneksi, lalu coba lagi.";
+    } finally {
+      demoLoading = false;
+    }
   }
 </script>
 
@@ -56,12 +79,18 @@
   </h1>
 
   <div class="isi">
-    <p class="uraian">
-      Awali liburan bersama Seashift dan jelajahi pulau-pulau Indonesia dengan
-      kapal cepat.
-    </p>
+    {#if demoError}
+      <p class="uraian" role="alert">{demoError}</p>
+    {:else}
+      <p class="uraian">
+        Awali liburan bersama Seashift dan jelajahi pulau-pulau Indonesia dengan
+        kapal cepat.
+      </p>
+    {/if}
     <div class="aksi">
-      <button type="button" class="demo" onclick={() => onSelectScene?.(2)}>Coba demo</button>
+      <button type="button" class="demo" aria-disabled={demoLoading} aria-busy={demoLoading} onclick={openDemo}>
+        {demoLoading ? "Membuka demo…" : "Coba demo"}
+      </button>
       <button type="button" class="panduan" onclick={() => onSelectScene?.(1)}>Panduan sebelum berangkat</button>
     </div>
   </div>
@@ -116,6 +145,7 @@
   .aksi button { min-height: 48px; font-size: 14px; font-weight: 600; cursor: pointer; }
   .demo { padding: 0 clamp(18px, 5.4vw, 24px); background: #102A3A; color: #FAF7F0; transition: background-color 200ms; }
   .demo:hover { background: #176B73; }
+  .aksi .demo[aria-disabled="true"] { opacity: 0.75; cursor: progress; }
   .panduan { text-decoration: underline; text-decoration-color: #7DA4B0; text-underline-offset: 5px; transition: text-decoration-color 200ms; }
   .panduan:hover { text-decoration-color: currentColor; }
 

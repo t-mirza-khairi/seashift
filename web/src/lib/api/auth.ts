@@ -54,6 +54,10 @@ export async function logout(): Promise<void> {
   });
 }
 
+export async function demoLogin(): Promise<AuthSession> {
+  return apiRequest<AuthSession>("/api/auth/demo-login", { method: "POST" });
+}
+
 export async function demoSwitch(role: UserRole): Promise<AuthSession> {
   return apiRequest<AuthSession>("/api/auth/demo-switch", {
     method: "POST",

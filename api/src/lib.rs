@@ -149,6 +149,7 @@ fn build_app_with_services(
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/join", post(auth::join))
+        .route("/api/auth/demo-login", post(auth::demo_login))
         .route("/api/auth/demo-switch", post(auth::demo_switch))
         .route("/api/auth/google", get(google_auth::start))
         .route("/api/auth/google/callback", get(google_auth::callback))
