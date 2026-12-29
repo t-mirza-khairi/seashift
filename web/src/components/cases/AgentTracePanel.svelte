@@ -3,12 +3,20 @@
   import Button from "../ui/Button.svelte";
   import Card from "../ui/Card.svelte";
   import { subscribeCaseEvents, type CaseEventsConnection } from "../../lib/api/caseEvents";
-  import { applyStep, toolLabel } from "../../lib/caseTrace";
+  import { applyStep, isDraftSavedStep, toolLabel } from "../../lib/caseTrace";
   import { caseStatusGlyph, caseStatusLabel, caseStatusTone } from "../../lib/caseLabels";
   import { formatWib } from "../../lib/format";
-  import type { CaseStatusEvent, TraceStep } from "../../lib/types/cases";
+  import type { CaseStatus, CaseStatusEvent, TraceStep } from "../../lib/types/cases";
 
-  let { caseId, onChange }: { caseId: string; onChange?: () => void } = $props();
+  let {
+    caseId,
+    onChange,
+    onSteps,
+  }: {
+    caseId: string;
+    onChange?: (status?: CaseStatus) => void;
+    onSteps?: (steps: TraceStep[]) => void;
+  } = $props();
 
   let rows = $state<TraceStep[]>([]);
   let connection = $state<CaseEventsConnection>("connecting");
@@ -27,13 +35,19 @@
     void attempt;
     rows = [];
     status = null;
+    onSteps?.([]);
 
     // Koneksi ditutup saat komponen dilepas atau pindah Kasus.
     return subscribeCaseEvents(id, {
-      onStep: step => (rows = applyStep(rows, step)),
+      onStep: step => {
+        const isNew = !rows.some(row => row.seq === step.seq);
+        rows = applyStep(rows, step);
+        onSteps?.(rows);
+        if (isNew && isDraftSavedStep(step)) onChange?.();
+      },
       onStatus: event => {
         status = event;
-        onChange?.();
+        onChange?.(event.status);
       },
       onConnection: state => {
         connection = state;
