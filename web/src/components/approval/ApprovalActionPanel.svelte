@@ -24,9 +24,11 @@
     canAdminSubmit,
     canOwnerAct,
     MAX_APPROVAL_TEXT_CHARS,
+    optionTitle,
     summarizeApprovalCashOut,
     toDatetimeLocalValue,
     toIsoTimestamp,
+    tripHeading,
     validateMessageTemplate,
     validateRejectNote,
     validateResponseDeadline,
@@ -48,6 +50,7 @@
     savedDeadline = null,
     submitting = false,
     onDeadlineManualEdit,
+    onMessageManualEdit,
     onSubmitToOwner,
     onApprove,
     onReject,
@@ -67,6 +70,7 @@
     savedDeadline?: string | null;
     submitting?: boolean;
     onDeadlineManualEdit?: () => void;
+    onMessageManualEdit?: () => void;
     onSubmitToOwner: () => void;
     onApprove: () => void;
     onReject: (note: string) => void;
@@ -229,7 +233,7 @@
           Terpilih: <strong class="text-[var(--ss-coastal)]">{decidedCount}</strong> dari {totalTrips} Trip Terdampak.
         </p>
         <p class="mt-1 text-[11px] text-[var(--ss-muted)]">
-          Nominal refund dan voucher dihitung dari Kebijakan Pembatalan di server dan tidak dikirim dari formulir ini.
+          Nominal refund dan voucher dihitung otomatis dari Kebijakan Pembatalan dan terkunci setelah disetujui.
         </p>
       </div>
     </div>
@@ -253,6 +257,7 @@
         rows="4"
         maxlength={MAX_APPROVAL_TEXT_CHARS}
         bind:value={messageTemplate}
+        oninput={() => onMessageManualEdit?.()}
         disabled={submitting}
         placeholder="Halo {'{nama}'}, ..."
         class="mt-1.5 w-full rounded-[var(--ss-radius-control)] border border-[var(--ss-line)] bg-white px-3.5 py-2.5 text-sm text-[var(--ss-coastal)] placeholder:text-[var(--ss-muted)]/60 focus:border-[var(--ss-ocean)] focus:outline-none disabled:bg-[var(--ss-warm)]"
@@ -444,7 +449,7 @@
             <li class="rounded-xl border border-[var(--ss-line)] bg-[var(--ss-warm)] p-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-semibold text-[var(--ss-coastal)]">
-                  Trip Terdampak #{item.index + 1}
+                  {tripHeading(item.trip, item.index)}
                 </span>
                 {#if item.option}
                   <Badge tone={item.option.kind === "cancel" ? "danger" : "info"}>
@@ -453,11 +458,11 @@
                 {/if}
               </div>
               {#if item.option}
-                <p class="mt-1 text-[var(--ss-muted)]">{item.option.summary}</p>
-                {#if item.option.new_departure_at}
-                  <p class="mt-1 text-[11px] text-[var(--ss-muted)] tabular-nums">
-                    Jadwal baru: {formatDateTimeId(item.option.new_departure_at)}
-                  </p>
+                <p class="mt-1 font-medium text-[var(--ss-coastal)]">
+                  {optionTitle(item.trip, item.option)}
+                </p>
+                {#if item.option.summary.trim()}
+                  <p class="mt-0.5 text-[11px] text-[var(--ss-muted)]">{item.option.summary}</p>
                 {/if}
               {/if}
             </li>

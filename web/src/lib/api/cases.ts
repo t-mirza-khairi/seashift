@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from "./client";
+import type { VesselType } from "./master";
 
 export type CaseStatus =
   | "draft"
@@ -36,19 +37,47 @@ export interface CashSimulation {
   mixed: CashScenario;
 }
 
+export interface TripDestination {
+  id: string;
+  name: string;
+}
+
+export type AffectedReason =
+  | {
+      kind: "wave";
+      sea_area_name: string;
+      wave_max_m: number;
+      vessel_max_wave_m: number;
+    }
+  | {
+      kind: "notice_destination";
+      destination_id: string;
+    }
+  | {
+      kind: "notice_vessel_type";
+      vessel_type: VesselType;
+    };
+
 export interface TripOption {
   id: string;
   kind: TripOptionKind;
   summary: string;
   new_departure_at: string | null;
   new_vessel_id: string | null;
+  new_vessel_name?: string | null;
   new_route_id: string | null;
+  new_route_name?: string | null;
   cash_simulation: CashSimulation;
 }
 
 export interface CaseTripDetail {
   trip_id: string;
   departure_at: string;
+  route_name?: string;
+  vessel_name?: string;
+  destinations?: TripDestination[];
+  participant_count?: number;
+  reasons?: AffectedReason[];
   options: TripOption[];
   decision: string | null;
 }
@@ -98,7 +127,7 @@ export interface DataResult<T> {
 }
 
 export const DEFAULT_MESSAGE_TEMPLATE =
-  "Halo {nama}, terkait peringatan cuaca di perairan tujuan, Trip Anda telah kami jadwalkan ulang sesuai Keputusan Trip. Silakan pilih opsi Anda (ikut, voucher, atau refund) melalui Tautan Opsi sebelum tenggat waktu.";
+  "Halo {nama}, terkait kondisi cuaca atau pelayaran, ada perubahan pada Trip Anda. Silakan lihat Keputusan Trip dan sampaikan pilihan Anda melalui Tautan Opsi.";
 
 // --- Fallback data mock untuk GET /api/cases dan GET /api/cases/{id} selama endpoint baca belum terpasang ---
 
@@ -128,16 +157,33 @@ const mockStore: MockCaseRecord[] = [
         {
           trip_id: "11111111-1111-4111-8111-000000000001",
           departure_at: "2026-12-29T07:00:00+07:00",
+          route_name: "Snorkeling Rubiah & Iboih",
+          vessel_name: "KM Sabang 01",
+          destinations: [
+            { id: "dest-rubiah", name: "Pulau Rubiah" },
+            { id: "dest-iboih", name: "Pantai Iboih" },
+          ],
+          participant_count: 12,
+          reasons: [
+            {
+              kind: "wave",
+              sea_area_name: "Perairan Sabang Banda Aceh",
+              wave_max_m: 2.5,
+              vessel_max_wave_m: 1.5,
+            },
+          ],
           decision: null,
           options: [
             {
               id: "aaaa1111-1111-4111-8111-000000000001",
               kind: "swap_vessel",
               summary:
-                "Ganti ke KM Weh Jaya (batas gelombang 3,0 m, kapasitas 20 Peserta) pada jadwal yang sama.",
+                "KM Weh Jaya memiliki batas gelombang 3,0 m dan kapasitas 20 Peserta sehingga jadwal dan Rute tetap berjalan.",
               new_departure_at: null,
               new_vessel_id: "ves-weh-jaya-01",
+              new_vessel_name: "KM Weh Jaya",
               new_route_id: null,
+              new_route_name: null,
               cash_simulation: {
                 all_join: { held: 18000000, out: 0, vendor_lost: 0 },
                 mixed: { held: 14400000, out: 3600000, vendor_lost: 0 },
@@ -148,10 +194,12 @@ const mockStore: MockCaseRecord[] = [
               id: "aaaa1111-1111-4111-8111-000000000002",
               kind: "postpone",
               summary:
-                "Tunda keberangkatan ke 30 Des 2026 pukul 07.00 WIB saat tinggi gelombang turun ke 1,25 m.",
+                "Prakiraan tinggi gelombang turun ke 1,25 m pada 30 Des sehingga masih di bawah batas KM Sabang 01.",
               new_departure_at: "2026-12-30T07:00:00+07:00",
               new_vessel_id: null,
+              new_vessel_name: null,
               new_route_id: null,
+              new_route_name: null,
               cash_simulation: {
                 all_join: { held: 18000000, out: 0, vendor_lost: 600000 },
                 mixed: { held: 12600000, out: 5400000, vendor_lost: 600000 },
@@ -162,10 +210,12 @@ const mockStore: MockCaseRecord[] = [
               id: "aaaa1111-1111-4111-8111-000000000003",
               kind: "cancel",
               summary:
-                "Batalkan Trip dan tawarkan voucher 110% atau refund penuh sesuai Kebijakan Pembatalan.",
+                "Opsi terakhir bila tidak ingin memindahkan Kapal maupun menunda jadwal; Peserta memilih voucher atau refund.",
               new_departure_at: null,
               new_vessel_id: null,
+              new_vessel_name: null,
               new_route_id: null,
+              new_route_name: null,
               cash_simulation: {
                 all_join: { held: 0, out: 18000000, vendor_lost: 1500000 },
                 mixed: { held: 7200000, out: 10800000, vendor_lost: 1500000 },
@@ -177,16 +227,28 @@ const mockStore: MockCaseRecord[] = [
         {
           trip_id: "11111111-1111-4111-8111-000000000002",
           departure_at: "2026-12-29T08:30:00+07:00",
+          route_name: "Diving Pulau Rondo",
+          vessel_name: "KM Rondo Explorer",
+          destinations: [{ id: "dest-rondo", name: "Pulau Rondo" }],
+          participant_count: 8,
+          reasons: [
+            {
+              kind: "notice_destination",
+              destination_id: "dest-rondo",
+            },
+          ],
           decision: null,
           options: [
             {
               id: "bbbb2222-2222-4222-8222-000000000001",
               kind: "reroute",
               summary:
-                "Alihkan ke Rute Rubiah–Iboih (tidak terdampak menurut data, biaya tambahan Rp150.000).",
+                "Rute Rubiah–Iboih tidak terdampak menurut data Maklumat dengan biaya tambahan Rute Rp150.000.",
               new_departure_at: null,
               new_vessel_id: null,
+              new_vessel_name: null,
               new_route_id: "route-rubiah-iboih",
+              new_route_name: "Rute Rubiah–Iboih",
               cash_simulation: {
                 all_join: { held: 14000000, out: 150000, vendor_lost: 0 },
                 mixed: { held: 10500000, out: 3650000, vendor_lost: 0 },
@@ -197,10 +259,12 @@ const mockStore: MockCaseRecord[] = [
               id: "bbbb2222-2222-4222-8222-000000000002",
               kind: "postpone",
               summary:
-                "Tunda keberangkatan ke 30 Des 2026 pukul 08.30 WIB menunggu jendela cuaca tenang.",
+                "Menunggu jendela cuaca tenang dan berakhirnya pembatasan di Pulau Rondo.",
               new_departure_at: "2026-12-30T08:30:00+07:00",
               new_vessel_id: null,
+              new_vessel_name: null,
               new_route_id: null,
+              new_route_name: null,
               cash_simulation: {
                 all_join: { held: 14000000, out: 0, vendor_lost: 450000 },
                 mixed: { held: 9800000, out: 4200000, vendor_lost: 450000 },
@@ -240,16 +304,31 @@ const mockStore: MockCaseRecord[] = [
         {
           trip_id: "22222222-2222-4222-8222-000000000001",
           departure_at: "2026-12-29T06:30:00+07:00",
+          route_name: "Jelajah Balohan–Rubiah",
+          vessel_name: "KM Balohan Open",
+          destinations: [
+            { id: "dest-balohan", name: "Dermaga Balohan" },
+            { id: "dest-rubiah", name: "Pulau Rubiah" },
+          ],
+          participant_count: 6,
+          reasons: [
+            {
+              kind: "notice_vessel_type",
+              vessel_type: "open_deck",
+            },
+          ],
           decision: null,
           options: [
             {
               id: "cccc3333-3333-4333-8333-000000000001",
               kind: "postpone",
               summary:
-                "Tunda ke 31 Des 2026 pukul 06.30 WIB setelah masa berlaku Maklumat Pelayaran berakhir.",
+                "Masa berlaku Maklumat Pelayaran berakhir sebelum 31 Des pagi.",
               new_departure_at: "2026-12-31T06:30:00+07:00",
               new_vessel_id: null,
+              new_vessel_name: null,
               new_route_id: null,
+              new_route_name: null,
               cash_simulation: {
                 all_join: { held: 9600000, out: 0, vendor_lost: 300000 },
                 mixed: { held: 6720000, out: 2880000, vendor_lost: 300000 },
@@ -263,7 +342,9 @@ const mockStore: MockCaseRecord[] = [
                 "Batalkan Trip karena penutupan dermaga Balohan dan terbitkan voucher atau refund.",
               new_departure_at: null,
               new_vessel_id: null,
+              new_vessel_name: null,
               new_route_id: null,
+              new_route_name: null,
               cash_simulation: {
                 all_join: { held: 0, out: 9600000, vendor_lost: 800000 },
                 mixed: { held: 3840000, out: 5760000, vendor_lost: 800000 },
@@ -294,16 +375,30 @@ const mockStore: MockCaseRecord[] = [
         {
           trip_id: "33333333-3333-4333-8333-000000000001",
           departure_at: "2026-12-29T07:30:00+07:00",
+          route_name: "Sabang Utara",
+          vessel_name: "KM Sabang 02",
+          destinations: [{ id: "dest-utara", name: "Tanjung Sabang" }],
+          participant_count: 10,
+          reasons: [
+            {
+              kind: "wave",
+              sea_area_name: "Perairan Sabang Banda Aceh",
+              wave_max_m: 2.0,
+              vessel_max_wave_m: 1.5,
+            },
+          ],
           decision: "dddd4444-4444-4444-8444-000000000001",
           options: [
             {
               id: "dddd4444-4444-4444-8444-000000000001",
               kind: "reroute",
               summary:
-                "Alihkan ke Rute Teluk Sabang (perairan terlindung, tidak terdampak menurut data).",
+                "Perairan Teluk Sabang tidak terdampak menurut data peringatan gelombang.",
               new_departure_at: null,
               new_vessel_id: null,
+              new_vessel_name: null,
               new_route_id: "route-teluk-sabang",
+              new_route_name: "Rute Teluk Sabang",
               cash_simulation: {
                 all_join: { held: 12000000, out: 0, vendor_lost: 0 },
                 mixed: { held: 9600000, out: 2400000, vendor_lost: 0 },

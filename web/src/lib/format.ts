@@ -23,6 +23,12 @@ export function formatWib(iso: string, now: Date = new Date()): string {
   return `${plain(day.format(at))}, ${clock} WIB`;
 }
 
+/** "30 Des" dalam WIB */
+export function formatShortDay(iso: string): string | null {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : plain(day.format(ms));
+}
+
 /** "Kam, 31 Des 2026" */
 export function formatTripDate(iso: string): string {
   const ms = Date.parse(iso);

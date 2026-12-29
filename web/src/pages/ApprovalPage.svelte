@@ -24,8 +24,10 @@
     triggerKindLabel,
   } from "../lib/caseLabels";
   import {
+    approvalSubtitle,
     buildApproveBody,
     canOwnerAct,
+    defaultMessageTemplate,
     defaultResponseDeadline,
     earliestEffectiveDeparture,
     hasCompleteDraft,
@@ -79,6 +81,7 @@
   let responseDeadlineInput = $state("");
   let deadlineEdited = $state(false);
   let messageTemplate = $state(DEFAULT_MESSAGE_TEMPLATE);
+  let messageEdited = $state(false);
 
   const selectedSummary = $derived(
     cases.find((item) => item.id === selectedCaseId) ?? null,
@@ -117,7 +120,9 @@
       nextDecisions,
       detail.response_deadline,
     );
-    messageTemplate = detail.messages[0]?.body ?? DEFAULT_MESSAGE_TEMPLATE;
+    const savedMessage = detail.messages[0]?.body;
+    messageEdited = Boolean(savedMessage);
+    messageTemplate = savedMessage ?? defaultMessageTemplate(detail.trips, nextDecisions);
   }
 
   async function loadCaseDetailById(id: string) {
@@ -193,6 +198,9 @@
         nextDecisions,
         activeDetail.response_deadline,
       );
+    }
+    if (!messageEdited && activeDetail) {
+      messageTemplate = defaultMessageTemplate(activeDetail.trips, nextDecisions);
     }
   }
 
@@ -302,14 +310,14 @@
 </script>
 
 <div class="grid grid-cols-1 gap-5">
-  <!-- Ringkasan & status sumber data -->
+  <!-- Ringkasan peran -->
   <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm text-[var(--ss-muted)]">
-      Tinjau Opsi Trip, periksa Simulasi Kas terkunci, lalu ajukan atau sahkan Keputusan Trip.
+      {approvalSubtitle(effectiveRole)}
     </p>
-    <Badge tone={dataSource === "api" ? "success" : "info"}>
-      {dataSource === "api" ? "Terhubung ke API" : "Data simulasi"}
-    </Badge>
+    {#if dataSource === "mock"}
+      <Badge tone="info">Data simulasi</Badge>
+    {/if}
   </div>
 
   {#if dataSource === "mock" && !loadingList}
@@ -317,8 +325,7 @@
       role="status"
       class="rounded-[var(--ss-radius-control)] border border-[#cfe5ec] bg-[#eff8fb] px-4 py-3 text-xs text-[var(--ss-coastal)]"
     >
-      Endpoint <code class="font-mono font-semibold">GET /api/cases</code> belum tersedia di server.
-      Daftar di bawah memakai data simulasi; saat endpoint baca terpasang, aksi ajukan, setujui, dan tolak langsung mengirim ke API approval (<code class="font-mono">/api/cases/&#123;id&#125;/submit|approve|reject</code>).
+      Menampilkan data contoh karena daftar Kasus belum tersedia.
     </div>
   {/if}
 
@@ -487,6 +494,7 @@
           savedDeadline={activeDetail.response_deadline}
           {submitting}
           onDeadlineManualEdit={() => (deadlineEdited = true)}
+          onMessageManualEdit={() => (messageEdited = true)}
           onSubmitToOwner={handleSubmitToOwner}
           onApprove={handleApprove}
           onReject={handleReject}

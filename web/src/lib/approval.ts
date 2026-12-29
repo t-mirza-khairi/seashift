@@ -1,11 +1,16 @@
 import type { UserRole } from "./api/auth";
+import { VESSEL_TYPE_LABELS } from "./api/master";
+import { formatShortDay, formatTripTime } from "./format";
 import {
+  DEFAULT_MESSAGE_TEMPLATE,
   formatDateTimeId,
+  type AffectedReason,
   type ApproveCasePayload,
   type CaseDetail,
   type CaseStatus,
   type CaseTripDetail,
   type TripOption,
+  type TripOptionKind,
 } from "./api/cases";
 
 /** Batas karakter teks pesan & catatan penolakan, selaras dengan MAX_TEXT_CHARS di api/src/approval.rs. */
@@ -34,6 +39,141 @@ export function canOwnerAct(role: UserRole, status: CaseStatus): boolean {
 /** Admin Ops hanya dapat mengajukan Kasus berstatus draf ke Owner. */
 export function canAdminSubmit(role: UserRole, status: CaseStatus): boolean {
   return role === "admin_ops" && status === "draft";
+}
+
+/** Subjudul halaman persetujuan sesuai wewenang peran. */
+export function approvalSubtitle(role: UserRole): string {
+  if (role === "owner") {
+    return "Tinjau Opsi Trip dan Simulasi Kas, lalu pilih dan sahkan Keputusan Trip.";
+  }
+  return "Tinjau Opsi Trip dan Simulasi Kas, lalu ajukan Kasus draf ke Owner.";
+}
+
+const waveMeterFormat = new Intl.NumberFormat("id-ID", {
+  maximumFractionDigits: 2,
+});
+
+function formatWaveMeters(meters: number): string {
+  return `${waveMeterFormat.format(meters)} m`;
+}
+
+/** Nama atau tujuan utama Trip di kepala kartu approval. */
+export function tripHeading(trip: CaseTripDetail, index: number): string {
+  const route = trip.route_name?.trim();
+  if (route) return route;
+  const destNames = (trip.destinations ?? [])
+    .map((dest) => dest.name.trim())
+    .filter(Boolean);
+  if (destNames.length > 0) return destNames.join(" – ");
+  return `Trip #${index + 1}`;
+}
+
+function formatSingleReason(
+  reason: AffectedReason,
+  destinationMap: Map<string, string>,
+): string {
+  switch (reason.kind) {
+    case "wave":
+      return `Gelombang ${formatWaveMeters(reason.wave_max_m)} di ${reason.sea_area_name} (batas Kapal ${formatWaveMeters(reason.vessel_max_wave_m)})`;
+    case "notice_destination": {
+      const name = destinationMap.get(reason.destination_id);
+      return name
+        ? `Maklumat Pelayaran menutup ${name}`
+        : "Maklumat Pelayaran menutup Destinasi pada Rute ini";
+    }
+    case "notice_vessel_type":
+      return `Maklumat Pelayaran menutup Kapal ${VESSEL_TYPE_LABELS[reason.vessel_type]}`;
+  }
+}
+
+/** Ubah daftar alasan terdampak dari Pemicu menjadi kalimat singkat unik untuk Owner. */
+export function formatAffectedReasons(trip: CaseTripDetail): string[] {
+  if (!trip.reasons || trip.reasons.length === 0) return [];
+  const destinationMap = new Map(
+    (trip.destinations ?? []).map((dest) => [dest.id, dest.name]),
+  );
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const reason of trip.reasons) {
+    const text = formatSingleReason(reason, destinationMap);
+    if (!seen.has(text)) {
+      seen.add(text);
+      labels.push(text);
+    }
+  }
+  return labels;
+}
+
+/** Judul singkat Opsi Trip yang disusun dari data terstruktur, bukan ringkasan bebas agen. */
+export function optionTitle(trip: CaseTripDetail, option: TripOption): string {
+  const originalDay = formatShortDay(trip.departure_at);
+  const keepDay = originalDay ? `, tetap ${originalDay}` : "";
+
+  switch (option.kind) {
+    case "swap_vessel": {
+      const vessel = option.new_vessel_name?.trim();
+      return vessel ? `Ganti ke ${vessel}${keepDay}` : `Ganti Kapal${keepDay}`;
+    }
+    case "reroute": {
+      const route = option.new_route_name?.trim();
+      if (!route) return `Alih Rute${keepDay}`;
+      const label = /^rute\b/i.test(route) ? route : `Rute ${route}`;
+      return `Alih ke ${label}${keepDay}`;
+    }
+    case "postpone": {
+      if (!option.new_departure_at) return "Tunda keberangkatan";
+      const nextDay = formatShortDay(option.new_departure_at);
+      if (!nextDay) return "Tunda keberangkatan";
+      return `Tunda ke ${nextDay}, ${formatTripTime(option.new_departure_at)}`;
+    }
+    case "cancel":
+      return "Batalkan Trip";
+  }
+}
+
+function selectedOption(
+  trip: CaseTripDetail,
+  selectedDecisions: Record<string, string>,
+): TripOption | null {
+  const chosenId = selectedDecisions[trip.trip_id] ?? trip.decision;
+  if (!chosenId) return null;
+  return trip.options.find((opt) => opt.id === chosenId) ?? null;
+}
+
+const CANCEL_MESSAGE_TEMPLATE =
+  "Halo {nama}, terkait kondisi cuaca atau pelayaran, Trip Anda terpaksa kami batalkan. Silakan pilih voucher atau refund melalui Tautan Opsi.";
+
+const POSTPONE_MESSAGE_TEMPLATE =
+  "Halo {nama}, terkait kondisi cuaca atau pelayaran, Trip Anda dijadwalkan ulang sesuai Keputusan Trip. Silakan pilih opsi Anda (ikut, voucher, atau refund) melalui Tautan Opsi.";
+
+const ADJUSTED_MESSAGE_TEMPLATE =
+  "Halo {nama}, terkait kondisi cuaca atau pelayaran, ada penyesuaian pada Trip Anda sesuai Keputusan Trip. Silakan pilih opsi Anda (ikut, voucher, atau refund) melalui Tautan Opsi.";
+
+/** Pesan bawaan Outbox yang menyesuaikan Keputusan Trip terpilih agar tidak keliru saat Trip dibatalkan. */
+export function defaultMessageTemplate(
+  trips: CaseTripDetail[],
+  selectedDecisions: Record<string, string>,
+): string {
+  if (trips.length === 0) return DEFAULT_MESSAGE_TEMPLATE;
+
+  const effectiveKinds: Array<TripOptionKind | null> = trips.map((trip) => {
+    const chosen = selectedOption(trip, selectedDecisions);
+    if (chosen) return chosen.kind;
+    const onlyCancel =
+      trip.options.length > 0 && trip.options.every((opt) => opt.kind === "cancel");
+    return onlyCancel ? "cancel" : null;
+  });
+
+  if (effectiveKinds.every((kind) => kind === "cancel")) {
+    return CANCEL_MESSAGE_TEMPLATE;
+  }
+  if (effectiveKinds.some((kind) => kind === null || kind === "cancel")) {
+    return DEFAULT_MESSAGE_TEMPLATE;
+  }
+  if (effectiveKinds.every((kind) => kind === "postpone")) {
+    return POSTPONE_MESSAGE_TEMPLATE;
+  }
+  return ADJUSTED_MESSAGE_TEMPLATE;
 }
 
 export interface NextCaseStep {
@@ -149,9 +289,7 @@ export function earliestEffectiveDeparture(
 ): string | null {
   const candidates: Array<string | null> = [];
   for (const trip of trips) {
-    const chosenId = selectedDecisions[trip.trip_id] ?? trip.decision;
-    if (!chosenId) continue;
-    const option = trip.options.find((opt) => opt.id === chosenId);
+    const option = selectedOption(trip, selectedDecisions);
     if (!option) continue;
     candidates.push(effectiveDepartureForOption(trip, option));
   }
@@ -168,12 +306,9 @@ function earliestDefaultLimit(
 ): string | null {
   const candidates: Array<string | null> = [];
   for (const trip of trips) {
-    const chosenId = selectedDecisions[trip.trip_id] ?? trip.decision;
-    if (chosenId) {
-      const option = trip.options.find((opt) => opt.id === chosenId);
-      if (option) {
-        candidates.push(effectiveDepartureForOption(trip, option));
-      }
+    const option = selectedOption(trip, selectedDecisions);
+    if (option) {
+      candidates.push(effectiveDepartureForOption(trip, option));
       continue;
     }
     const tripPotential = pickEarliestIso(
@@ -288,9 +423,7 @@ export function summarizeApprovalCashOut(
   let allRefundOut = 0;
 
   for (const trip of trips) {
-    const chosenId = selectedDecisions[trip.trip_id] ?? trip.decision;
-    if (!chosenId) continue;
-    const option = trip.options.find((opt) => opt.id === chosenId);
+    const option = selectedOption(trip, selectedDecisions);
     if (!option) continue;
     allJoinOut += option.cash_simulation.all_join.out;
     mixedOut += option.cash_simulation.mixed.out;
