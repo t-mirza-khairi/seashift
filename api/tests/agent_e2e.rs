@@ -19,9 +19,10 @@ use chrono::{TimeDelta, Utc};
 use http_body_util::BodyExt;
 use object_store::{ObjectStore, memory::InMemory};
 use seashift::{
+    cases::CaseStatus,
     llm::{LlmClient, LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall},
     runner::CaseRunner,
-    trace::{CaseStatus, TraceEvent, TraceHub},
+    trace::{TraceEvent, TraceHub},
     triggers::poll_once_with_runner,
     weather::FixtureSource,
 };

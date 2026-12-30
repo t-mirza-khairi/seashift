@@ -5,9 +5,10 @@ use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use common::{Reply, call, invite, join, register, seed_case};
 use seashift::{
     agent::MAX_CONSECUTIVE_ERRORS,
+    cases::CaseStatus,
     llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall},
     runner::CaseRunner,
-    trace::{CaseStatus, TraceHub},
+    trace::TraceHub,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions, types::Uuid};
