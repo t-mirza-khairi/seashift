@@ -1,5 +1,6 @@
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use seashift::agent::{LlmResponse, RunOutcome, ScriptedLlm, ToolCall, run_agent};
+use seashift::agent::{RunOutcome, run_agent};
+use seashift::llm::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::tools::AgentTools;
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};

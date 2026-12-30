@@ -16,8 +16,9 @@ use sqlx::{PgConnection, PgPool, types::Uuid};
 
 use crate::{
     AppState,
-    agent::{self, LlmClient, ToolExecutor},
+    agent::{self, ToolExecutor},
     api_error, internal, invalid_input,
+    llm::LlmClient,
     option_link::{self, OptionLinkError},
     reschedule::format_wib,
     session::SessionUser,

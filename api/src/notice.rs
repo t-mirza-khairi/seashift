@@ -8,8 +8,9 @@ use std::collections::HashSet;
 
 use crate::{
     affected,
-    agent::{LlmClient, LlmMessage, ToolOutput},
+    agent::ToolOutput,
     cases::{self, OpenCaseError, OpenedCase},
+    llm::{LlmClient, LlmMessage},
     storage,
 };
 

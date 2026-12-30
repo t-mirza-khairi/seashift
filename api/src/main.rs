@@ -64,8 +64,8 @@ async fn serve() {
 
     // Hub yang sama dipakai agen, worker tenggat, dan server agar semua event sampai ke browser.
     let trace_hub = seashift::trace::TraceHub::new();
-    let llm = match seashift::agent::DeepSeekClient::from_env() {
-        Some(client) => Some(seashift::agent::SharedLlm::new(client)),
+    let llm = match seashift::llm::DeepSeekClient::from_env() {
+        Some(client) => Some(seashift::llm::SharedLlm::new(client)),
         None => {
             eprintln!("peringatan: LLM_API_KEY belum diisi; agen AI tidak berjalan otomatis");
             None

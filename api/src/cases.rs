@@ -17,8 +17,9 @@ use sqlx::{
 use crate::{
     AppState,
     affected::{self, Destination, HORIZON_HOURS, Reason, SailingNotice, Trip},
-    agent::{self, LlmClient, RunOutcome, ToolExecutor},
+    agent::{self, RunOutcome, ToolExecutor},
     api_error, followup, internal,
+    llm::LlmClient,
     session::SessionUser,
     trace::CaseStatus,
     weather::Warning,

@@ -1,5 +1,6 @@
-use seashift::agent::{
-    LlmMessage, LlmResponse, RunOutcome, ScriptedLlm, ToolCall, ToolExecutor, ToolOutput, run_agent,
+use seashift::{
+    agent::{RunOutcome, ToolExecutor, ToolOutput, run_agent},
+    llm::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
 };
 
 use serde_json::{Value, json};

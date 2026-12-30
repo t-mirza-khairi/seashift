@@ -4,8 +4,8 @@ use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use common::{Reply, call, invite, join, register, seed_case};
 use seashift::{
-    agent::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
     approval::redraft,
+    llm::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
     tools::AgentTools,
     trace::CaseStatus,
 };

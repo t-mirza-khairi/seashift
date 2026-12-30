@@ -9,6 +9,7 @@ pub mod deadline;
 pub mod followup;
 pub mod google_auth;
 pub mod import;
+pub mod llm;
 pub mod master;
 pub mod notice;
 pub mod option_link;
