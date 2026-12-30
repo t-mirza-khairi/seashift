@@ -67,6 +67,7 @@ pub enum ConfirmNoticeError {
     InvalidInput(String),
     NoAffectedTrips,
     DailyLimitReached,
+    IncompleteRoute(Uuid),
     Db(sqlx::Error),
 }
 
@@ -327,6 +328,9 @@ pub async fn confirm_notice(
             }
             Err(OpenCaseError::DailyLimitReached) => {
                 return Err(ConfirmNoticeError::DailyLimitReached);
+            }
+            Err(OpenCaseError::IncompleteRoute(route_id)) => {
+                return Err(ConfirmNoticeError::IncompleteRoute(route_id));
             }
             Err(OpenCaseError::Db(e)) => return Err(ConfirmNoticeError::Db(e)),
             Err(OpenCaseError::SimulationRateLimited) => {

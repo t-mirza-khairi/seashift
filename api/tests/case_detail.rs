@@ -158,6 +158,8 @@ async fn detail(pool: &PgPool, cookie: &str, case_id: Uuid) -> Value {
 async fn trip_has_identity_and_wave_reason_without_other_operator_data(pool: PgPool) {
     let weh = seed(&pool, "Weh", 3).await;
     let asing = seed(&pool, "Asing", 5).await;
+    let case_id = simulate(&pool, weh.operator_id, "sedang", 2.5).await;
+    let foreign_case = simulate(&pool, asing.operator_id, "sedang", 2.5).await;
     // `routes.destination_ids` tidak punya foreign key, jadi ID Operator lain bisa saja tersimpan.
     sqlx::query("UPDATE routes SET destination_ids = destination_ids || $3 WHERE operator_id = $1 AND id = $2")
         .bind(weh.operator_id)
@@ -166,8 +168,6 @@ async fn trip_has_identity_and_wave_reason_without_other_operator_data(pool: PgP
         .execute(&pool)
         .await
         .unwrap();
-    let case_id = simulate(&pool, weh.operator_id, "sedang", 2.5).await;
-    let foreign_case = simulate(&pool, asing.operator_id, "sedang", 2.5).await;
 
     let body = detail(&pool, &weh.cookie, case_id).await;
     assert_eq!(body["trips"].as_array().unwrap().len(), 1);

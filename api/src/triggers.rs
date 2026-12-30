@@ -237,6 +237,9 @@ pub async fn simulate_storm(
                 "daily_case_limit",
                 "batas 20 Kasus per hari untuk Operator ini sudah tercapai",
             ),
+            OpenCaseError::IncompleteRoute(route_id) => {
+                internal(format!("Destinasi Rute {route_id} tidak lengkap"))
+            }
             OpenCaseError::Db(err) => internal(err),
         })?;
 
@@ -405,6 +408,9 @@ pub async fn confirm_sailing_notice(
             "daily_case_limit",
             "batas 20 Kasus per hari untuk Operator ini sudah tercapai",
         ),
+        ConfirmNoticeError::IncompleteRoute(route_id) => {
+            internal(format!("Destinasi Rute {route_id} tidak lengkap"))
+        }
         ConfirmNoticeError::Db(err) => internal(err),
     })?;
 

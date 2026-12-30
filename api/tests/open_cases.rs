@@ -629,3 +629,28 @@ async fn bmkg_opens_nothing_when_last_affected_trip_moves_to_safety(pool: PgPool
     .unwrap();
     assert_eq!((cases, triggers), (0, 0));
 }
+
+#[sqlx::test]
+async fn bmkg_snapshot_skips_operator_with_incomplete_route_without_blocking_others(pool: PgPool) {
+    let (op_broken, route_broken, vessel_broken) = seed_operator(&pool, "Sabang Rusak", 1.5).await;
+    sqlx::query("UPDATE routes SET destination_ids = destination_ids || $3 WHERE operator_id = $1 AND id = $2")
+        .bind(op_broken)
+        .bind(route_broken)
+        .bind(Uuid::new_v4())
+        .execute(&pool)
+        .await
+        .unwrap();
+    add_trip(&pool, op_broken, route_broken, vessel_broken, 12).await;
+
+    let (op_ok, route_ok, vessel_ok) = seed_operator(&pool, "Sabang Sehat", 1.5).await;
+    let ok_trip = add_trip(&pool, op_ok, route_ok, vessel_ok, 12).await;
+
+    let snapshot_id = seed_bmkg_snapshot(&pool, "sedang").await;
+    let opened = open_cases_for_snapshot(&pool, snapshot_id, now())
+        .await
+        .unwrap();
+
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].operator_id, op_ok);
+    assert_eq!(opened[0].trip_ids, vec![ok_trip]);
+}
