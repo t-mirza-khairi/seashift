@@ -193,6 +193,107 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [auth]
+      summary: Ubah nama tampilan pengguna sendiri
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                display_name: { type: [string, 'null'], maxLength: 80 }
+      responses:
+        '200':
+          description: Profil diperbarui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /me/email:
+    put:
+      tags: [auth]
+      summary: Ubah email pengguna sendiri (dinormalisasi ke huruf kecil)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_email, current_password]
+              properties:
+                new_email: { type: string, format: email }
+                current_password: { type: string }
+      responses:
+        '200':
+          description: Email diperbarui dan langsung berlaku untuk masuk berikutnya
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /me/password:
+    put:
+      tags: [auth]
+      summary: Ubah kata sandi pengguna sendiri; sesi lain tetap berlaku
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 8 }
+      responses:
+        '204': { description: Kata sandi diperbarui }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /operator:
+    patch:
+      tags: [auth]
+      summary: Owner mengubah nama Operator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '200':
+          description: Nama Operator diperbarui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /operator/users:
+    get:
+      tags: [auth]
+      summary: Owner melihat daftar anggota Operator sendiri
+      responses:
+        '200':
+          description: Daftar pengguna pada Operator sesi
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OperatorMember' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
   /invitations:
     post:
       tags: [auth]
@@ -857,13 +958,23 @@ components:
           properties:
             id: { type: string, format: uuid }
             email: { type: string }
+            display_name: { type: [string, 'null'], maxLength: 80 }
             role: { type: string, enum: [owner, admin_ops] }
+            has_password: { type: boolean }
         operator:
           type: object
           properties:
             id: { type: string, format: uuid }
             name: { type: string }
             is_demo: { type: boolean }
+    OperatorMember:
+      type: object
+      required: [id, email, display_name, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: [string, 'null'], maxLength: 80 }
+        role: { type: string, enum: [owner, admin_ops] }
 
     VesselInput:
       type: object

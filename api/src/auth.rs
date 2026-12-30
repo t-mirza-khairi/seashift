@@ -261,7 +261,7 @@ pub async fn join(
     Ok((StatusCode::CREATED, me).into_response())
 }
 
-async fn load_me(state: &AppState, user: SessionUser) -> Result<Json<Value>, Response> {
+pub(crate) async fn load_me(state: &AppState, user: SessionUser) -> Result<Json<Value>, Response> {
     let tenant = Tenant::new(state.pool.clone(), user.operator_id);
     let Some(found) = tenant.find_user(user.user_id).await.map_err(internal)? else {
         return Err(api_error(
@@ -271,8 +271,19 @@ async fn load_me(state: &AppState, user: SessionUser) -> Result<Json<Value>, Res
         ));
     };
     let operator = tenant.operator().await.map_err(internal)?;
+    let has_password = tenant
+        .password_hash(user.user_id)
+        .await
+        .map_err(internal)?
+        .is_some();
     Ok(Json(json!({
-        "user": {"id": found.id, "email": found.email, "role": found.role},
+        "user": {
+            "id": found.id,
+            "email": found.email,
+            "display_name": found.display_name,
+            "role": found.role,
+            "has_password": has_password,
+        },
         "operator": {
             "id": operator.id,
             "name": operator.name,
@@ -327,9 +338,12 @@ pub(crate) fn token_hash(token: &str) -> String {
 
 pub(crate) fn valid_email(raw: &str) -> Result<String, Response> {
     let email = raw.trim().to_ascii_lowercase();
-    let has_both_sides = email
-        .split_once('@')
-        .is_some_and(|(name, domain)| !name.is_empty() && !domain.is_empty());
+    let has_both_sides = email.split_once('@').is_some_and(|(name, domain)| {
+        !name.is_empty()
+            && !domain.contains('@')
+            && domain.contains('.')
+            && domain.split('.').all(|part| !part.is_empty())
+    });
     // Hanya ASCII, supaya hasil lowercase sama dengan CHECK lower(email) di Postgres.
     if has_both_sides && email.chars().all(|c| c.is_ascii_graphic()) {
         Ok(email)
@@ -338,10 +352,15 @@ pub(crate) fn valid_email(raw: &str) -> Result<String, Response> {
     }
 }
 
-pub(crate) async fn hash_new_password(password: String) -> Result<String, Response> {
+pub(crate) fn check_new_password(password: &str) -> Result<(), Response> {
     if password.chars().count() < MIN_PASSWORD_CHARS {
         return Err(invalid_input("kata sandi minimal 8 karakter"));
     }
+    Ok(())
+}
+
+pub(crate) async fn hash_new_password(password: String) -> Result<String, Response> {
+    check_new_password(&password)?;
     hash_password(password).await
 }
 
@@ -353,7 +372,7 @@ async fn hash_password(password: String) -> Result<String, Response> {
     .await
 }
 
-async fn verify_password(password: String, stored: String) -> Result<bool, Response> {
+pub(crate) async fn verify_password(password: String, stored: String) -> Result<bool, Response> {
     run_argon2(move || {
         let hash = PasswordHash::new(&stored)?;
         Ok(Argon2::default().verify_password(password.as_bytes(), &hash).is_ok())
