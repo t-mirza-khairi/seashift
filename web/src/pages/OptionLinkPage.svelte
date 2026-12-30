@@ -6,7 +6,7 @@
   import { ApiError } from "../lib/api/client";
   import { fetchOptionLink, submitChoice } from "../lib/api/optionLink";
   import { demoOptionLink } from "../lib/mocks/followup";
-  import { CHOICE_LABEL, optionErrorMessage, toOptionLinkModel } from "../lib/optionLink";
+  import { CHOICE_LABEL, canSubmitChoice, optionErrorMessage, toOptionLinkModel } from "../lib/optionLink";
   import type { Choice, OptionLinkView } from "../lib/types/followup";
 
   // Halaman publik untuk Peserta: tanpa login, tanpa layout dashboard.
@@ -24,6 +24,8 @@
   let status = $state<"loading" | "ready" | "error">("loading");
   let loadError = $state("");
   let saving = $state<Choice | null>(null);
+  // Pilihan yang sedang ditandai Peserta, belum terkirim. Selalu kosong saat tautan dibuka.
+  let draft = $state<Choice | null>(null);
   let notice = $state("");
   let submitError = $state("");
   // Diperbarui berkala agar tombol hilang sendiri saat tenggat lewat.
@@ -67,15 +69,18 @@
     void demoPreview;
     const controller = new AbortController();
     status = "loading";
+    draft = null;
     notice = "";
     submitError = "";
     load(controller.signal);
     return () => controller.abort();
   });
 
-  async function choose(choice: Choice) {
+  async function choose(event: SubmitEvent) {
+    event.preventDefault();
+    const choice = draft;
     // Satu permintaan pada satu waktu; klik ganda diabaikan.
-    if (saving || !view) return;
+    if (saving || !view || !choice || !canSubmitChoice(choice, view.current_choice)) return;
     const activeToken = token;
     saving = choice;
     notice = "";
@@ -83,6 +88,7 @@
     try {
       if (demoPreview && demoOptionLink(activeToken)) {
         view = { ...view, current_choice: choice };
+        draft = null;
         notice = `Pilihan pratinjau tersimpan: ${CHOICE_LABEL[choice]}.`;
         return;
       }
@@ -90,6 +96,7 @@
       if (token !== activeToken) return;
       await load();
       if (token !== activeToken) return;
+      draft = null;
       notice = `Pilihan tersimpan: ${CHOICE_LABEL[choice]}.`;
     } catch (e) {
       if (token !== activeToken) return;
@@ -143,22 +150,34 @@
         </section>
       {:else}
         <section class="card">
-          <h2>Pilih salah satu</h2>
-          <p class="muted">Anda bisa mengganti pilihan sampai <strong>{model.deadlineLabel}</strong>.</p>
-          <div class="choices" role="group" aria-label="Pilihan Peserta">
-            {#each model.choices as choice (choice.value)}
-              <button type="button" class={["choice", { selected: model.current === choice.value }]}
-                aria-pressed={model.current === choice.value}
-                disabled={saving !== null} onclick={() => choose(choice.value)}>
-                <span class="choice-label">
-                  {choice.label}
-                  {#if model.current === choice.value}<Badge tone="success">Pilihan Anda</Badge>{/if}
-                  {#if saving === choice.value}<span class="muted">Menyimpan…</span>{/if}
-                </span>
-                <span class="muted">{choice.description}</span>
-              </button>
-            {/each}
-          </div>
+          <form onsubmit={choose}>
+            <fieldset disabled={saving !== null}>
+              <legend><h2>Pilih salah satu</h2></legend>
+              <p class="muted">
+                {#if model.current}
+                  Pilihan tersimpan: <strong>{CHOICE_LABEL[model.current]}</strong>. Anda bisa menggantinya sampai
+                {:else}
+                  Anda bisa mengganti pilihan sampai
+                {/if}
+                <strong>{model.deadlineLabel}</strong>.
+              </p>
+              <div class="choices">
+                {#each model.choices as choice (choice.value)}
+                  <label class={["choice", { selected: draft === choice.value }]}>
+                    <input class="sr-only" type="radio" name="choice" value={choice.value} bind:group={draft} />
+                    <span class="choice-label">
+                      {choice.label}
+                      {#if model.current === choice.value}<Badge tone="success">Tersimpan</Badge>{/if}
+                    </span>
+                    <span class="muted">{choice.description}</span>
+                  </label>
+                {/each}
+              </div>
+              <Button class="submit" type="submit" disabled={!canSubmitChoice(draft, model.current)}>
+                {saving ? "Mengirim…" : "Kirim pilihan"}
+              </Button>
+            </fieldset>
+          </form>
           {#if notice}<p class="ok" role="status">{notice}</p>{/if}
           {#if submitError}
             <p class="err" role="alert">{submitError}</p>
@@ -245,10 +264,10 @@
     cursor: pointer;
     transition: border-color var(--ss-motion), background var(--ss-motion);
   }
-  .choice:hover:not(:disabled) {
+  .choice:hover {
     border-color: var(--ss-aqua);
   }
-  .choice:focus-visible {
+  .choice:has(input:focus-visible) {
     outline: 3px solid var(--ss-ocean);
     outline-offset: 2px;
   }
@@ -256,8 +275,15 @@
     border-color: var(--ss-ocean);
     background: var(--ss-mint);
   }
-  .choice:disabled {
+  fieldset:disabled .choice {
     cursor: wait;
+  }
+  fieldset {
+    min-width: 0;
+  }
+  form :global(.submit) {
+    width: 100%;
+    margin-top: 14px;
   }
   .choice-label {
     display: flex;

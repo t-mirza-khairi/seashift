@@ -66,6 +66,14 @@ export function toOptionLinkModel(view: OptionLinkView, now: Date = new Date()):
   };
 }
 
+/**
+ * Tombol Kirim pilihan aktif bila Peserta sudah memilih,
+ * dan pilihannya berbeda dari yang sudah tersimpan di server.
+ */
+export function canSubmitChoice(draft: Choice | null, saved: Choice | null): boolean {
+  return draft !== null && draft !== saved;
+}
+
 export function optionErrorMessage(error: ApiError): string {
   if (error.status === 404) return "Tautan tidak ditemukan atau sudah tidak berlaku.";
   if (error.status === 410) return "Tenggat Jawaban sudah lewat. Pilihan tidak bisa diubah lagi.";
