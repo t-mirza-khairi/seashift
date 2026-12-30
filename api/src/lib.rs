@@ -108,7 +108,12 @@ fn build_app(
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
     clock: Arc<dyn clock::Clock>,
 ) -> Router {
-    let runner = runner::CaseRunner::new(pool.clone(), None, trace_hub.clone());
+    let runner = runner::CaseRunner::with_clock(
+        pool.clone(),
+        None,
+        trace_hub.clone(),
+        clock.clone(),
+    );
     build_app_with_services(pool, trace_hub, google_oauth, clock, runner, None)
 }
 

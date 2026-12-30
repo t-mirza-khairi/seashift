@@ -86,12 +86,13 @@ async fn serve() {
     }
 
     let hc_bmkg_url = env_nonempty("HC_BMKG_URL");
-    tokio::spawn(seashift::triggers::run_poller_with_runner(
+    tokio::spawn(seashift::triggers::run_poller(
         pool.clone(),
         seashift::weather::BmkgSource,
         seashift::triggers::POLL_INTERVAL,
         hc_bmkg_url,
-        Some(runner.clone()),
+        runner.clone(),
+        Arc::new(seashift::clock::SystemClock),
     ));
 
     tokio::spawn(seashift::deadline::run_worker(

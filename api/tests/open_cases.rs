@@ -2,7 +2,9 @@ use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use seashift::approval::{ApproveInput, Decision, approve, submit};
-use seashift::cases::{CaseStatus, open_case_for_simulation, open_cases_for_snapshot};
+use seashift::cases::{
+    CaseStatus, SnapshotCases, open_case_for_simulation, open_cases_for_snapshot,
+};
 use seashift::clock::FakeClock;
 use seashift::llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall};
 use seashift::runner::CaseRunner;
@@ -172,7 +174,8 @@ async fn two_operators_get_separate_cases_and_two_trips_share_one_case(pool: PgP
     let snapshot_id = seed_bmkg_snapshot(&pool, "sedang").await;
     let opened = open_cases_for_snapshot(&pool, snapshot_id, now())
         .await
-        .unwrap();
+        .unwrap()
+        .opened;
 
     assert_eq!(opened.len(), 2);
     let case_a = opened
@@ -197,15 +200,13 @@ async fn trip_stays_in_one_active_case_and_same_snapshot_is_idempotent(pool: PgP
     let t1 = add_trip(&pool, op_a, route_a, vessel_a, 12).await;
 
     let snap1 = seed_bmkg_snapshot(&pool, "sedang").await;
-    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap();
+    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap().opened;
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].trip_ids, vec![t1]);
     assert!(!first[0].updated);
-    assert!(
-        open_cases_for_snapshot(&pool, snap1, now())
-            .await
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        open_cases_for_snapshot(&pool, snap1, now()).await.unwrap(),
+        SnapshotCases::default()
     );
 
     let opt1 = add_cancel_option(&pool, op_a, first[0].id, t1).await;
@@ -228,7 +229,7 @@ async fn trip_stays_in_one_active_case_and_same_snapshot_is_idempotent(pool: PgP
 
     let t2 = add_trip(&pool, op_a, route_a, vessel_a, 24).await;
     let snap2 = seed_bmkg_snapshot(&pool, "tinggi").await;
-    let second = open_cases_for_snapshot(&pool, snap2, now()).await.unwrap();
+    let second = open_cases_for_snapshot(&pool, snap2, now()).await.unwrap().opened;
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].trip_ids, vec![t2]);
     assert!(!second[0].updated);
@@ -252,11 +253,9 @@ async fn trip_stays_in_one_active_case_and_same_snapshot_is_idempotent(pool: PgP
     .unwrap();
 
     let snap3 = seed_bmkg_snapshot(&pool, "tinggi").await;
-    assert!(
-        open_cases_for_snapshot(&pool, snap3, now())
-            .await
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        open_cases_for_snapshot(&pool, snap3, now()).await.unwrap(),
+        SnapshotCases::default()
     );
 
     let total_cases: i64 = sqlx::query_scalar("SELECT count(*) FROM cases WHERE operator_id = $1")
@@ -274,7 +273,7 @@ async fn new_trigger_updates_unapproved_case_and_redrafts(pool: PgPool) {
     let t1 = add_trip(&pool, op_a, route_a, vessel_a, 12).await;
 
     let snap1 = seed_bmkg_snapshot(&pool, "sedang").await;
-    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap();
+    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap().opened;
     assert_eq!(first.len(), 1);
     let case_id = first[0].id;
 
@@ -283,7 +282,7 @@ async fn new_trigger_updates_unapproved_case_and_redrafts(pool: PgPool) {
 
     let t2 = add_trip(&pool, op_a, route_a, vessel_a, 24).await;
     let snap2 = seed_bmkg_snapshot(&pool, "tinggi").await;
-    let updated = open_cases_for_snapshot(&pool, snap2, now()).await.unwrap();
+    let updated = open_cases_for_snapshot(&pool, snap2, now()).await.unwrap().opened;
     assert_eq!(updated.len(), 1);
     assert_eq!(updated[0].id, case_id);
     assert!(updated[0].updated);
@@ -350,7 +349,7 @@ async fn new_trigger_updates_unapproved_case_and_redrafts(pool: PgPool) {
 
     // Jika agen gagal menyimpan draf baru setelah Pemicu berikutnya, Kasus jadi Perlu Penanganan Manual.
     let snap3 = seed_bmkg_snapshot(&pool, "ekstrem").await;
-    let again = open_cases_for_snapshot(&pool, snap3, now()).await.unwrap();
+    let again = open_cases_for_snapshot(&pool, snap3, now()).await.unwrap().opened;
     assert_eq!(again[0].id, case_id);
     assert!(again[0].updated);
 
@@ -380,7 +379,7 @@ async fn approved_case_skips_handled_trips_unless_postponed_date_is_affected(poo
 
     let snap1 =
         seed_snapshot_window(&pool, "sedang", "2027-01-10T07:00", "2027-01-11T07:00").await;
-    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap();
+    let first = open_cases_for_snapshot(&pool, snap1, now()).await.unwrap().opened;
     assert_eq!(first.len(), 1);
     let case1_id = first[0].id;
 
@@ -434,17 +433,15 @@ async fn approved_case_skips_handled_trips_unless_postponed_date_is_affected(poo
     // Pemicu baru mengenai tanggal awal (4.0m > 3.0m), bukan tanggal tunda (+48h): semua Trip dilewati.
     let snap2 =
         seed_snapshot_window(&pool, "tinggi", "2027-01-10T07:00", "2027-01-11T07:00").await;
-    assert!(
-        open_cases_for_snapshot(&pool, snap2, now())
-            .await
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        open_cases_for_snapshot(&pool, snap2, now()).await.unwrap(),
+        SnapshotCases::default()
     );
 
     // Pemicu baru ikut mengenai tanggal tunda (+48h): dibuka Kasus baru khusus t_postpone, t_swap tetap dilewati.
     let snap3 =
         seed_snapshot_window(&pool, "tinggi", "2027-01-10T07:00", "2027-01-13T07:00").await;
-    let reopened = open_cases_for_snapshot(&pool, snap3, now()).await.unwrap();
+    let reopened = open_cases_for_snapshot(&pool, snap3, now()).await.unwrap().opened;
     assert_eq!(reopened.len(), 1);
     assert_ne!(reopened[0].id, case1_id);
     assert!(!reopened[0].updated);
@@ -580,7 +577,7 @@ async fn bmkg_case_uses_trip_changes_committed_while_waiting(pool: PgPool) {
     wait_until_blocked(&pool, &opening).await;
     change.commit().await.unwrap();
 
-    let opened = opening.await.unwrap().unwrap();
+    let opened = opening.await.unwrap().unwrap().opened;
     assert_eq!(opened.len(), 1);
     assert_eq!(opened[0].trip_ids, vec![to_danger]);
 }
@@ -618,7 +615,7 @@ async fn bmkg_opens_nothing_when_last_affected_trip_moves_to_safety(pool: PgPool
     wait_until_blocked(&pool, &opening).await;
     change.commit().await.unwrap();
 
-    assert!(opening.await.unwrap().unwrap().is_empty());
+    assert_eq!(opening.await.unwrap().unwrap(), SnapshotCases::default());
     let (cases, triggers): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM cases WHERE operator_id = $1),
                 (SELECT count(*) FROM triggers WHERE operator_id = $1)",
@@ -648,7 +645,8 @@ async fn bmkg_snapshot_skips_operator_with_incomplete_route_without_blocking_oth
     let snapshot_id = seed_bmkg_snapshot(&pool, "sedang").await;
     let opened = open_cases_for_snapshot(&pool, snapshot_id, now())
         .await
-        .unwrap();
+        .unwrap()
+        .opened;
 
     assert_eq!(opened.len(), 1);
     assert_eq!(opened[0].operator_id, op_ok);

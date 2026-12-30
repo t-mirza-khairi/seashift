@@ -9,12 +9,22 @@ use std::{
     time::Duration,
 };
 
-use axum::{Router, http::StatusCode, routing::get};
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode, header},
+    routing::get,
+};
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use seashift::cases::CaseStatus;
+use seashift::clock::{FakeClock, SystemClock};
+use seashift::runner::CaseRunner;
+use seashift::trace::{CaseStatusEvent, TraceEvent, TraceHub};
 use seashift::triggers::{POLL_INTERVAL, poll_once, run_poller};
 use seashift::weather::{FixtureSource, poll};
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
+use tower::ServiceExt;
 
 fn sabang_bmkg(category: &str) -> Value {
     let warning = std::collections::HashMap::from([(
@@ -80,6 +90,11 @@ async fn weather_latest_requires_auth_and_returns_snapshot_status(pool: PgPool) 
 
 fn fixed_now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2027, 1, 10, 0, 0, 0).unwrap()
+}
+
+/// Runner tanpa LLM: event status tetap terkirim, tetapi agen tidak berjalan.
+fn idle_runner(pool: &PgPool) -> CaseRunner {
+    CaseRunner::new(pool.clone(), None, TraceHub::new())
 }
 
 fn operator_id(reply: &common::Reply) -> Uuid {
@@ -166,6 +181,7 @@ async fn poll_once_opens_cases_and_pings_healthcheck_only_on_success(pool: PgPoo
         &FixtureSource(Ok(sabang_bmkg("sedang"))),
         fixed_now(),
         Some(&hc_url),
+        &idle_runner(&pool),
     )
     .await
     .unwrap();
@@ -178,6 +194,7 @@ async fn poll_once_opens_cases_and_pings_healthcheck_only_on_success(pool: PgPoo
         &FixtureSource(Err("BMKG 503".into())),
         fixed_now(),
         Some(&hc_url),
+        &idle_runner(&pool),
     )
     .await
     .unwrap();
@@ -196,6 +213,8 @@ async fn poller_runs_periodically_without_intervention(pool: PgPool) {
         FixtureSource(Ok(sabang_bmkg("sedang"))),
         Duration::from_millis(25),
         None,
+        idle_runner(&pool),
+        Arc::new(SystemClock),
     ));
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -415,6 +434,7 @@ async fn daily_case_limit_caps_at_20_per_wib_day_for_both_simulation_and_polling
         &FixtureSource(Ok(sabang_bmkg("sedang"))),
         fixed_now(),
         None,
+        &idle_runner(&pool),
     )
     .await
     .unwrap();
@@ -432,4 +452,126 @@ async fn daily_case_limit_caps_at_20_per_wib_day_for_both_simulation_and_polling
     .await;
     assert_eq!(sim_b.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(sim_b.body["error"]["code"], "daily_case_limit");
+}
+
+fn demo_day() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2030, 1, 10, 0, 0, 0).unwrap()
+}
+
+async fn post_at_demo_day(pool: &PgPool, path: &str, cookie: &str, body: Value) -> StatusCode {
+    let clock = Arc::new(FakeClock::new(demo_day()));
+    let request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    seashift::app_with_clock(pool.clone(), TraceHub::new(), clock)
+        .oneshot(request)
+        .await
+        .unwrap()
+        .status()
+}
+
+#[sqlx::test]
+async fn storm_simulation_uses_app_clock(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let owner = common::register(&pool, "owner@sabang.id", "Weh Dive").await;
+    let departure = demo_day() + TimeDelta::hours(12);
+    seed_trip(&pool, operator_id(&owner), 1.5, departure).await;
+
+    let body = json!({"sea_area_code": "P.A.04", "category": "sedang"});
+    let status = post_at_demo_day(&pool, "/api/storm-simulations", owner.cookie(), body).await;
+
+    assert_eq!(status, StatusCode::ACCEPTED);
+}
+
+#[sqlx::test]
+async fn confirming_notice_uses_app_clock(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let owner = common::register(&pool, "owner@sabang.id", "Weh Dive").await;
+    let op_id = operator_id(&owner);
+    seed_trip(&pool, op_id, 1.5, demo_day() + TimeDelta::hours(12)).await;
+    let (from, until) = (demo_day(), demo_day() + TimeDelta::hours(48));
+    let notice_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO sailing_notices
+             (operator_id, file_path, closed_vessel_types, valid_from, valid_until, confidence)
+         VALUES ($1, 'notices/uji.png', ARRAY['open_deck'], $2, $3, 'high') RETURNING id",
+    )
+    .bind(op_id)
+    .bind(from)
+    .bind(until)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let body = json!({"closed_destination_ids": [], "closed_vessel_types": ["open_deck"],
+                      "valid_from": from, "valid_until": until});
+    let path = format!("/api/sailing-notices/{notice_id}/confirm");
+    let status = post_at_demo_day(&pool, &path, owner.cookie(), body).await;
+
+    assert_eq!(status, StatusCode::ACCEPTED);
+}
+
+async fn reject_triggers_for(pool: &PgPool, operator_id: Uuid) {
+    sqlx::query(&format!(
+        "ALTER TABLE triggers ADD CONSTRAINT simulated_db_failure
+         CHECK (operator_id <> '{operator_id}')"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test]
+async fn polling_continues_after_one_operator_fails(pool: PgPool) {
+    let (broken, healthy) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    for id in [broken, healthy] {
+        sqlx::query("INSERT INTO operators (id, name) VALUES ($1, 'Weh')")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        seed_trip(&pool, id, 1.5, fixed_now() + TimeDelta::hours(12)).await;
+    }
+    reject_triggers_for(&pool, broken).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hc_url = format!("http://{}", listener.local_addr().unwrap());
+
+    let source = FixtureSource(Ok(sabang_bmkg("sedang")));
+    let opened = poll_once(&pool, &source, fixed_now(), Some(&hc_url), &idle_runner(&pool))
+        .await
+        .expect("kegagalan satu Operator tidak boleh menghentikan polling");
+
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].operator_id, healthy);
+    let ping = tokio::time::timeout(Duration::from_millis(100), listener.accept()).await;
+    assert!(ping.is_err(), "healthcheck tidak boleh di-ping saat ada Operator gagal");
+}
+
+#[sqlx::test]
+async fn browser_is_notified_only_when_open_case_is_updated(pool: PgPool) {
+    let op_id: Uuid = sqlx::query_scalar("INSERT INTO operators (name) VALUES ('Weh') RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    seed_trip(&pool, op_id, 1.5, fixed_now() + TimeDelta::hours(12)).await;
+    let hub = TraceHub::new();
+    let runner = CaseRunner::new(pool.clone(), None, hub.clone());
+    let source = FixtureSource(Ok(sabang_bmkg("sedang")));
+
+    let first = poll_once(&pool, &source, fixed_now(), None, &runner).await.unwrap();
+    let mut events = hub.subscribe(op_id, first[0].id);
+    runner.start_drafting(&first[0]);
+    assert!(events.try_recv().is_err(), "Kasus baru tidak mengirim event status");
+
+    let second = poll_once(&pool, &source, fixed_now(), None, &runner).await.unwrap();
+    assert_eq!(second[0].id, first[0].id);
+    let Ok(TraceEvent::Status(event)) = events.try_recv() else {
+        panic!("Kasus yang diperbarui harus mengirim event status");
+    };
+    let expected = CaseStatusEvent { case_id: first[0].id, status: CaseStatus::Draft, reason: None };
+    assert_eq!(event, expected);
+    assert!(events.try_recv().is_err(), "event status hanya dikirim sekali");
 }

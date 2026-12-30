@@ -23,7 +23,7 @@ use seashift::{
     llm::{LlmClient, LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall},
     runner::CaseRunner,
     trace::{TraceEvent, TraceHub},
-    triggers::poll_once_with_runner,
+    triggers::poll_once,
     weather::FixtureSource,
 };
 use serde_json::{Value, json};
@@ -531,12 +531,12 @@ async fn bmkg_poll_and_sailing_notice_upload_confirm_trigger_background_draft(po
             }
         }
     });
-    let opened = poll_once_with_runner(
+    let opened = poll_once(
         &pool,
         &FixtureSource(Ok(bmkg_raw)),
         now,
         None,
-        Some(&runner),
+        &runner,
     )
     .await
     .unwrap();

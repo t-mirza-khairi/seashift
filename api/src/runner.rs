@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 
 use crate::{
     agent::{self, RunOutcome},
-    cases::{self, CaseStatus, lifecycle},
+    cases::{self, CaseStatus, OpenedCase, lifecycle},
     clock::{Clock, SystemClock},
     llm::{LlmMessage, SharedLlm},
     tools::AgentTools,
@@ -80,15 +80,20 @@ impl CaseRunner {
         self.llm.as_ref()
     }
 
-    pub(crate) fn publish_reset(&self, operator_id: Uuid, case_id: Uuid) {
-        self.trace_hub.publish_status(
-            operator_id,
-            CaseStatusEvent {
-                case_id,
-                status: CaseStatus::Draft,
-                reason: None,
-            },
-        );
+    /// Langkah wajib setelah Pemicu membuka Kasus: kabari browser bila Kasus lama diperbarui,
+    /// lalu antrekan agen. Panggil hanya setelah transaksi pembukaan Kasus di-commit.
+    pub fn start_drafting(&self, opened: &OpenedCase) {
+        if opened.updated {
+            self.trace_hub.publish_status(
+                opened.operator_id,
+                CaseStatusEvent {
+                    case_id: opened.id,
+                    status: opened.status,
+                    reason: None,
+                },
+            );
+        }
+        self.enqueue_case(opened.operator_id, opened.id, opened.updated);
     }
 
     /// Antrekan penyusunan draf atau penyusunan ulang di latar belakang tanpa menahan HTTP.
