@@ -156,6 +156,7 @@ async fn seed_trip_a(pool: &PgPool, budi_return_date: Option<NaiveDate>) -> Trip
     let case_id = open_cases_for_snapshot(pool, snapshot_id, now())
         .await
         .unwrap()
+        .opened
         .into_iter()
         .find(|c| c.operator_id == op_id)
         .unwrap()

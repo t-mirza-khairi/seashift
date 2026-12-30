@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json,
@@ -17,12 +17,12 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{
     AppState, affected, api_error,
-    cases::{self, CaseStatus, OpenCaseError, OpenedCase},
+    cases::{self, OpenCaseError, OpenedCase, SnapshotCases},
+    clock::Clock,
     internal, invalid_input,
     notice::{self, ConfirmNoticeError, NoticeCorrection},
     runner::CaseRunner,
     session::SessionUser,
-    trace::CaseStatusEvent,
     weather::{self, Warning, WeatherSource},
 };
 
@@ -33,31 +33,20 @@ pub async fn poll_once(
     source: &impl WeatherSource,
     now: DateTime<Utc>,
     hc_url: Option<&str>,
-) -> Result<Vec<OpenedCase>, sqlx::Error> {
-    poll_once_with_runner(pool, source, now, hc_url, None).await
-}
-
-pub async fn poll_once_with_runner(
-    pool: &PgPool,
-    source: &impl WeatherSource,
-    now: DateTime<Utc>,
-    hc_url: Option<&str>,
-    runner: Option<&CaseRunner>,
+    runner: &CaseRunner,
 ) -> Result<Vec<OpenedCase>, sqlx::Error> {
     let Some(snapshot_id) = weather::fetch_and_store(pool, source).await? else {
         return Ok(Vec::new());
     };
 
-    let opened = cases::open_cases_for_snapshot(pool, snapshot_id, now).await?;
-    if let Some(runner) = runner {
-        for case in &opened {
-            if case.updated {
-                runner.publish_reset(case.operator_id, case.id);
-            }
-            runner.enqueue_case(case.operator_id, case.id, case.updated);
-        }
+    let SnapshotCases { opened, failed_operators } =
+        cases::open_cases_for_snapshot(pool, snapshot_id, now).await?;
+    for case in &opened {
+        runner.start_drafting(case);
     }
-    if let Some(url) = hc_url.map(str::trim).filter(|u| !u.is_empty()) {
+    if failed_operators == 0
+        && let Some(url) = hc_url.map(str::trim).filter(|u| !u.is_empty())
+    {
         ping_healthcheck(url).await;
     }
     Ok(opened)
@@ -68,30 +57,14 @@ pub async fn run_poller(
     source: impl WeatherSource,
     period: Duration,
     hc_url: Option<String>,
-) {
-    run_poller_with_runner(pool, source, period, hc_url, None).await;
-}
-
-pub async fn run_poller_with_runner(
-    pool: PgPool,
-    source: impl WeatherSource,
-    period: Duration,
-    hc_url: Option<String>,
-    runner: Option<CaseRunner>,
+    runner: CaseRunner,
+    clock: Arc<dyn Clock>,
 ) {
     let mut ticker = interval(period);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         ticker.tick().await;
-        if let Err(e) = poll_once_with_runner(
-            &pool,
-            &source,
-            Utc::now(),
-            hc_url.as_deref(),
-            runner.as_ref(),
-        )
-        .await
-        {
+        if let Err(e) = poll_once(&pool, &source, clock.now(), hc_url.as_deref(), &runner).await {
             eprintln!("bmkg poller gagal: {e}");
         }
     }
@@ -142,7 +115,7 @@ pub async fn simulate_storm(
         return Err(invalid_input("Perairan BMKG tidak dikenal"));
     };
 
-    let now = Utc::now();
+    let now = state.clock.now();
     let warning = Warning {
         sea_area_name,
         category: category.to_string(),
@@ -178,17 +151,7 @@ pub async fn simulate_storm(
         ));
     };
 
-    if opened.updated {
-        state.trace_hub.publish_status(
-            user.operator_id,
-            CaseStatusEvent {
-                case_id: opened.id,
-                status: CaseStatus::Draft,
-                reason: None,
-            },
-        );
-    }
-    state.runner.enqueue_case(user.operator_id, opened.id, opened.updated);
+    state.runner.start_drafting(&opened);
     Ok((StatusCode::ACCEPTED, Json(json!({ "case_id": opened.id }))).into_response())
 }
 
@@ -208,7 +171,7 @@ pub async fn confirm_sailing_notice(
         user.user_id,
         notice_id,
         correction,
-        Utc::now(),
+        state.clock.now(),
     )
     .await
     .map_err(|e| match e {
@@ -237,16 +200,6 @@ pub async fn confirm_sailing_notice(
         ConfirmNoticeError::Db(err) => internal(err),
     })?;
 
-    if opened.updated {
-        state.trace_hub.publish_status(
-            user.operator_id,
-            CaseStatusEvent {
-                case_id: opened.id,
-                status: CaseStatus::Draft,
-                reason: None,
-            },
-        );
-    }
-    state.runner.enqueue_case(user.operator_id, opened.id, opened.updated);
+    state.runner.start_drafting(&opened);
     Ok((StatusCode::ACCEPTED, Json(json!({ "case_id": opened.id }))).into_response())
 }

@@ -51,6 +51,13 @@ pub struct OpenedCase {
     pub updated: bool,
 }
 
+/// Hasil satu putaran polling. Kegagalan satu Operator dihitung, bukan menghentikan yang lain.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SnapshotCases {
+    pub opened: Vec<OpenedCase>,
+    pub failed_operators: usize,
+}
+
 #[derive(sqlx::FromRow)]
 struct ActiveCaseTrip {
     trip_id: Uuid,
@@ -349,10 +356,10 @@ pub async fn open_cases_for_snapshot(
     pool: &PgPool,
     snapshot_id: Uuid,
     now: DateTime<Utc>,
-) -> Result<Vec<OpenedCase>, sqlx::Error> {
+) -> Result<SnapshotCases, sqlx::Error> {
     let warnings = trip_data::load_snapshot_warnings(pool, snapshot_id).await?;
     if warnings.is_empty() {
-        return Ok(Vec::new());
+        return Ok(SnapshotCases::default());
     }
 
     let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
@@ -366,7 +373,7 @@ pub async fn open_cases_for_snapshot(
     .fetch_all(pool)
     .await?;
 
-    let mut opened = Vec::new();
+    let mut result = SnapshotCases::default();
     for operator_id in operator_ids {
         match open_case_for_operator(
             pool,
@@ -377,7 +384,7 @@ pub async fn open_cases_for_snapshot(
         )
         .await
         {
-            Ok(Some(case)) => opened.push(case),
+            Ok(Some(case)) => result.opened.push(case),
             Ok(None)
             | Err(OpenCaseError::DailyLimitReached | OpenCaseError::SimulationRateLimited) => {}
             Err(OpenCaseError::IncompleteRoute(route_id)) => {
@@ -385,10 +392,13 @@ pub async fn open_cases_for_snapshot(
                     "open_cases_for_snapshot: lewati Operator {operator_id}, Destinasi Rute {route_id} tidak lengkap"
                 );
             }
-            Err(OpenCaseError::Db(e)) => return Err(e),
+            Err(OpenCaseError::Db(e)) => {
+                eprintln!("open_cases_for_snapshot: gagal membuka Kasus Operator {operator_id}: {e}");
+                result.failed_operators += 1;
+            }
         }
     }
-    Ok(opened)
+    Ok(result)
 }
 
 pub async fn open_case_for_simulation(
