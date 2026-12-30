@@ -13,6 +13,7 @@ pub mod llm;
 pub mod master;
 pub mod notice;
 pub mod option_link;
+pub mod profile;
 pub mod reschedule;
 pub mod runner;
 pub mod seed;
@@ -32,7 +33,7 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{get, patch, post, put},
 };
 use object_store::ObjectStore;
 use serde_json::json;
@@ -161,7 +162,11 @@ fn build_app_with_services(
         .route("/api/auth/google", get(google_auth::start))
         .route("/api/auth/google/callback", get(google_auth::callback))
         .route("/api/invitations", post(auth::invite))
-        .route("/api/me", get(auth::me))
+        .route("/api/me", get(auth::me).patch(profile::update_display_name))
+        .route("/api/me/email", put(profile::update_email))
+        .route("/api/me/password", put(profile::update_password))
+        .route("/api/operator", patch(profile::update_operator_name))
+        .route("/api/operator/users", get(profile::list_operator_users))
         .route(
             "/api/vessels",
             get(master::list_vessels).post(master::create_vessel),
