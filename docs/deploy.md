@@ -127,22 +127,30 @@ Kode ada di `api/src/seed.rs`. Isi `DEMO_PASSWORD` dan `SEED_PASSWORD` di `.env`
 | Operator | Akun Owner | Akun Admin Ops | Kata sandi |
 | --- | --- | --- | --- |
 | Demo Sabang Trip | `owner@demo.seashift.test` | `ops@demo.seashift.test` | `DEMO_PASSWORD` |
+| Demo Seribu Trip | `owner@demo-seribu.seashift.test` | `ops@demo-seribu.seashift.test` | `DEMO_PASSWORD` |
 | Pulau Weh Bahari | `owner@wehbahari.seashift.test` | `ops@wehbahari.seashift.test` | `SEED_PASSWORD` |
 | Rondo Selam Sabang | `owner@rondoselam.seashift.test` | `ops@rondoselam.seashift.test` | `SEED_PASSWORD` |
 
-**Operator demo** dibuat otomatis saat `api` berjalan dengan `DEMO_PASSWORD` terisi, lalu di-reset setiap pukul 03.00 WIB. Reset yang terlewat karena server mati dijalankan saat server hidup lagi. Akun dan sesi login tetap ada; kata sandi baru berlaku setelah reset berikutnya.
+**Kedua Operator demo** dibuat otomatis saat `api` berjalan dengan `DEMO_PASSWORD` terisi, lalu di-reset setiap pukul 03.00 WIB. Reset yang terlewat karena server mati dijalankan saat server hidup lagi. Akun dan sesi login tetap ada; kata sandi baru berlaku setelah reset berikutnya.
 
-**Isi ulang ketiganya sekarang juga.** Perintah ini membuang semua perubahan di ketiga Operator seed, tetapi tidak menyentuh Operator lain:
+**Isi ulang keempatnya sekarang juga.** Perintah ini membuang semua perubahan di keempat Operator seed, tetapi tidak menyentuh Operator lain:
 
 ```bash
 docker compose run --rm api /usr/local/bin/seashift seed   # atau di api/: cargo run -- seed
 ```
 
-Urutan demo:
+Tombol login demo selalu masuk ke Demo Sabang Trip. Untuk Demo Seribu Trip, masuk dengan email dan kata sandi.
+
+Urutan demo Sabang:
 
 1. Simulasi Badai kategori "sedang" di Perairan Sabang Banda Aceh membuka Kasus berisi Trip A dan Trip C.
 2. Owner menyetujui: Trip A ganti kapal ke KM Weh Jaya, Trip C batal.
 3. Maklumat yang menutup Pulau Rondo untuk kapal open deck membuka Kasus kedua berisi Trip B, yang dialihkan ke Rubiah–Iboih.
+
+Urutan demo Kepulauan Seribu:
+
+1. Simulasi Badai kategori "sedang" di Perairan Kep. Seribu Bagian Utara membuka Kasus berisi Trip Pulau Harapan dan Pulau Pramuka. Trip Pulau Pari dan Pulau Tidung di bagian selatan tidak terdampak.
+2. Opsi yang tersedia: Trip Harapan alih rute ke Pulau Pari atau Tidung karena tidak ada Kapal cadangan, Trip Pramuka ganti kapal ke KM Seribu Jaya.
 
 ## Garage: berkas Maklumat Pelayaran
 

@@ -1,4 +1,4 @@
-//! Data seed: 2 Operator di Sabang dan satu Operator demo untuk juri.
+//! Data seed: 2 Operator di Sabang dan 2 Operator demo untuk juri (Sabang dan Kepulauan Seribu).
 //!
 //! Tiap Operator seed punya UUID tetap. Mengisi ulang berarti menghapus data milik UUID itu saja,
 //! lalu menulisnya lagi dengan tanggal relatif terhadap hari ini. Akunnya dipertahankan,
@@ -20,7 +20,12 @@ use crate::{
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(60);
 /// Jam WIB, setelah backup Postgres pukul 02.00 (docs/deploy.md).
 const RESET_HOUR_WIB: i64 = 3;
-const SEA_AREA_CODE: &str = "P.A.04";
+
+/// Kode dan nama Perairan, persis seperti di data BMKG.
+type SeaAreaSeed = (&'static str, &'static str);
+const SABANG_AREA: SeaAreaSeed = ("P.A.04", "Perairan Sabang Banda Aceh");
+const SERIBU_UTARA: SeaAreaSeed = ("P.J.01", "Perairan Kep. Seribu Bagian Utara");
+const SERIBU_SELATAN: SeaAreaSeed = ("P.J.02", "Perairan Kep. Seribu Bagian Selatan");
 
 pub type SeedError = Box<dyn Error + Send + Sync>;
 
@@ -29,7 +34,7 @@ pub struct OperatorSeed {
     name: &'static str,
     pub owner_email: &'static str,
     pub admin_email: &'static str,
-    destinations: &'static [&'static str],
+    destinations: &'static [(&'static str, SeaAreaSeed)],
     vessels: &'static [VesselSeed],
     routes: &'static [RouteSeed],
     trips: &'static [TripSeed],
@@ -75,7 +80,11 @@ pub const DEMO: OperatorSeed = OperatorSeed {
     name: "Demo Sabang Trip",
     owner_email: "owner@demo.seashift.test",
     admin_email: "ops@demo.seashift.test",
-    destinations: &["Pulau Rubiah", "Iboih", "Pulau Rondo"],
+    destinations: &[
+        ("Pulau Rubiah", SABANG_AREA),
+        ("Iboih", SABANG_AREA),
+        ("Pulau Rondo", SABANG_AREA),
+    ],
     vessels: &[
         VesselSeed { name: "KM Rubiah Kecil", vessel_type: "open_deck", capacity: 8, max_wave_m: 1.5 },
         // Cadangan untuk Trip A; kapasitasnya sengaja kurang untuk Trip C.
@@ -154,6 +163,163 @@ pub const DEMO: OperatorSeed = OperatorSeed {
         booked("Pantai Iboih", "KM Iboih Ceria", 12),
         booked("Pantai Iboih", "KM Iboih Ceria", 13),
         booked("Pantai Iboih", "KM Iboih Ceria", 14),
+        // Kapal tahan 3,0 m: tetap berangkat saat badai "sedang", pembanding untuk Trip A dan C.
+        TripSeed {
+            route: "Rubiah–Iboih",
+            vessel: "KM Weh Jaya",
+            day: 3,
+            hour: 8,
+            participants: &[
+                ("Oki Setiawan", 900_000, Some(6)),
+                ("Putu Ariani", 900_000, None),
+                ("Qori Maulida", 400_000, None),
+                ("Rizal Mahendra", 900_000, Some(5)),
+                ("Salsabila Nur", 900_000, None),
+            ],
+            vendor_costs: &[("Katering", 450_000, false), ("Pemandu", 350_000, true)],
+        },
+        // Trip berikutnya di luar horizon 72 jam: hanya mengisi jadwal, tidak ikut masuk Kasus.
+        TripSeed {
+            route: "Snorkeling Rubiah",
+            vessel: "KM Rubiah Kecil",
+            day: 5,
+            hour: 8,
+            participants: &[
+                ("Taufik Hidayat", 750_000, None),
+                ("Ulfa Khairani", 750_000, Some(8)),
+                ("Vino Aditya", 300_000, None),
+            ],
+            vendor_costs: &[("Katering", 300_000, false), ("Sewa alat snorkeling", 225_000, true)],
+        },
+        TripSeed {
+            route: "Diving Rondo",
+            vessel: "KM Rondo Diver",
+            day: 6,
+            hour: 7,
+            participants: &[
+                ("Winda Astuti", 1_500_000, Some(9)),
+                ("Yoga Pranata", 1_500_000, None),
+                ("Zahra Aulia", 750_000, None),
+                ("Arif Budiman", 1_500_000, Some(8)),
+            ],
+            vendor_costs: &[("Dive master", 900_000, false), ("Sewa tabung", 800_000, true)],
+        },
+        TripSeed {
+            route: "Rubiah–Iboih",
+            vessel: "KM Weh Jaya",
+            day: 9,
+            hour: 8,
+            participants: &[
+                ("Bayu Kurniawan", 900_000, None),
+                ("Citra Lestari", 450_000, None),
+                ("Doni Saputra", 900_000, None),
+            ],
+            vendor_costs: &[("Katering", 300_000, true)],
+        },
+    ],
+};
+
+/// Operator terpisah karena tool agen mencari Rute dan Kapal di seluruh Operator tanpa melihat wilayah.
+/// Jalankan Simulasi Badai "sedang" di Kep. Seribu Bagian Utara.
+pub const DEMO_SERIBU: OperatorSeed = OperatorSeed {
+    id: Uuid::from_u128(0x5ea5_81f7_0000_4000_8000_0000_0000_0004),
+    name: "Demo Seribu Trip",
+    owner_email: "owner@demo-seribu.seashift.test",
+    admin_email: "ops@demo-seribu.seashift.test",
+    destinations: &[
+        ("Pulau Harapan", SERIBU_UTARA),
+        ("Pulau Pramuka", SERIBU_UTARA),
+        ("Pulau Pari", SERIBU_SELATAN),
+        ("Pulau Tidung", SERIBU_SELATAN),
+    ],
+    vessels: &[
+        VesselSeed { name: "KM Harapan Kecil", vessel_type: "open_deck", capacity: 10, max_wave_m: 1.5 },
+        VesselSeed { name: "KM Elang Pramuka", vessel_type: "open_deck", capacity: 12, max_wave_m: 1.5 },
+        VesselSeed { name: "KM Pari Ceria", vessel_type: "open_deck", capacity: 20, max_wave_m: 1.5 },
+        // Satu-satunya cadangan yang tahan 2,5 m; terpakai besok, kosong lusa.
+        VesselSeed { name: "KM Seribu Jaya", vessel_type: "cabin", capacity: 24, max_wave_m: 3.0 },
+    ],
+    routes: &[
+        RouteSeed { name: "Snorkeling Harapan", destinations: &["Pulau Harapan"], extra_cost: 0 },
+        RouteSeed { name: "Penangkaran Penyu Pramuka", destinations: &["Pulau Pramuka"], extra_cost: 0 },
+        RouteSeed { name: "Pantai Pasir Perawan Pari", destinations: &["Pulau Pari"], extra_cost: 50_000 },
+        RouteSeed { name: "Jembatan Cinta Tidung", destinations: &["Pulau Tidung"], extra_cost: 75_000 },
+    ],
+    trips: &[
+        // Trip D: tidak ada Kapal cadangan besok, tetapi bagian selatan aman → alih rute.
+        TripSeed {
+            route: "Snorkeling Harapan",
+            vessel: "KM Harapan Kecil",
+            day: 1,
+            hour: 8,
+            participants: &[
+                ("Aditya Nugraha", 450_000, Some(2)),
+                ("Bunga Maharani", 450_000, Some(2)),
+                ("Dimas Prakoso", 200_000, None),
+                ("Elsa Safitri", 450_000, None),
+                ("Farhan Maulana", 450_000, Some(3)),
+                ("Gita Permata", 200_000, None),
+            ],
+            vendor_costs: &[("Katering", 420_000, false), ("Sewa alat snorkeling", 240_000, true)],
+        },
+        // Di bagian selatan, jadi tidak terdampak badai utara.
+        TripSeed {
+            route: "Jembatan Cinta Tidung",
+            vessel: "KM Seribu Jaya",
+            day: 1,
+            hour: 7,
+            participants: &[
+                ("Hendra Gunawan", 400_000, Some(2)),
+                ("Intan Permatasari", 400_000, Some(2)),
+                ("Joko Susilo", 400_000, None),
+                ("Kartika Dewi", 200_000, None),
+            ],
+            vendor_costs: &[("Homestay", 600_000, false), ("Sewa sepeda", 120_000, true)],
+        },
+        // Trip E: KM Seribu Jaya kosong pada hari yang sama → ganti kapal.
+        TripSeed {
+            route: "Penangkaran Penyu Pramuka",
+            vessel: "KM Elang Pramuka",
+            day: 2,
+            hour: 8,
+            participants: &[
+                ("Laras Wulandari", 500_000, Some(3)),
+                ("Muhammad Iqbal", 500_000, Some(3)),
+                ("Nabila Azzahra", 500_000, None),
+                ("Oscar Simanjuntak", 250_000, None),
+                ("Prita Anjani", 500_000, None),
+            ],
+            vendor_costs: &[("Homestay", 750_000, false), ("Pemandu", 300_000, true)],
+        },
+        TripSeed {
+            route: "Pantai Pasir Perawan Pari",
+            vessel: "KM Pari Ceria",
+            day: 2,
+            hour: 7,
+            participants: &[
+                ("Rangga Saputra", 350_000, None),
+                ("Sekar Ayu", 350_000, Some(3)),
+                ("Tio Firmansyah", 150_000, None),
+            ],
+            vendor_costs: &[("Katering", 210_000, false)],
+        },
+        // Di luar horizon 72 jam: hanya mengisi jadwal.
+        TripSeed {
+            route: "Snorkeling Harapan",
+            vessel: "KM Harapan Kecil",
+            day: 6,
+            hour: 8,
+            participants: &[("Umi Kalsum", 450_000, None), ("Viktor Siregar", 450_000, Some(7))],
+            vendor_costs: &[("Katering", 140_000, true)],
+        },
+        TripSeed {
+            route: "Jembatan Cinta Tidung",
+            vessel: "KM Seribu Jaya",
+            day: 8,
+            hour: 7,
+            participants: &[("Wulan Sari", 400_000, None), ("Yusuf Ibrahim", 200_000, None)],
+            vendor_costs: &[("Homestay", 300_000, true)],
+        },
     ],
 };
 
@@ -164,7 +330,7 @@ pub const SABANG: [OperatorSeed; 2] = [
         name: "Pulau Weh Bahari",
         owner_email: "owner@wehbahari.seashift.test",
         admin_email: "ops@wehbahari.seashift.test",
-        destinations: &["Pulau Rubiah", "Iboih"],
+        destinations: &[("Pulau Rubiah", SABANG_AREA), ("Iboih", SABANG_AREA)],
         vessels: &[
             VesselSeed { name: "KM Teupin Layeu", vessel_type: "open_deck", capacity: 12, max_wave_m: 1.5 },
             VesselSeed { name: "KM Sabang Raya", vessel_type: "cabin", capacity: 20, max_wave_m: 3.0 },
@@ -197,7 +363,7 @@ pub const SABANG: [OperatorSeed; 2] = [
         name: "Rondo Selam Sabang",
         owner_email: "owner@rondoselam.seashift.test",
         admin_email: "ops@rondoselam.seashift.test",
-        destinations: &["Pulau Rondo", "Pulau Rubiah"],
+        destinations: &[("Pulau Rondo", SABANG_AREA), ("Pulau Rubiah", SABANG_AREA)],
         vessels: &[
             VesselSeed { name: "KM Batee Tokong", vessel_type: "speedboat", capacity: 8, max_wave_m: 2.0 },
             VesselSeed { name: "KM Selam Aceh", vessel_type: "cabin", capacity: 14, max_wave_m: 3.0 },
@@ -348,14 +514,20 @@ async fn insert_business_data(
         .await?;
 
     let mut destinations = HashMap::new();
-    for &name in seed.destinations {
+    for &(name, (area_code, area_name)) in seed.destinations {
+        // Perairan bisa sudah terdaftar dengan kode lain lewat menu Destinasi, jadi cari lewat nama.
+        sqlx::query("INSERT INTO sea_areas (code, name) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            .bind(area_code)
+            .bind(area_name)
+            .execute(&mut *conn)
+            .await?;
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO destinations (operator_id, name, sea_area_code)
-             VALUES ($1, $2, $3) RETURNING id",
+             VALUES ($1, $2, (SELECT code FROM sea_areas WHERE name = $3)) RETURNING id",
         )
         .bind(seed.id)
         .bind(name)
-        .bind(SEA_AREA_CODE)
+        .bind(area_name)
         .fetch_one(&mut *conn)
         .await?;
         destinations.insert(name, id);
@@ -456,16 +628,20 @@ pub async fn reset_demo_if_due(
     password: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, SeedError> {
-    let last: Option<DateTime<Utc>> =
-        sqlx::query_scalar("SELECT created_at FROM operators WHERE id = $1")
-            .bind(DEMO.id)
-            .fetch_optional(pool)
-            .await?;
-    if last.is_some_and(|at| at >= last_reset_time(now)) {
-        return Ok(false);
+    let mut reset = false;
+    for operator in [&DEMO, &DEMO_SERIBU] {
+        let last: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT created_at FROM operators WHERE id = $1")
+                .bind(operator.id)
+                .fetch_optional(pool)
+                .await?;
+        if last.is_some_and(|at| at >= last_reset_time(now)) {
+            continue;
+        }
+        reset_operator(pool, operator, password, now).await?;
+        reset = true;
     }
-    reset_operator(pool, &DEMO, password, now).await?;
-    Ok(true)
+    Ok(reset)
 }
 
 pub async fn run_worker(pool: PgPool, password: String, clock: Arc<dyn Clock>, period: Duration) {

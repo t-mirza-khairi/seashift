@@ -127,18 +127,20 @@ fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
-/// `seashift seed`: isi ulang ketiga Operator seed, lalu keluar.
+/// `seashift seed`: isi ulang keempat Operator seed, lalu keluar.
 async fn seed(pool: &PgPool) {
-    use seashift::seed::{DEMO, SABANG, reset_operator};
+    use seashift::seed::{DEMO, DEMO_SERIBU, SABANG, reset_operator};
 
     let demo_password = env_nonempty("DEMO_PASSWORD").expect("DEMO_PASSWORD wajib diisi");
     let sabang_password = env_nonempty("SEED_PASSWORD").expect("SEED_PASSWORD wajib diisi");
     let now = chrono::Utc::now();
-    reset_operator(pool, &DEMO, &demo_password, now).await.expect("gagal seed Operator demo");
+    for operator in [&DEMO, &DEMO_SERIBU] {
+        reset_operator(pool, operator, &demo_password, now).await.expect("gagal seed Operator demo");
+    }
     for operator in &SABANG {
         reset_operator(pool, operator, &sabang_password, now).await.expect("gagal seed Operator Sabang");
     }
-    println!("seed selesai: 1 Operator demo dan {} Operator Sabang", SABANG.len());
+    println!("seed selesai: 2 Operator demo dan {} Operator Sabang", SABANG.len());
 }
 
 #[cfg(test)]

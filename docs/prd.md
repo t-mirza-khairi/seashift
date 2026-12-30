@@ -77,7 +77,7 @@ Istilah mengikuti `GLOSSARY.md`. Keputusan arsitektur ada di `docs/adr/0001-satu
 
 ## Demo dan seed
 
-- **Seed**: 2 Operator di Sabang, ditambah satu Operator demo terpisah untuk juri yang di-reset setiap malam.
+- **Seed**: 2 Operator di Sabang, ditambah dua Operator demo terpisah untuk juri (Sabang dan Kepulauan Seribu) yang di-reset setiap malam.
 - **Skenario demo**:
   - Simulasi Badai menaikkan Perairan Sabang Banda Aceh ke "sedang", lalu Maklumat diunggah yang menutup Pulau Rondo untuk kapal open deck;
   - **Trip A** (perahu kecil ke Rubiah) menjadi **ganti kapal**;
