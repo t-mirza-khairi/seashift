@@ -8,17 +8,9 @@
 </script>
 
 <div>
-  <div class="flex items-center justify-between">
-    <label for="password" class="block text-sm font-semibold">
-      Password
-    </label>
-    <a
-      href="/lupa-password"
-      class="text-sm font-semibold underline-offset-4 hover:underline"
-    >
-      Lupa password?
-    </a>
-  </div>
+  <label for="password" class="block text-sm font-semibold">
+    Password
+  </label>
 
   <div class="relative mt-1.5">
     <span
