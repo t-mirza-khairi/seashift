@@ -7,13 +7,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use chrono::Utc;
 use sqlx::{PgPool, types::Uuid};
 use tokio::sync::Notify;
 
 use crate::{
     agent::{self, RunOutcome},
     cases,
+    clock::{Clock, SystemClock},
     llm::{LlmMessage, SharedLlm},
     tools::AgentTools,
     trace::{CaseStatus, CaseStatusEvent, TraceHub},
@@ -30,6 +30,7 @@ pub struct CaseRunner {
     pool: PgPool,
     llm: Option<SharedLlm>,
     trace_hub: TraceHub,
+    clock: Arc<dyn Clock>,
     state: Arc<Mutex<RunnerState>>,
     idle: Arc<Notify>,
 }
@@ -56,10 +57,20 @@ impl Drop for ActiveGuard {
 
 impl CaseRunner {
     pub fn new(pool: PgPool, llm: Option<SharedLlm>, trace_hub: TraceHub) -> Self {
+        Self::with_clock(pool, llm, trace_hub, Arc::new(SystemClock))
+    }
+
+    pub fn with_clock(
+        pool: PgPool,
+        llm: Option<SharedLlm>,
+        trace_hub: TraceHub,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self {
             pool,
             llm,
             trace_hub,
+            clock,
             state: Arc::new(Mutex::new(RunnerState::default())),
             idle: Arc::new(Notify::new()),
         }
@@ -245,7 +256,7 @@ impl CaseRunner {
             _ => return Ok(()),
         };
 
-        let tools = AgentTools::new(self.pool.clone(), Utc::now());
+        let tools = AgentTools::new(self.pool.clone(), self.clock.now());
         let outcome = agent::run_agent_with_trace(
             &self.pool,
             llm,

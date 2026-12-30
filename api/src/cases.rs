@@ -17,9 +17,7 @@ use sqlx::{
 use crate::{
     AppState,
     affected::{self, Destination, HORIZON_HOURS, Reason, SailingNotice, Trip},
-    agent::{self, RunOutcome, ToolExecutor},
     api_error, followup, internal,
-    llm::LlmClient,
     session::SessionUser,
     trace::CaseStatus,
     weather::Warning,
@@ -48,19 +46,6 @@ pub struct OpenedCase {
     pub status: CaseStatus,
     pub trip_ids: Vec<Uuid>,
     pub updated: bool,
-}
-
-#[derive(Debug)]
-pub enum RedraftError {
-    NotFound,
-    WrongStatus,
-    Db(sqlx::Error),
-}
-
-impl From<sqlx::Error> for RedraftError {
-    fn from(error: sqlx::Error) -> Self {
-        Self::Db(error)
-    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -540,44 +525,6 @@ pub(crate) async fn all_active_trips_have_options(
     .bind(case_id)
     .fetch_one(pool)
     .await
-}
-
-pub async fn redraft_on_trigger(
-    pool: &PgPool,
-    llm: &impl LlmClient,
-    tools: &impl ToolExecutor,
-    operator_id: Uuid,
-    case_id: Uuid,
-) -> Result<CaseStatus, RedraftError> {
-    let status: CaseStatus =
-        sqlx::query_scalar("SELECT status FROM cases WHERE operator_id = $1 AND id = $2")
-            .bind(operator_id)
-            .bind(case_id)
-            .fetch_optional(pool)
-            .await?
-            .ok_or(RedraftError::NotFound)?;
-    if status != CaseStatus::Draft {
-        return Err(RedraftError::WrongStatus);
-    }
-
-    let prompt = "Ada Pemicu baru sebelum Kasus ini disetujui Owner. Cek ulang Trip Terdampak dengan find_affected_trips, susun ulang Opsi Trip beserta Simulasi Kasnya, lalu simpan dengan submit_for_approval.";
-    let outcome = agent::run_agent(pool, llm, tools, operator_id, case_id, prompt).await?;
-
-    let complete = all_active_trips_have_options(pool, operator_id, case_id).await?;
-
-    if !matches!(outcome, RunOutcome::Done { .. }) || !complete {
-        sqlx::query(
-            "UPDATE cases SET status = $3 WHERE operator_id = $1 AND id = $2 AND status = $4",
-        )
-        .bind(operator_id)
-        .bind(case_id)
-        .bind(CaseStatus::NeedsManualHandling)
-        .bind(CaseStatus::Draft)
-        .execute(pool)
-        .await?;
-        return Ok(CaseStatus::NeedsManualHandling);
-    }
-    Ok(CaseStatus::Draft)
 }
 
 #[derive(Serialize, sqlx::FromRow)]

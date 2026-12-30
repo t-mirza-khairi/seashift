@@ -40,16 +40,17 @@ pub trait LlmClient {
     ) -> impl Future<Output = Result<LlmResponse, String>> + Send;
 }
 
+#[derive(Clone)]
 pub struct ScriptedLlm {
-    responses: Mutex<VecDeque<Result<LlmResponse, String>>>,
-    seen: Mutex<Vec<Vec<LlmMessage>>>,
+    responses: Arc<Mutex<VecDeque<Result<LlmResponse, String>>>>,
+    seen: Arc<Mutex<Vec<Vec<LlmMessage>>>>,
 }
 
 impl ScriptedLlm {
     pub fn new(responses: Vec<Result<LlmResponse, String>>) -> Self {
         Self {
-            responses: Mutex::new(responses.into()),
-            seen: Mutex::new(Vec::new()),
+            responses: Arc::new(Mutex::new(responses.into())),
+            seen: Arc::new(Mutex::new(Vec::new())),
         }
     }
 

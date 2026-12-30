@@ -15,10 +15,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, types::Uuid};
 
 use crate::{
-    AppState,
-    agent::{self, ToolExecutor},
-    api_error, internal, invalid_input,
-    llm::LlmClient,
+    AppState, api_error, internal, invalid_input,
     option_link::{self, OptionLinkError},
     reschedule::format_wib,
     session::SessionUser,
@@ -327,48 +324,6 @@ pub async fn reject(
     .await?;
     tx.commit().await?;
     Ok(next)
-}
-
-/// Agen menyusun ulang Kasus yang ditolak. Pemanggilnya disambungkan di issue terpisah.
-pub async fn redraft(
-    pool: &PgPool,
-    llm: &impl LlmClient,
-    tools: &impl ToolExecutor,
-    operator_id: Uuid,
-    case_id: Uuid,
-) -> Result<CaseStatus, ApprovalError> {
-    let (status, note): (CaseStatus, Option<String>) = sqlx::query_as(
-        "SELECT status, rejection_note FROM cases WHERE operator_id = $1 AND id = $2",
-    )
-    .bind(operator_id)
-    .bind(case_id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or(ApprovalError::NotFound)?;
-    if status != CaseStatus::Rejected {
-        return Err(ApprovalError::WrongStatus);
-    }
-
-    let prompt = format!(
-        "Owner menolak draf Kasus ini. Catatan Owner: {}\nSusun ulang Opsi Trip sesuai catatan, lalu simpan dengan submit_for_approval.",
-        note.unwrap_or_default()
-    );
-    agent::run_agent(pool, llm, tools, operator_id, case_id, &prompt).await?;
-
-    // submit_for_approval mengubah rejected menjadi draft. Kalau masih rejected, agen gagal menyimpan draf baru.
-    sqlx::query("UPDATE cases SET status = $3 WHERE operator_id = $1 AND id = $2 AND status = $4")
-        .bind(operator_id)
-        .bind(case_id)
-        .bind(CaseStatus::NeedsManualHandling)
-        .bind(CaseStatus::Rejected)
-        .execute(pool)
-        .await?;
-    let status = sqlx::query_scalar("SELECT status FROM cases WHERE operator_id = $1 AND id = $2")
-        .bind(operator_id)
-        .bind(case_id)
-        .fetch_one(pool)
-        .await?;
-    Ok(status)
 }
 
 impl IntoResponse for ApprovalError {

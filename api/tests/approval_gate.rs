@@ -4,10 +4,10 @@ use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use common::{Reply, call, invite, join, register, seed_case};
 use seashift::{
-    approval::redraft,
-    llm::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
-    tools::AgentTools,
-    trace::CaseStatus,
+    agent::MAX_CONSECUTIVE_ERRORS,
+    llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall},
+    runner::CaseRunner,
+    trace::{CaseStatus, TraceHub},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions, types::Uuid};
@@ -43,19 +43,30 @@ impl Fixture {
             .unwrap()
     }
 
+    async fn run_redraft(&self, pool: &PgPool, llm: ScriptedLlm) -> CaseStatus {
+        let runner = CaseRunner::new(pool.clone(), Some(SharedLlm::new(llm)), TraceHub::new());
+        runner.enqueue(self.operator_id, self.case_id);
+        runner.wait_idle().await;
+        self.status(pool).await
+    }
+
+    fn save_draft_turn(&self) -> Result<LlmResponse, String> {
+        Ok(LlmResponse {
+            content: Some("Menyimpan draf baru.".into()),
+            tool_calls: vec![ToolCall {
+                id: "c1".into(),
+                name: "submit_for_approval".into(),
+                arguments: json!({"options": [
+                    {"trip_id": self.trip_id, "kind": "cancel", "summary": "Batal, draf kedua"}
+                ]}),
+            }],
+        })
+    }
+
     /// LLM tiruan yang menyimpan draf batal baru, seperti agen yang berhasil menyusun ulang.
     fn redraft_llm(&self) -> ScriptedLlm {
         ScriptedLlm::new(vec![
-            Ok(LlmResponse {
-                content: Some("Menyimpan draf baru.".into()),
-                tool_calls: vec![ToolCall {
-                    id: "c1".into(),
-                    name: "submit_for_approval".into(),
-                    arguments: json!({"options": [
-                        {"trip_id": self.trip_id, "kind": "cancel", "summary": "Batal, draf kedua"}
-                    ]}),
-                }],
-            }),
+            self.save_draft_turn(),
             Ok(LlmResponse {
                 content: Some("Selesai.".into()),
                 tool_calls: vec![],
@@ -221,10 +232,7 @@ async fn second_rejection_needs_manual_handling(pool: PgPool) {
     assert_eq!(early.status, StatusCode::CONFLICT);
 
     let llm = fx.redraft_llm();
-    let tools = AgentTools::new(pool.clone(), chrono::Utc::now());
-    let status = redraft(&pool, &llm, &tools, fx.operator_id, fx.case_id)
-        .await
-        .unwrap();
+    let status = fx.run_redraft(&pool, llm.clone()).await;
     assert_eq!(status, CaseStatus::Draft);
     assert!(llm.seen_calls()[0].iter().any(
         |m| matches!(m, LlmMessage::User { content } if content.contains("Cari tanggal lain"))
@@ -239,11 +247,12 @@ async fn second_rejection_needs_manual_handling(pool: PgPool) {
         )
         .await;
     assert_eq!(second.body["status"], "needs_manual_handling");
-    assert!(
-        redraft(&pool, &fx.redraft_llm(), &tools, fx.operator_id, fx.case_id)
-            .await
-            .is_err()
+    let ignored_llm = fx.redraft_llm();
+    assert_eq!(
+        fx.run_redraft(&pool, ignored_llm.clone()).await,
+        CaseStatus::NeedsManualHandling
     );
+    assert!(ignored_llm.seen_calls().is_empty());
 }
 
 #[sqlx::test]
@@ -261,12 +270,37 @@ async fn failed_redraft_needs_manual_handling(pool: PgPool) {
         content: Some("Tidak ada draf baru.".into()),
         tool_calls: vec![],
     })]);
-    let tools = AgentTools::new(pool.clone(), chrono::Utc::now());
-    let status = redraft(&pool, &llm, &tools, fx.operator_id, fx.case_id)
-        .await
-        .unwrap();
+    let status = fx.run_redraft(&pool, llm).await;
 
     assert_eq!(status, CaseStatus::NeedsManualHandling);
+}
+
+#[sqlx::test]
+async fn redraft_failing_after_saving_draft_needs_manual_handling(pool: PgPool) {
+    let fx = setup(&pool).await;
+    fx.act(
+        &pool,
+        &fx.owner,
+        "reject",
+        json!({"note": "Cari tanggal lain"}),
+    )
+    .await;
+
+    let mut turns = vec![fx.save_draft_turn()];
+    turns.extend((0..MAX_CONSECUTIVE_ERRORS).map(|_| Err("LLM gagal setelah menyimpan draf".into())));
+    let llm = ScriptedLlm::new(turns);
+    let status = fx.run_redraft(&pool, llm).await;
+
+    assert_eq!(status, CaseStatus::NeedsManualHandling);
+    let saved_summary: String = sqlx::query_scalar(
+        "SELECT summary FROM trip_options WHERE operator_id = $1 AND case_id = $2",
+    )
+    .bind(fx.operator_id)
+    .bind(fx.case_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(saved_summary, "Batal, draf kedua");
 }
 
 #[sqlx::test]
