@@ -1,13 +1,14 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use seashift::llm::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::approval::{ApproveInput, Decision, approve, submit};
-use seashift::cases::{open_case_for_simulation, open_cases_for_snapshot, redraft_on_trigger};
+use seashift::cases::{open_case_for_simulation, open_cases_for_snapshot};
+use seashift::clock::FakeClock;
+use seashift::llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall};
+use seashift::runner::CaseRunner;
 use seashift::session::SessionUser;
 use seashift::tenant::Role;
-use seashift::tools::AgentTools;
-use seashift::trace::CaseStatus;
+use seashift::trace::{CaseStatus, TraceHub};
 use seashift::weather::{FixtureSource, Warning, poll};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
@@ -132,6 +133,28 @@ async fn add_cancel_option(pool: &PgPool, op_id: Uuid, case_id: Uuid, trip_id: U
     .fetch_one(pool)
     .await
     .unwrap()
+}
+
+async fn run_trigger_redraft(
+    pool: &PgPool,
+    llm: ScriptedLlm,
+    op_id: Uuid,
+    case_id: Uuid,
+) -> CaseStatus {
+    let runner = CaseRunner::with_clock(
+        pool.clone(),
+        Some(SharedLlm::new(llm)),
+        TraceHub::new(),
+        Arc::new(FakeClock::new(now())),
+    );
+    runner.enqueue_case(op_id, case_id, true);
+    runner.wait_idle().await;
+    sqlx::query_scalar("SELECT status FROM cases WHERE operator_id = $1 AND id = $2")
+        .bind(op_id)
+        .bind(case_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 #[sqlx::test]
@@ -304,11 +327,16 @@ async fn new_trigger_updates_unapproved_case_and_redrafts(pool: PgPool) {
             tool_calls: vec![],
         }),
     ]);
-    let tools = AgentTools::new(pool.clone(), now());
-    let status = redraft_on_trigger(&pool, &llm, &tools, op_a, case_id)
-        .await
-        .unwrap();
+    let status = run_trigger_redraft(&pool, llm.clone(), op_a, case_id).await;
     assert_eq!(status, CaseStatus::Draft);
+    assert!(llm.seen_calls()[1].iter().any(|m| match m {
+        LlmMessage::Tool { name, content, .. } if name == "find_affected_trips" => {
+            content["trips"]
+                .as_array()
+                .is_some_and(|trips| trips.len() == 2)
+        }
+        _ => false,
+    }));
 
     let new_options: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM trip_options WHERE operator_id = $1 AND case_id = $2",
@@ -330,9 +358,7 @@ async fn new_trigger_updates_unapproved_case_and_redrafts(pool: PgPool) {
         content: Some("Tidak jadi menyimpan opsi.".into()),
         tool_calls: vec![],
     })]);
-    let failed_status = redraft_on_trigger(&pool, &failing_llm, &tools, op_a, case_id)
-        .await
-        .unwrap();
+    let failed_status = run_trigger_redraft(&pool, failing_llm, op_a, case_id).await;
     assert_eq!(failed_status, CaseStatus::NeedsManualHandling);
 }
 
