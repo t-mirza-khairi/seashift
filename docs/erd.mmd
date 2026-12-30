@@ -13,6 +13,7 @@ erDiagram
         uuid id PK
         uuid operator_id FK
         text email UK
+        text display_name "nullable, 1-80 karakter"
         text password_hash
         text role "owner | admin_ops"
     }
