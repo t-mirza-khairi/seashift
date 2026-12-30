@@ -151,14 +151,10 @@
     return "info";
   }
 
-  function mobileStatusClasses(status: TripStatus): { pill: string; dot: string } {
-    if (status === "postponed") {
-      return { pill: "bg-[#fff4da] text-[#885311]", dot: "bg-[#d99a26]" };
-    }
-    if (status === "cancelled") {
-      return { pill: "bg-[#ffeded] text-[#a63737]", dot: "bg-[#c94c4c]" };
-    }
-    return { pill: "bg-[#e5f4ef] text-[#176b73]", dot: "bg-[#1f8a70]" };
+  function mobileStatusPillClass(status: TripStatus): string {
+    if (status === "postponed") return "bg-[#fff4da] text-[#885311]";
+    if (status === "cancelled") return "bg-[#ffeded] text-[#a63737]";
+    return "bg-[#e5f4ef] text-[#176b73]";
   }
 
   let casesRequestId = 0;
@@ -427,7 +423,7 @@
 {/snippet}
 
 <!-- ======================== TAMPILAN MOBILE (< 768px) ======================== -->
-<div class="flex flex-col gap-3 md:hidden">
+<div class="flex flex-col gap-5 md:hidden">
   {#if !live}
     <div class="flex items-center justify-between gap-3 rounded-2xl border border-[var(--ss-line)] bg-white p-3.5 shadow-[var(--ss-shadow-control)]">
       <div class="min-w-0">
@@ -442,32 +438,80 @@
     </div>
   {/if}
 
-  <div class="grid grid-cols-2 gap-2.5">
-    <Button onclick={openCreateModal} disabled={loading} class="min-h-[44px]">
-      <Icon name="plus" size={16} />Tambah Trip
-    </Button>
-    <Button variant="secondary" onclick={() => (csvModalOpen = true)} class="min-h-[44px]">
-      <Icon name="upload" size={16} />Impor CSV
-    </Button>
-  </div>
+  <!-- Hero Banner -->
+  <section
+    class="relative overflow-hidden rounded-[22px] bg-[#0f3949] px-5 py-6 text-white shadow-[0_14px_32px_-12px_#123b4a55]"
+    aria-label="Ringkasan Daftar Trip"
+  >
+    <img
+      src="/images/hero-kapal-cepat.jpg"
+      alt=""
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-55"
+    />
+    <div
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,#0c3140_0%,#0f3d4f_44%,rgba(14,57,73,0.68)_72%,rgba(14,57,73,0.35)_100%)]"
+    ></div>
+
+    <div class="relative z-10">
+      <div class="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.09em] text-[#f4c27a] uppercase">
+        <Icon name="compass" size={14} class="text-[#f4c27a]" />
+        <span>Jadwal Penyeberangan</span>
+      </div>
+
+      <h1 class="mt-2.5 text-[28px] leading-[1.15] font-extrabold tracking-[-0.025em] text-white">
+        Daftar Trip
+      </h1>
+      <p class="mt-2 max-w-[255px] text-[13.5px] leading-relaxed text-white/85">
+        Kelola jadwal keberangkatan, armada, dan biaya vendor operasional.
+      </p>
+
+      <div class="mt-5 flex flex-wrap gap-2.5">
+        <button
+          type="button"
+          onclick={openCreateModal}
+          disabled={loading}
+          class="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[13px] bg-[#f8bc5e] px-4 py-2.5 text-[13.5px] font-bold text-[#123b4a] shadow-[0_6px_16px_rgba(0,0,0,0.2)] transition active:scale-[0.98] disabled:opacity-60"
+        >
+          <Icon name="plus" size={16} />
+          <span>Tambah Trip</span>
+        </button>
+
+        <button
+          type="button"
+          onclick={() => (csvModalOpen = true)}
+          class="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[13px] border border-white/40 bg-[#123b4a]/65 px-4 py-2.5 text-[13.5px] font-semibold text-white backdrop-blur-[2px] transition active:scale-[0.98]"
+        >
+          <Icon name="upload" size={15} />
+          <span>Impor CSV</span>
+        </button>
+      </div>
+    </div>
+  </section>
 
   {@render messages()}
 
   <!-- Jadwal Keberangkatan -->
-  <section class="space-y-2.5" aria-labelledby="mobile-schedule-heading">
-    <div class="flex items-center justify-between gap-3">
+  <section class="space-y-3.5" aria-labelledby="mobile-schedule-heading">
+    <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <h2 id="mobile-schedule-heading" class="text-[17px] leading-snug font-bold tracking-[-0.01em] text-[var(--ss-coastal)]">
+        <h2 id="mobile-schedule-heading" class="text-[22px] leading-tight font-extrabold tracking-[-0.02em] text-[var(--ss-coastal)]">
           Jadwal Keberangkatan
         </h2>
-        <p class="text-[12.5px] text-[var(--ss-muted)]">
+        <p class="mt-1 text-[13px] text-[var(--ss-muted)]">
           {#if live && !loading}{trips.length} Trip · {scheduledCount} terjadwal · {completedCount} selesai{:else}Semua waktu dalam WIB{/if}
         </p>
       </div>
       {#if live}
-        <Button variant="secondary" onclick={reload} disabled={loading} class="min-h-[44px] shrink-0">
+        <button
+          type="button"
+          onclick={reload}
+          disabled={loading}
+          class="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-[11px] border border-[var(--ss-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--ss-coastal)] shadow-[var(--ss-shadow-control)] transition active:scale-[0.98] disabled:opacity-60"
+        >
           {loading ? "Memuat..." : "Muat ulang"}
-        </Button>
+        </button>
       {/if}
     </div>
 
@@ -517,8 +561,7 @@
                 </h3>
               </div>
 
-              <span class={["inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold", mobileStatusClasses(trip.status).pill]}>
-                <span class={["h-1.5 w-1.5 rounded-full", mobileStatusClasses(trip.status).dot]} aria-hidden="true"></span>
+              <span class={["inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11.5px] font-semibold", mobileStatusPillClass(trip.status)]}>
                 {TRIP_STATUS_LABELS[trip.status] ?? trip.status}
               </span>
             </div>
@@ -527,7 +570,7 @@
               <div class="-mb-2 mt-1">{@render caseBadge(trip, activeCases[trip.id])}</div>
             {/if}
 
-            <div class="my-3 border-t border-[#edf2f4]"></div>
+            <div class="my-3.5 border-t border-[#edf2f4]"></div>
 
             <div class="flex items-start justify-between gap-3">
               <div class="flex items-start gap-2.5">
@@ -554,7 +597,7 @@
               </div>
             </div>
 
-            <div class="mt-3 flex items-center gap-2 border-t border-[#f0f4f5] pt-3">
+            <div class="mt-3.5 flex items-center gap-2 border-t border-[#f0f4f5] pt-3">
               {#if onOpenParticipants}
                 <button
                   type="button"
@@ -580,7 +623,7 @@
                 disabled={deletingId !== null}
                 onclick={() => (pendingDelete = trip)}
                 aria-label={`Hapus ${tripLabel(trip)}`}
-                class="min-h-[44px] rounded-[10px] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
+                class="min-h-[44px] rounded-[10px] bg-[#ffeded] px-3 py-1.5 text-xs font-semibold text-[#a63737] transition active:scale-[0.98] disabled:opacity-60"
               >
                 Hapus
               </button>
