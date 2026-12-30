@@ -1,8 +1,11 @@
+use axum::{Json, extract::State, response::Response};
 use chrono::{DateTime, NaiveDateTime, Utc, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use sqlx::{PgPool, types::Uuid};
+
+use crate::{AppState, internal, session::SessionUser};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Warning {
@@ -184,4 +187,76 @@ pub async fn fetch_and_store(
 pub async fn poll(pool: &PgPool, source: &impl WeatherSource) -> Result<Option<Snapshot>, sqlx::Error> {
     fetch_and_store(pool, source).await?;
     latest_snapshot(pool).await
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct WeatherWarningOut {
+    sea_area_name: String,
+    category: String,
+    wave_max_m: f64,
+}
+
+#[derive(Serialize)]
+pub struct LatestWeather {
+    fetched_at: Option<DateTime<Utc>>,
+    stale: bool,
+    warnings: Vec<WeatherWarningOut>,
+}
+
+pub async fn latest_weather(
+    State(state): State<AppState>,
+    _user: SessionUser,
+) -> Result<Json<LatestWeather>, Response> {
+    let Some(snapshot) = latest_snapshot(&state.pool)
+        .await
+        .map_err(internal)?
+    else {
+        return Ok(Json(LatestWeather {
+            fetched_at: None,
+            stale: true,
+            warnings: Vec::new(),
+        }));
+    };
+
+    let warnings: Vec<WeatherWarningOut> = sqlx::query_as(
+        "SELECT sea_area_name, category, wave_max_m::float8 AS wave_max_m
+         FROM weather_warnings
+         WHERE snapshot_id = $1
+         ORDER BY sea_area_name, category",
+    )
+    .bind(snapshot.id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    Ok(Json(LatestWeather {
+        fetched_at: Some(snapshot.fetched_at),
+        stale: snapshot.stale,
+        warnings,
+    }))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct SeaAreaOut {
+    pub code: String,
+    pub name: String,
+}
+
+pub async fn list_sea_areas(
+    State(state): State<AppState>,
+    _user: SessionUser,
+) -> Result<Json<Vec<SeaAreaOut>>, Response> {
+    let areas: Vec<SeaAreaOut> = sqlx::query_as(
+        "SELECT code, name FROM sea_areas
+         UNION
+         SELECT DISTINCT w.sea_area_name AS code, w.sea_area_name AS name
+         FROM weather_warnings w
+         WHERE NOT EXISTS (SELECT 1 FROM sea_areas s WHERE s.name = w.sea_area_name)
+         ORDER BY name",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal)?;
+
+    Ok(Json(areas))
 }

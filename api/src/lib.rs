@@ -202,12 +202,12 @@ fn build_app_with_services(
             "/api/cancellation-policy",
             get(master::get_policy).put(master::update_policy),
         )
-        .route("/api/weather/latest", get(triggers::latest_weather))
-        .route("/api/sea-areas", get(triggers::list_sea_areas))
+        .route("/api/weather/latest", get(weather::latest_weather))
+        .route("/api/sea-areas", get(weather::list_sea_areas))
         .route("/api/storm-simulations", post(triggers::simulate_storm))
         .route(
             "/api/sailing-notices",
-            post(triggers::upload_sailing_notice)
+            post(notice::upload_sailing_notice)
                 .layer(DefaultBodyLimit::max(notice::MAX_NOTICE_BYTES + 1024 * 1024)),
         )
         .route(

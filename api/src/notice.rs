@@ -1,16 +1,25 @@
+use axum::{
+    Json,
+    extract::{Multipart, State, multipart::MultipartRejection},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
 use object_store::ObjectStore;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 use std::collections::HashSet;
 
 use crate::{
-    affected,
+    AppState, affected,
     agent::ToolOutput,
+    api_error,
     cases::{self, OpenCaseError, OpenedCase},
+    internal, invalid_input,
     llm::{LlmClient, LlmMessage},
+    session::SessionUser,
     storage,
 };
 
@@ -380,4 +389,108 @@ pub async fn read_notice(
             parsed.closed_vessel_types.len(),
         ),
     })
+}
+
+fn infer_media_type(content_type: Option<&str>, file_name: Option<&str>) -> Option<String> {
+    if let Some(ct) = content_type {
+        let base = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if matches!(
+            base.as_str(),
+            "image/jpeg" | "image/png" | "image/webp" | "application/pdf"
+        ) {
+            return Some(base);
+        }
+    }
+    let ext = file_name?
+        .rsplit('.')
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg".into()),
+        "png" => Some("image/png".into()),
+        "webp" => Some("image/webp".into()),
+        "pdf" => Some("application/pdf".into()),
+        _ => None,
+    }
+}
+
+pub async fn upload_sailing_notice(
+    State(state): State<AppState>,
+    user: SessionUser,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Result<Response, Response> {
+    let Some(llm) = state.runner.llm() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "llm_unconfigured",
+            "layanan AI belum dikonfigurasi (LLM_API_KEY kosong)",
+        ));
+    };
+    let Some(store) = state.notice_store.as_ref() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_unconfigured",
+            "penyimpanan berkas Maklumat belum dikonfigurasi",
+        ));
+    };
+
+    let mut multipart = multipart.map_err(|_| invalid_input("format multipart tidak valid"))?;
+    let mut file_data: Option<(String, Vec<u8>)> = None;
+
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| invalid_input("gagal membaca berkas unggahan"))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let content_type = field.content_type().map(str::to_string);
+        let file_name = field.file_name().map(str::to_string);
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|_| invalid_input("berkas terlalu besar atau tidak terbaca"))?;
+        let media_type = infer_media_type(content_type.as_deref(), file_name.as_deref())
+            .ok_or_else(|| invalid_input("tipe berkas harus PDF, JPEG, PNG, atau WebP"))?;
+        file_data = Some((media_type, bytes.to_vec()));
+        break;
+    }
+
+    let Some((media_type, bytes)) = file_data else {
+        return Err(invalid_input("field 'file' wajib diisi"));
+    };
+
+    let saved = read_and_save_notice_typed(
+        &state.pool,
+        store.as_ref(),
+        llm,
+        user.operator_id,
+        &media_type,
+        bytes,
+    )
+    .await
+    .map_err(|err| match err {
+        UploadNoticeError::InvalidInput(msg) => invalid_input(&msg),
+        UploadNoticeError::Upstream(msg) => {
+            eprintln!("vision maklumat gagal: {msg}");
+            api_error(
+                StatusCode::BAD_GATEWAY,
+                "vision_failed",
+                "gagal membaca Maklumat dengan layanan AI",
+            )
+        }
+        UploadNoticeError::Internal(msg) => internal(msg),
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": saved.id,
+            "status": saved.status,
+            "parsed": saved.parsed,
+        })),
+    )
+        .into_response())
 }
