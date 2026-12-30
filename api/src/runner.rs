@@ -12,8 +12,9 @@ use sqlx::{PgPool, types::Uuid};
 use tokio::sync::Notify;
 
 use crate::{
-    agent::{self, LlmMessage, RunOutcome, SharedLlm},
+    agent::{self, RunOutcome},
     cases,
+    llm::{LlmMessage, SharedLlm},
     tools::AgentTools,
     trace::{CaseStatus, CaseStatusEvent, TraceHub},
 };

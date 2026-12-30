@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use seashift::agent::{LlmResponse, ScriptedLlm, ToolCall};
+use seashift::llm::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::approval::{ApproveInput, Decision, approve, submit};
 use seashift::cases::{open_case_for_simulation, open_cases_for_snapshot, redraft_on_trigger};
 use seashift::session::SessionUser;
