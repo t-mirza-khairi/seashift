@@ -2,7 +2,7 @@ mod common;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use common::{Reply, call, invite, join, register};
+use common::{Reply, call, invite, join, register, seed_case};
 use seashift::{
     agent::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
     approval::redraft,
@@ -11,30 +11,6 @@ use seashift::{
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions, types::Uuid};
-
-async fn seed_case(pool: &PgPool, owner_email: &str) -> (Uuid, Uuid, Uuid) {
-    sqlx::query_as(
-        "WITH u AS (SELECT operator_id AS op FROM users WHERE email = $1),
-         v AS (INSERT INTO vessels (operator_id, name, vessel_type, capacity, max_wave_m)
-               SELECT op, 'KM Weh', 'open_deck', 12, 1.5 FROM u RETURNING id),
-         r AS (INSERT INTO routes (operator_id, name, destination_ids)
-               SELECT op, 'Rubiah', ARRAY[gen_random_uuid()] FROM u RETURNING id),
-         t AS (INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
-               SELECT op, r.id, v.id, now() + interval '1 day' FROM u, r, v RETURNING id),
-         g AS (INSERT INTO triggers (operator_id, kind)
-               SELECT op, 'storm_simulation' FROM u RETURNING id),
-         c AS (INSERT INTO cases (operator_id, trigger_id) SELECT op, g.id FROM u, g RETURNING id),
-         ct AS (INSERT INTO case_trips (case_id, trip_id, operator_id)
-                SELECT c.id, t.id, op FROM u, c, t),
-         o AS (INSERT INTO trip_options (operator_id, case_id, trip_id, kind, cash_simulation, summary)
-               SELECT op, c.id, t.id, 'cancel', '{}', 'Batal' FROM u, c, t RETURNING id)
-         SELECT c.id, t.id, o.id FROM c, t, o",
-    )
-    .bind(owner_email)
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
 
 struct Fixture {
     owner: String,
@@ -93,18 +69,14 @@ async fn setup(pool: &PgPool) -> Fixture {
     let owner = register(pool, "owner@a.id", "Sabang A").await;
     let token = invite(pool, owner.cookie()).await;
     let admin = join(pool, &token, "admin@a.id").await;
-    let (case_id, trip_id, option_id) = seed_case(pool, "owner@a.id").await;
-    let operator_id = sqlx::query_scalar("SELECT operator_id FROM cases WHERE id = $1")
-        .bind(case_id)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let seeded = seed_case(pool, "owner@a.id").await;
+    let option_id = seeded.add_option(pool, "cancel", None, "Batal").await;
     Fixture {
         owner: owner.cookie().into(),
         admin: admin.cookie().into(),
-        operator_id,
-        case_id,
-        trip_id,
+        operator_id: seeded.operator_id,
+        case_id: seeded.case_id,
+        trip_id: seeded.trip_id,
         option_id,
     }
 }
@@ -185,7 +157,10 @@ async fn owner_approves_directly_from_draft(pool: PgPool) {
 async fn approve_refuses_amounts_and_bad_decisions(pool: PgPool) {
     let fx = setup(&pool).await;
     register(&pool, "owner@b.id", "Sabang B").await;
-    let (_, _, foreign_option) = seed_case(&pool, "owner@b.id").await;
+    let foreign_option = seed_case(&pool, "owner@b.id")
+        .await
+        .add_option(&pool, "cancel", None, "Batal")
+        .await;
     let one = json!({"trip_id": fx.trip_id, "trip_option_id": fx.option_id});
 
     let changes = [
