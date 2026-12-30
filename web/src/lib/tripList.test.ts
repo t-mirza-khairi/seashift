@@ -2,7 +2,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError } from "./api/client";
 import type { CaseStatus } from "./api/cases";
 import { formatTripDate, formatTripTime } from "./format";
-import { caseLocksTrip, loadActiveCases, loadParticipantCounts, matchesTripSearch } from "./tripList";
+import {
+  caseLocksTrip,
+  isTripCompleted,
+  loadActiveCases,
+  loadParticipantCounts,
+  matchesTripSearch,
+  sortTripsForSchedule,
+} from "./tripList";
 
 const { responses } = vi.hoisted(() => ({ responses: {} as Record<string, unknown> }));
 
@@ -92,4 +99,27 @@ it.each<[CaseStatus, boolean]>([
   ["done", false],
 ])("mengunci perubahan Trip pada status Kasus %s => %s", (status, expected) => {
   expect(caseLocksTrip(status)).toBe(expected);
+});
+
+it("mengurutkan Trip hari ini lebih dulu, lalu hari selanjutnya, dan Trip selesai paling bawah", () => {
+  const nowMs = Date.parse("2026-12-30T09:00:00+07:00");
+  const sample = [
+    { id: "kemarin", departure_at: "2026-12-29T08:00:00+07:00" },
+    { id: "besok", departure_at: "2026-12-31T07:00:00+07:00" },
+    { id: "hari-ini-sore", departure_at: "2026-12-30T15:00:00+07:00" },
+    { id: "hari-ini-pagi-lewat", departure_at: "2026-12-30T07:00:00+07:00" },
+    { id: "hari-ini-siang", departure_at: "2026-12-30T11:00:00+07:00" },
+    { id: "lusa", departure_at: "2027-01-01T08:00:00+07:00" },
+  ];
+
+  expect(isTripCompleted(sample[3].departure_at, nowMs)).toBe(true);
+  expect(isTripCompleted(sample[4].departure_at, nowMs)).toBe(false);
+  expect(sortTripsForSchedule(sample, nowMs).map((t) => t.id)).toEqual([
+    "hari-ini-siang",
+    "hari-ini-sore",
+    "besok",
+    "lusa",
+    "hari-ini-pagi-lewat",
+    "kemarin",
+  ]);
 });

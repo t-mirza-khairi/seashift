@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import type { AuthSession, UserRole } from "../../lib/api/auth";
   import { routes } from "../../lib/config/navigation";
+  import { displayName } from "../../lib/profile";
   import type { NotificationItem, SearchEntry } from "../../lib/types/dashboard";
   import DashboardIcon from "../icons/DashboardIcon.svelte";
 
@@ -25,7 +26,7 @@
     onLogout?: () => void;
   } = $props();
 
-  const name = $derived(session?.user.email ?? "Belum masuk");
+  const name = $derived(displayName(session));
   const initials = $derived(session ? name.slice(0, 2).toUpperCase() : "SS");
   const roleLabel = $derived(role === "owner" ? "Owner" : "Admin Ops");
 
@@ -134,6 +135,9 @@
     {#if panel === "profile"}
       <div class="popover">
         <strong>{name}<small>{session?.operator.name ?? "Belum masuk"} · {roleLabel}</small></strong>
+        {#if session}
+          <button onclick={() => visit(routes.profil)}>Profil</button>
+        {/if}
         <button onclick={() => visit(routes.pengaturan)}>Pengaturan</button>
         {#if onLogout && session}
           <button onclick={() => { panel = null; onLogout?.(); }}>Keluar</button>

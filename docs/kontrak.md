@@ -17,7 +17,7 @@ Status: **revisi 3, menunggu persetujuan keempat role** (revisi 2 sudah disetuju
 | Tabel | Kolom utama |
 |---|---|
 | `operators` | id, name, invite_token_hash (nullable), invite_expires_at (nullable), created_at |
-| `users` | id, **operator_id**, email (unique), password_hash, role (`owner`/`admin_ops`) |
+| `users` | id, **operator_id**, email (unique), display_name (nullable, 1–80 karakter), password_hash, role (`owner`/`admin_ops`) |
 | `sea_areas` *(global)* | code (pk, mis. `P.A.04`), name (persis seperti nama BMKG) |
 | `vessels` | id, **operator_id**, name, vessel_type (`open_deck`/…), capacity, max_wave_m |
 | `destinations` | id, **operator_id**, name, sea_area_code |

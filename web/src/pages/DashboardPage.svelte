@@ -8,6 +8,7 @@
   import ApprovalPage from "./ApprovalPage.svelte";
   import WeatherNoticePage from "./WeatherNoticePage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import ProfilePage from "./ProfilePage.svelte";
   import OutboxPage from "./OutboxPage.svelte";
   import RefundPage from "./RefundPage.svelte";
   import VoucherPage from "./VoucherPage.svelte";
@@ -24,7 +25,7 @@
   import Card from "../components/ui/Card.svelte";
   import type { Snippet } from "svelte";
   import type { AuthSession, UserRole } from "../lib/api/auth";
-  import { activeRoute, dashboard, home, navigation, routes, settings, follow } from "../lib/config/navigation";
+  import { activeRoute, dashboard, home, navigation, profile, routes, settings, follow } from "../lib/config/navigation";
   import { createWeatherResource } from "../lib/stores/weather.svelte";
   import { createDashboardResource } from "../lib/stores/dashboard.svelte";
   import type { OverviewData, WeatherCardData } from "../lib/types/dashboard";
@@ -132,6 +133,7 @@
     dashboard,
     ...groups.flatMap(group => group.items.flatMap(item => item.children ?? [item])),
     settings,
+    profile,
   ]);
   const title = $derived(pages.find(item => item.id === active)?.label ?? "Halaman tidak ditemukan");
   const caseId = $derived(caseIdFromPath(path));
@@ -346,6 +348,8 @@
           onReloadWeather={() => liveWeather.load()}
           onOpenCase={handleOpenCaseFromNotice}
         />
+      {:else if active === "profil"}
+        <ProfilePage {session} {onLogout} onNavigate={go} />
       {:else if active === "pengaturan"}
         <SettingsPage {session} {role} />
       {:else if active === "outbox"}

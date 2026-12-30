@@ -7,9 +7,10 @@ use axum::{
 use chrono::Utc;
 use http_body_util::BodyExt;
 use seashift::{
+    cases::CaseStatus,
     session::{SESSION_COOKIE, SESSION_USER_KEY, SessionUser},
     tenant::Role,
-    trace::{CaseStatus, CaseStatusEvent, TraceHub, TraceStep},
+    trace::{CaseStatusEvent, TraceHub, TraceStep},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};

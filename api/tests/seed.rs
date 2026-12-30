@@ -4,9 +4,10 @@ use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use common::{call, invite, join, register};
 use seashift::{
-    agent::{LlmResponse, RunOutcome, ScriptedLlm, ToolCall, ToolExecutor, run_agent},
+    agent::{RunOutcome, run_agent},
     deadline,
-    seed::{DEMO, OperatorSeed, SABANG, reset_demo_if_due, reset_operator},
+    llm::{LlmResponse, ScriptedLlm, ToolCall},
+    seed::{DEMO, DEMO_SERIBU, OperatorSeed, SABANG, reset_demo_if_due, reset_operator},
     tools::AgentTools,
     weather::Warning,
 };
@@ -117,7 +118,7 @@ async fn run_storm(pool: &PgPool, cookie: &str) -> Uuid {
 async fn seed_can_be_rerun(pool: PgPool) {
     seashift::session::migrate(&pool).await.unwrap();
     let now = Utc.with_ymd_and_hms(2027, 1, 10, 5, 0, 0).unwrap();
-    let all: Vec<&OperatorSeed> = SABANG.iter().chain([&DEMO]).collect();
+    let all: Vec<&OperatorSeed> = SABANG.iter().chain([&DEMO, &DEMO_SERIBU]).collect();
 
     for operator in &all {
         reset_operator(&pool, operator, PASSWORD, now).await.unwrap();
@@ -135,7 +136,7 @@ async fn seed_can_be_rerun(pool: PgPool) {
     }
     let operators: i64 =
         sqlx::query_scalar("SELECT count(*) FROM operators").fetch_one(&pool).await.unwrap();
-    assert_eq!(operators, 3);
+    assert_eq!(operators, 4);
 }
 
 #[sqlx::test]
@@ -152,6 +153,52 @@ async fn demo_resets_once_per_night_at_three_wib(pool: PgPool) {
 
     let second = contents(&pool, DEMO.id).await;
     assert_eq!(second[0].2 - first[0].2, TimeDelta::days(1));
+    assert!(!contents(&pool, DEMO_SERIBU.id).await.is_empty());
+}
+
+#[sqlx::test]
+async fn seribu_storm_in_the_north_leaves_reroute_and_swap(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    // Perairan yang lebih dulu didaftarkan lewat menu Destinasi memakai nama sebagai kode.
+    let north = "Perairan Kep. Seribu Bagian Utara";
+    sqlx::query("INSERT INTO sea_areas (code, name) VALUES ($1, $1)").bind(north).execute(&pool).await.unwrap();
+    let now = Utc::now();
+    reset_operator(&pool, &DEMO_SERIBU, PASSWORD, now).await.unwrap();
+    let owner = login(&pool, DEMO_SERIBU.owner_email).await;
+
+    let body = json!({"sea_area_code": north, "category": "sedang"});
+    let reply = call(&pool, "POST", "/api/storm-simulations", owner.cookie(), body).await;
+    assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
+    let case_id: Uuid = reply.body["case_id"].as_str().unwrap().parse().unwrap();
+
+    let affected: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT t.id, r.name, t.departure_at FROM case_trips ct
+         JOIN trips t ON t.id = ct.trip_id JOIN routes r ON r.id = t.route_id
+         WHERE ct.case_id = $1 ORDER BY t.departure_at",
+    )
+    .bind(case_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let names: Vec<&str> = affected.iter().map(|t| t.1.as_str()).collect();
+    assert_eq!(names, ["Snorkeling Harapan", "Penangkaran Penyu Pramuka"]);
+
+    let tools = AgentTools::new(pool.clone(), now);
+    let routes = tools
+        .execute(DEMO_SERIBU.id, case_id, "list_alternative_routes", &json!({"trip_id": affected[0].0}))
+        .await
+        .unwrap();
+    let routes: Vec<&str> =
+        routes.output["routes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert_eq!(routes, ["Pantai Pasir Perawan Pari", "Jembatan Cinta Tidung"]);
+
+    for (trip, expected) in affected.iter().zip([vec![], vec!["KM Seribu Jaya"]]) {
+        let args = json!({"date": wib_date(trip.2), "min_wave_m": 2.5, "min_capacity": 5});
+        let spare = tools.execute(DEMO_SERIBU.id, case_id, "check_spare_vessels", &args).await.unwrap();
+        let spare: Vec<&str> =
+            spare.output["vessels"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
+        assert_eq!(spare, expected);
+    }
 }
 
 #[sqlx::test]

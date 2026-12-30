@@ -9,9 +9,11 @@ pub mod deadline;
 pub mod followup;
 pub mod google_auth;
 pub mod import;
+pub mod llm;
 pub mod master;
 pub mod notice;
 pub mod option_link;
+pub mod profile;
 pub mod reschedule;
 pub mod runner;
 pub mod seed;
@@ -21,6 +23,7 @@ pub mod tenant;
 pub mod tools;
 pub mod trace;
 pub mod triggers;
+pub mod trip_data;
 pub mod weather;
 
 use std::sync::Arc;
@@ -30,7 +33,7 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{get, patch, post, put},
 };
 use object_store::ObjectStore;
 use serde_json::json;
@@ -106,7 +109,12 @@ fn build_app(
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
     clock: Arc<dyn clock::Clock>,
 ) -> Router {
-    let runner = runner::CaseRunner::new(pool.clone(), None, trace_hub.clone());
+    let runner = runner::CaseRunner::with_clock(
+        pool.clone(),
+        None,
+        trace_hub.clone(),
+        clock.clone(),
+    );
     build_app_with_services(pool, trace_hub, google_oauth, clock, runner, None)
 }
 
@@ -154,7 +162,11 @@ fn build_app_with_services(
         .route("/api/auth/google", get(google_auth::start))
         .route("/api/auth/google/callback", get(google_auth::callback))
         .route("/api/invitations", post(auth::invite))
-        .route("/api/me", get(auth::me))
+        .route("/api/me", get(auth::me).patch(profile::update_display_name))
+        .route("/api/me/email", put(profile::update_email))
+        .route("/api/me/password", put(profile::update_password))
+        .route("/api/operator", patch(profile::update_operator_name))
+        .route("/api/operator/users", get(profile::list_operator_users))
         .route(
             "/api/vessels",
             get(master::list_vessels).post(master::create_vessel),
@@ -200,12 +212,12 @@ fn build_app_with_services(
             "/api/cancellation-policy",
             get(master::get_policy).put(master::update_policy),
         )
-        .route("/api/weather/latest", get(triggers::latest_weather))
-        .route("/api/sea-areas", get(triggers::list_sea_areas))
+        .route("/api/weather/latest", get(weather::latest_weather))
+        .route("/api/sea-areas", get(weather::list_sea_areas))
         .route("/api/storm-simulations", post(triggers::simulate_storm))
         .route(
             "/api/sailing-notices",
-            post(triggers::upload_sailing_notice)
+            post(notice::upload_sailing_notice)
                 .layer(DefaultBodyLimit::max(notice::MAX_NOTICE_BYTES + 1024 * 1024)),
         )
         .route(

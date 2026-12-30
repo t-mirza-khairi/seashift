@@ -75,6 +75,20 @@ export function triggerKindLabel(kind: TriggerKind): string {
   return TRIGGER[kind];
 }
 
+/** Ringkas nama Trip aktif untuk satu baris daftar Kasus; tampilkan maksimal dua nama lalu +N Trip. */
+export function summarizeCaseTrips(
+  tripNames: readonly string[] | undefined,
+  tripCount: number,
+): string {
+  const names = (tripNames ?? []).map((name) => name.trim()).filter(Boolean);
+  if (names.length === 0) {
+    return tripCount > 0 ? `${tripCount} Trip` : "Belum ada Trip aktif";
+  }
+  const shown = names.slice(0, 2);
+  const remaining = Math.max(names.length, tripCount) - shown.length;
+  return remaining > 0 ? `${shown.join(", ")}, +${remaining} Trip` : shown.join(", ");
+}
+
 const CASE_PREFIX = routes["pusat-ai"] + "/";
 
 /** ID Kasus dari path /dashboard/kasus/{id}; URL rusak dikembalikan apa adanya, bukan error. */

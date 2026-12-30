@@ -1,5 +1,6 @@
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
-use seashift::agent::{LlmResponse, RunOutcome, ScriptedLlm, ToolCall, ToolExecutor, run_agent};
+use seashift::agent::{RunOutcome, run_agent};
+use seashift::llm::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::cases::open_cases_for_snapshot;
 use seashift::tools::AgentTools;
 use seashift::weather::{FixtureSource, poll};
@@ -155,6 +156,7 @@ async fn seed_trip_a(pool: &PgPool, budi_return_date: Option<NaiveDate>) -> Trip
     let case_id = open_cases_for_snapshot(pool, snapshot_id, now())
         .await
         .unwrap()
+        .opened
         .into_iter()
         .find(|c| c.operator_id == op_id)
         .unwrap()

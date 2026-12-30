@@ -32,12 +32,115 @@
   } = $props();
 
   let dialog = $state<HTMLDialogElement>();
+  let dropdownOpen = $state(false);
+  let inputText = $state("");
+  let highlightedIndex = $state(0);
+
+  const selectedArea = $derived(
+    seaAreas.find((area) => area.code === seaAreaCode || area.name === seaAreaCode) ?? null,
+  );
+
+  // Daftar saran langsung dari ketikan user (prioritas awalan cocok dulu, lalu mengandung).
+  const suggestions = $derived.by(() => {
+    const q = areaQuery.trim().toLowerCase();
+    if (!q) return seaAreas;
+    const startsWith: SeaArea[] = [];
+    const contains: SeaArea[] = [];
+    for (const area of seaAreas) {
+      const lowerName = area.name.toLowerCase();
+      const lowerCode = area.code.toLowerCase();
+      if (lowerName.startsWith(q)) {
+        startsWith.push(area);
+      } else if (lowerName.includes(q) || lowerCode.includes(q)) {
+        contains.push(area);
+      }
+    }
+    return [...startsWith, ...contains];
+  });
 
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      dropdownOpen = false;
+      areaQuery = "";
+      inputText = selectedArea?.name ?? "";
+    }
+    if (!open && dialog.open) {
+      dialog.close();
+      dropdownOpen = false;
+    }
   });
+
+  // Sinkronkan teks input saat dialog terbuka dan pilihan awal termuat dari server.
+  $effect(() => {
+    if (!dropdownOpen) {
+      inputText = selectedArea?.name ?? "";
+    }
+  });
+
+  function handleAreaInput(event: Event) {
+    const value = (event.currentTarget as HTMLInputElement).value;
+    inputText = value;
+    areaQuery = value;
+    dropdownOpen = true;
+    highlightedIndex = 0;
+  }
+
+  function handleAreaFocus() {
+    if (!live || saving) return;
+    dropdownOpen = true;
+    highlightedIndex = 0;
+    // Pilih seluruh teks agar user bisa langsung mengetik 1 huruf tanpa hapus manual.
+    if (selectedArea && inputText === selectedArea.name) {
+      areaQuery = "";
+    }
+  }
+
+  function selectArea(area: SeaArea) {
+    seaAreaCode = area.code;
+    inputText = area.name;
+    areaQuery = "";
+    dropdownOpen = false;
+  }
+
+  function clearSearch() {
+    inputText = "";
+    areaQuery = "";
+    dropdownOpen = true;
+    highlightedIndex = 0;
+  }
+
+  function handleAreaKeydown(event: KeyboardEvent) {
+    if (!dropdownOpen && (event.key === "ArrowDown" || event.key === "Enter")) {
+      dropdownOpen = true;
+      return;
+    }
+    if (!dropdownOpen) return;
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (suggestions.length > 0) {
+        highlightedIndex = (highlightedIndex + 1) % suggestions.length;
+      }
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (suggestions.length > 0) {
+        highlightedIndex = (highlightedIndex - 1 + suggestions.length) % suggestions.length;
+      }
+    } else if (event.key === "Enter") {
+      if (suggestions[highlightedIndex]) {
+        event.preventDefault();
+        selectArea(suggestions[highlightedIndex]);
+      }
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      dropdownOpen = false;
+      areaQuery = "";
+      inputText = selectedArea?.name ?? "";
+    }
+  }
 </script>
 
 <dialog
@@ -89,27 +192,97 @@
 
       <div class="field">
         <label for="mobile-dest-sea-area">Perairan BMKG ({seaAreas.length} pilihan)</label>
-        {#if seaAreas.length > 8}
+        <div class="combobox">
+          <span class="combo-icon-left" aria-hidden="true">
+            <Icon name="search" size={16} />
+          </span>
           <input
-            type="search"
-            bind:value={areaQuery}
-            placeholder="Cari nama perairan BMKG…"
-            disabled={!live || saving}
-            aria-label="Cari perairan BMKG"
-            class="area-search"
+            id="mobile-dest-sea-area"
+            type="text"
+            role="combobox"
+            autocomplete="off"
+            aria-expanded={dropdownOpen}
+            aria-controls="mobile-sea-area-listbox"
+            aria-autocomplete="list"
+            value={inputText}
+            oninput={handleAreaInput}
+            onfocus={(e) => {
+              handleAreaFocus();
+              (e.currentTarget as HTMLInputElement).select();
+            }}
+            onkeydown={handleAreaKeydown}
+            placeholder="Ketik nama perairan BMKG…"
+            disabled={!live || saving || seaAreas.length === 0}
+            class="combo-input"
           />
+          {#if inputText && live && !saving}
+            <button
+              type="button"
+              class="combo-action"
+              aria-label="Hapus pencarian perairan"
+              onclick={clearSearch}
+            >
+              <Icon name="close" size={15} />
+            </button>
+          {/if}
+          <button
+            type="button"
+            class="combo-action"
+            aria-label={dropdownOpen ? "Tutup daftar perairan" : "Buka daftar perairan"}
+            disabled={!live || saving || seaAreas.length === 0}
+            onclick={() => {
+              dropdownOpen = !dropdownOpen;
+              if (!dropdownOpen) {
+                areaQuery = "";
+                inputText = selectedArea?.name ?? "";
+              }
+            }}
+          >
+            <Icon name="chevron-down" size={16} class={dropdownOpen ? "rotate-180 transition-transform" : "transition-transform"} />
+          </button>
+        </div>
+
+        {#if dropdownOpen}
+          <div
+            id="mobile-sea-area-listbox"
+            role="listbox"
+            aria-label="Pilihan Perairan BMKG"
+            class="combo-list"
+          >
+            {#if suggestions.length === 0}
+              <p class="combo-empty">
+                Tidak ada perairan yang cocok dengan "{areaQuery.trim()}".
+              </p>
+            {:else}
+              {#each suggestions as area, index (area.code)}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={area.code === seaAreaCode}
+                  class={[
+                    "combo-option",
+                    area.code === seaAreaCode && "is-selected",
+                    index === highlightedIndex && "is-highlighted",
+                  ]}
+                  onmousedown={(e) => e.preventDefault()}
+                  onclick={() => selectArea(area)}
+                >
+                  <span class="combo-option-name">{area.name}</span>
+                  {#if area.code === seaAreaCode}
+                    <Icon name="check" size={15} class="text-[#176b73]" />
+                  {/if}
+                </button>
+              {/each}
+            {/if}
+          </div>
         {/if}
-        <select
-          id="mobile-dest-sea-area"
-          bind:value={seaAreaCode}
-          disabled={!live || saving || filteredAreas.length === 0}
-        >
-          {#each filteredAreas as area (area.code)}
-            <option value={area.code}>{area.name}</option>
-          {/each}
-        </select>
+
         <p class="helper">
-          Daftar perairan diambil langsung dari data pemantauan BMKG.
+          {#if selectedArea}
+            Terpilih: <strong>{selectedArea.name}</strong>
+          {:else}
+            Daftar perairan diambil langsung dari data pemantauan BMKG.
+          {/if}
         </p>
       </div>
 
@@ -239,7 +412,6 @@
     color: var(--ss-coastal, #123b4a);
   }
 
-  .field select,
   .field input {
     width: 100%;
     min-height: 44px;
@@ -251,24 +423,123 @@
     color: var(--ss-coastal, #123b4a);
   }
 
-  .field input.area-search {
-    min-height: 38px;
-    background: #f6f9f8;
-    font-size: 13px;
-    padding: 8px 12px;
-  }
-
-  .field select:focus,
   .field input:focus {
     border-color: var(--ss-ocean, #176b73);
     outline: none;
     box-shadow: 0 0 0 4px #48a9a633;
   }
 
-  .field select:disabled,
   .field input:disabled {
     background: var(--ss-warm, #faf9f4);
     opacity: 0.75;
+  }
+
+  .combobox {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    border-radius: 11px;
+    border: 1px solid var(--ss-line, #dce5e8);
+    background: #ffffff;
+    padding: 0 6px 0 12px;
+    transition: border-color 150ms, box-shadow 150ms;
+  }
+
+  .combobox:focus-within {
+    border-color: var(--ss-ocean, #176b73);
+    box-shadow: 0 0 0 4px #48a9a633;
+  }
+
+  .combo-icon-left {
+    display: inline-flex;
+    align-items: center;
+    color: var(--ss-muted, #526977);
+    margin-right: 8px;
+    flex: none;
+  }
+
+  .combobox input.combo-input {
+    min-height: 42px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 8px 4px 8px 0;
+    box-shadow: none;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .combobox input.combo-input:focus {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .combo-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    color: var(--ss-muted, #526977);
+    cursor: pointer;
+    flex: none;
+  }
+
+  .combo-action:active {
+    background: #eef3f5;
+  }
+
+  .combo-list {
+    max-height: 210px;
+    overflow-y: auto;
+    border-radius: 12px;
+    border: 1px solid var(--ss-line, #dce5e8);
+    background: #ffffff;
+    box-shadow: 0 10px 26px -10px #123b4a33;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .combo-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    text-align: left;
+    font-size: 13.5px;
+    color: var(--ss-coastal, #123b4a);
+    cursor: pointer;
+  }
+
+  .combo-option:hover,
+  .combo-option.is-highlighted {
+    background: #f2f7f7;
+  }
+
+  .combo-option.is-selected {
+    background: #e5f4ef;
+    font-weight: 600;
+    color: #124e57;
+  }
+
+  .combo-option-name {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .combo-empty {
+    padding: 14px 12px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--ss-muted, #526977);
   }
 
   .helper {

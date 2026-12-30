@@ -1,51 +1,43 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{Reply, call, invite, join, register};
+use chrono::{TimeDelta, TimeZone, Utc};
+use common::{Reply, call, invite, join, register, seed_case};
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
-
-async fn seed_case(pool: &PgPool, owner_email: &str) -> (Uuid, Uuid, Uuid) {
-    sqlx::query_as(
-        "WITH u AS (SELECT operator_id AS op FROM users WHERE email = $1),
-         v AS (INSERT INTO vessels (operator_id, name, vessel_type, capacity, max_wave_m)
-               SELECT op, 'KM Weh', 'open_deck', 12, 1.5 FROM u RETURNING id),
-         r AS (INSERT INTO routes (operator_id, name, destination_ids)
-               SELECT op, 'Rubiah', ARRAY[gen_random_uuid()] FROM u RETURNING id),
-         t AS (INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
-               SELECT op, r.id, v.id, now() + interval '1 day' FROM u, r, v RETURNING id),
-         p AS (INSERT INTO participants (operator_id, trip_id, name, whatsapp, amount_paid, return_date)
-               SELECT op, t.id, n.name, n.wa, 1000000, n.pulang
-               FROM u, t, (VALUES ('Rina Putri', '6281200000001', NULL::date),
-                                  ('Budi Santoso', '6281200000002', current_date + 2)) AS n(name, wa, pulang)),
-         g AS (INSERT INTO triggers (operator_id, kind)
-               SELECT op, 'storm_simulation' FROM u RETURNING id),
-         c AS (INSERT INTO cases (operator_id, trigger_id) SELECT op, g.id FROM u, g RETURNING id),
-         ct AS (INSERT INTO case_trips (case_id, trip_id, operator_id)
-                SELECT c.id, t.id, op FROM u, c, t),
-         o AS (INSERT INTO trip_options (operator_id, case_id, trip_id, kind, new_departure_at, cash_simulation, summary)
-               SELECT op, c.id, t.id, 'postpone', timestamptz '2099-02-01', '{}', 'Tunda' FROM u, c, t RETURNING id)
-         SELECT c.id, t.id, o.id FROM c, t, o",
-    )
-    .bind(owner_email)
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
 
 async fn approved_case(pool: &PgPool, email: &str, operator_name: &str) -> (String, Uuid) {
     seashift::session::migrate(pool).await.unwrap();
     let owner = register(pool, email, operator_name).await;
-    let (case_id, trip_id, option_id) = seed_case(pool, email).await;
+    let seeded = seed_case(pool, email).await;
+    seeded
+        .add_participant(pool, "Rina Putri", "6281200000001", None)
+        .await;
+    seeded
+        .add_participant(
+            pool,
+            "Budi Santoso",
+            "6281200000002",
+            Some(Utc::now().date_naive() + TimeDelta::days(2)),
+        )
+        .await;
+    let option_id = seeded
+        .add_option(
+            pool,
+            "postpone",
+            Some(Utc.with_ymd_and_hms(2099, 2, 1, 0, 0, 0).unwrap()),
+            "Tunda",
+        )
+        .await;
     let body = json!({
-        "decisions": [{"trip_id": trip_id, "trip_option_id": option_id}],
+        "decisions": [{"trip_id": seeded.trip_id, "trip_option_id": option_id}],
         "response_deadline": "2099-01-01T00:00:00+07:00",
         "message_template": "Halo {nama}, trip kamu ditunda."
     });
-    let path = format!("/api/cases/{case_id}/approve");
+    let path = format!("/api/cases/{}/approve", seeded.case_id);
     let res = call(pool, "POST", &path, owner.cookie(), body).await;
     assert_eq!(res.body["status"], "awaiting_responses");
-    (owner.cookie().to_string(), case_id)
+    (owner.cookie().to_string(), seeded.case_id)
 }
 
 async fn token_of(pool: &PgPool, case_id: Uuid, name: &str) -> String {

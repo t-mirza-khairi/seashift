@@ -64,8 +64,8 @@ async fn serve() {
 
     // Hub yang sama dipakai agen, worker tenggat, dan server agar semua event sampai ke browser.
     let trace_hub = seashift::trace::TraceHub::new();
-    let llm = match seashift::agent::DeepSeekClient::from_env() {
-        Some(client) => Some(seashift::agent::SharedLlm::new(client)),
+    let llm = match seashift::llm::DeepSeekClient::from_env() {
+        Some(client) => Some(seashift::llm::SharedLlm::new(client)),
         None => {
             eprintln!("peringatan: LLM_API_KEY belum diisi; agen AI tidak berjalan otomatis");
             None
@@ -86,12 +86,13 @@ async fn serve() {
     }
 
     let hc_bmkg_url = env_nonempty("HC_BMKG_URL");
-    tokio::spawn(seashift::triggers::run_poller_with_runner(
+    tokio::spawn(seashift::triggers::run_poller(
         pool.clone(),
         seashift::weather::BmkgSource,
         seashift::triggers::POLL_INTERVAL,
         hc_bmkg_url,
-        Some(runner.clone()),
+        runner.clone(),
+        Arc::new(seashift::clock::SystemClock),
     ));
 
     tokio::spawn(seashift::deadline::run_worker(
@@ -127,18 +128,20 @@ fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
-/// `seashift seed`: isi ulang ketiga Operator seed, lalu keluar.
+/// `seashift seed`: isi ulang keempat Operator seed, lalu keluar.
 async fn seed(pool: &PgPool) {
-    use seashift::seed::{DEMO, SABANG, reset_operator};
+    use seashift::seed::{DEMO, DEMO_SERIBU, SABANG, reset_operator};
 
     let demo_password = env_nonempty("DEMO_PASSWORD").expect("DEMO_PASSWORD wajib diisi");
     let sabang_password = env_nonempty("SEED_PASSWORD").expect("SEED_PASSWORD wajib diisi");
     let now = chrono::Utc::now();
-    reset_operator(pool, &DEMO, &demo_password, now).await.expect("gagal seed Operator demo");
+    for operator in [&DEMO, &DEMO_SERIBU] {
+        reset_operator(pool, operator, &demo_password, now).await.expect("gagal seed Operator demo");
+    }
     for operator in &SABANG {
         reset_operator(pool, operator, &sabang_password, now).await.expect("gagal seed Operator Sabang");
     }
-    println!("seed selesai: 1 Operator demo dan {} Operator Sabang", SABANG.len());
+    println!("seed selesai: 2 Operator demo dan {} Operator Sabang", SABANG.len());
 }
 
 #[cfg(test)]

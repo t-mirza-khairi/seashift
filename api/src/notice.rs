@@ -1,15 +1,25 @@
+use axum::{
+    Json,
+    extract::{Multipart, State, multipart::MultipartRejection},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
 use object_store::ObjectStore;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 use std::collections::HashSet;
 
 use crate::{
-    affected,
-    agent::{LlmClient, LlmMessage, ToolOutput},
+    AppState, affected,
+    agent::ToolOutput,
+    api_error,
     cases::{self, OpenCaseError, OpenedCase},
+    internal, invalid_input,
+    llm::{LlmClient, LlmMessage},
+    session::SessionUser,
     storage,
 };
 
@@ -66,6 +76,7 @@ pub enum ConfirmNoticeError {
     InvalidInput(String),
     NoAffectedTrips,
     DailyLimitReached,
+    IncompleteRoute(Uuid),
     Db(sqlx::Error),
 }
 
@@ -327,6 +338,9 @@ pub async fn confirm_notice(
             Err(OpenCaseError::DailyLimitReached) => {
                 return Err(ConfirmNoticeError::DailyLimitReached);
             }
+            Err(OpenCaseError::IncompleteRoute(route_id)) => {
+                return Err(ConfirmNoticeError::IncompleteRoute(route_id));
+            }
             Err(OpenCaseError::Db(e)) => return Err(ConfirmNoticeError::Db(e)),
             Err(OpenCaseError::SimulationRateLimited) => {
                 return Err(ConfirmNoticeError::InvalidInput(
@@ -339,14 +353,35 @@ pub async fn confirm_notice(
     Ok(opened)
 }
 
-pub async fn read_notice(
+#[derive(Debug)]
+pub struct ReadNoticeArgs {
+    pub notice_id: Uuid,
+}
+
+pub(crate) fn read_notice_schema() -> Value {
+    crate::tools::tool_def(
+        "read_notice",
+        "Baca hasil ekstraksi Maklumat Pelayaran.",
+        serde_json::json!({
+            "type": "object",
+            "required": ["notice_id"],
+            "properties": {"notice_id": {"type": "string"}}
+        }),
+    )
+}
+
+pub fn parse_read_notice(args: &Value) -> Result<ReadNoticeArgs, String> {
+    Ok(ReadNoticeArgs {
+        notice_id: crate::tools::req_uuid(args, "notice_id")?,
+    })
+}
+
+pub async fn read_notice_parsed(
     pool: &PgPool,
     operator_id: Uuid,
-    args: &Value,
+    args: ReadNoticeArgs,
 ) -> Result<ToolOutput, String> {
-    let raw_id = args.get("notice_id").and_then(Value::as_str).ok_or("notice_id wajib diisi")?;
-    let notice_id = Uuid::parse_str(raw_id).map_err(|_| "notice_id bukan UUID valid")?;
-
+    let notice_id = args.notice_id;
     let parsed: NoticeParsed = sqlx::query_as(
         "SELECT closed_destination_ids, closed_vessel_types, valid_from, valid_until, confidence
          FROM sailing_notices
@@ -375,4 +410,116 @@ pub async fn read_notice(
             parsed.closed_vessel_types.len(),
         ),
     })
+}
+
+pub async fn read_notice(
+    pool: &PgPool,
+    operator_id: Uuid,
+    args: &Value,
+) -> Result<ToolOutput, String> {
+    read_notice_parsed(pool, operator_id, parse_read_notice(args)?).await
+}
+
+fn infer_media_type(content_type: Option<&str>, file_name: Option<&str>) -> Option<String> {
+    if let Some(ct) = content_type {
+        let base = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if matches!(
+            base.as_str(),
+            "image/jpeg" | "image/png" | "image/webp" | "application/pdf"
+        ) {
+            return Some(base);
+        }
+    }
+    let ext = file_name?
+        .rsplit('.')
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg".into()),
+        "png" => Some("image/png".into()),
+        "webp" => Some("image/webp".into()),
+        "pdf" => Some("application/pdf".into()),
+        _ => None,
+    }
+}
+
+pub async fn upload_sailing_notice(
+    State(state): State<AppState>,
+    user: SessionUser,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Result<Response, Response> {
+    let Some(llm) = state.runner.llm() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "llm_unconfigured",
+            "layanan AI belum dikonfigurasi (LLM_API_KEY kosong)",
+        ));
+    };
+    let Some(store) = state.notice_store.as_ref() else {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_unconfigured",
+            "penyimpanan berkas Maklumat belum dikonfigurasi",
+        ));
+    };
+
+    let mut multipart = multipart.map_err(|_| invalid_input("format multipart tidak valid"))?;
+    let mut file_data: Option<(String, Vec<u8>)> = None;
+
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| invalid_input("gagal membaca berkas unggahan"))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let content_type = field.content_type().map(str::to_string);
+        let file_name = field.file_name().map(str::to_string);
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|_| invalid_input("berkas terlalu besar atau tidak terbaca"))?;
+        let media_type = infer_media_type(content_type.as_deref(), file_name.as_deref())
+            .ok_or_else(|| invalid_input("tipe berkas harus PDF, JPEG, PNG, atau WebP"))?;
+        file_data = Some((media_type, bytes.to_vec()));
+        break;
+    }
+
+    let Some((media_type, bytes)) = file_data else {
+        return Err(invalid_input("field 'file' wajib diisi"));
+    };
+
+    let saved = read_and_save_notice_typed(
+        &state.pool,
+        store.as_ref(),
+        llm,
+        user.operator_id,
+        &media_type,
+        bytes,
+    )
+    .await
+    .map_err(|err| match err {
+        UploadNoticeError::InvalidInput(msg) => invalid_input(&msg),
+        UploadNoticeError::Upstream(msg) => {
+            eprintln!("vision maklumat gagal: {msg}");
+            api_error(
+                StatusCode::BAD_GATEWAY,
+                "vision_failed",
+                "gagal membaca Maklumat dengan layanan AI",
+            )
+        }
+        UploadNoticeError::Internal(msg) => internal(msg),
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": saved.id,
+            "status": saved.status,
+            "parsed": saved.parsed,
+        })),
+    )
+        .into_response())
 }

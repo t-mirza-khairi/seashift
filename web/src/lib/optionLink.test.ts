@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api/client";
-import { optionErrorMessage, toOptionLinkModel } from "./optionLink";
+import { canSubmitChoice, optionErrorMessage, toOptionLinkModel } from "./optionLink";
 import type { OptionLinkView } from "./types/followup";
 
 const NOW = new Date("2026-12-25T03:00:00Z");
@@ -83,5 +83,21 @@ describe("optionErrorMessage", () => {
     expect(optionErrorMessage(new ApiError(409, "refund_paid", "refund sudah ditransfer, pilihan tidak bisa diganti"))).toBe(
       "Refund Anda sudah ditransfer oleh Operator, jadi pilihan tidak bisa diganti lagi. Hubungi Operator jika ada pertanyaan.",
     );
+  });
+});
+
+describe("canSubmitChoice", () => {
+  it("menonaktifkan kirim sebelum Peserta memilih", () => {
+    expect(canSubmitChoice(null, null)).toBe(false);
+    expect(canSubmitChoice(null, "join")).toBe(false);
+  });
+
+  it("mengaktifkan kirim untuk pilihan pertama", () => {
+    expect(canSubmitChoice("refund", null)).toBe(true);
+  });
+
+  it("menonaktifkan kirim bila pilihan sama dengan yang tersimpan", () => {
+    expect(canSubmitChoice("join", "join")).toBe(false);
+    expect(canSubmitChoice("voucher", "join")).toBe(true);
   });
 });

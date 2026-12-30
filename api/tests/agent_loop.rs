@@ -1,5 +1,7 @@
-use seashift::agent::{
-    LlmMessage, LlmResponse, RunOutcome, ScriptedLlm, ToolCall, ToolExecutor, ToolOutput, run_agent,
+use seashift::{
+    agent::{RunOutcome, ToolExecutor, ToolOutput, run_agent},
+    llm::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
+    tools::ParsedCall,
 };
 
 use serde_json::{Value, json};
@@ -10,13 +12,16 @@ struct FakeTools(AtomicUsize);
 
 impl ToolExecutor for FakeTools {
     async fn execute(
-        &self, _op: Uuid, _case: Uuid, name: &str, _args: &Value,
+        &self,
+        _op: Uuid,
+        _case: Uuid,
+        call: ParsedCall,
     ) -> Result<ToolOutput, String> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(ToolOutput{
+        Ok(ToolOutput {
             output: json!({"trips": []}),
-            args_summary: format!("argumen {name}"),
-            result_summary: "0 Trip Terdampak".into()
+            args_summary: format!("argumen {}", call.name()),
+            result_summary: "0 Trip Terdampak".into(),
         })
     }
 }
@@ -140,4 +145,129 @@ fn summary_rules_exist_in_prompt_and_submit_tool() {
     assert!(summary_desc.contains("Owner"));
     assert!(summary_desc.contains("Simulasi Kas"));
     assert!(!summary_desc.trim().is_empty());
+}
+
+#[test]
+fn simulate_cash_and_submit_share_kind_schema() {
+    let defs = seashift::agent::tool_definitions();
+    let find = |name: &str| {
+        defs.iter()
+            .find(|t| t["function"]["name"] == name)
+            .unwrap_or_else(|| panic!("definisi {name} wajib ada"))
+    };
+
+    let cash_kind =
+        &find("simulate_cash")["function"]["parameters"]["properties"]["option"]["properties"]["kind"];
+    let submit_kind = &find("submit_for_approval")["function"]["parameters"]["properties"]["options"]
+        ["items"]["properties"]["kind"];
+
+    assert_eq!(
+        cash_kind,
+        &json!({"type": "string", "enum": ["postpone", "swap_vessel", "reroute", "cancel"]})
+    );
+    assert_eq!(submit_kind, cash_kind);
+}
+
+#[test]
+fn validate_tool_args_preserves_bounds_and_error_messages() {
+    use seashift::agent::validate_tool_args;
+    let id = Uuid::from_u128(1).to_string();
+
+    assert_eq!(
+        validate_tool_args("find_affected_trips", &json!("bukan-objek")).unwrap_err(),
+        "argumen tool harus objek JSON"
+    );
+    assert_eq!(
+        validate_tool_args("find_affected_trips", &json!({"horizon_hours": 0})).unwrap_err(),
+        "horizon_hours harus di rentang 1..=168"
+    );
+    assert_eq!(
+        validate_tool_args("find_affected_trips", &json!({"horizon_hours": 169})).unwrap_err(),
+        "horizon_hours harus di rentang 1..=168"
+    );
+    assert!(validate_tool_args("find_affected_trips", &json!({"horizon_hours": 72})).is_ok());
+
+    assert_eq!(
+        validate_tool_args("find_weather_window", &json!({"trip_id": "bad", "search_days": 5}))
+            .unwrap_err(),
+        "trip_id bukan UUID valid"
+    );
+    assert_eq!(
+        validate_tool_args("find_weather_window", &json!({"trip_id": id, "search_days": 31}))
+            .unwrap_err(),
+        "search_days harus di rentang 1..=30"
+    );
+
+    assert_eq!(
+        validate_tool_args(
+            "check_spare_vessels",
+            &json!({"date": "10-01-2027", "min_wave_m": 2.0, "min_capacity": 5})
+        )
+        .unwrap_err(),
+        "date harus YYYY-MM-DD"
+    );
+    assert_eq!(
+        validate_tool_args(
+            "check_spare_vessels",
+            &json!({"date": "2027-01-10", "min_wave_m": -0.5, "min_capacity": 5})
+        )
+        .unwrap_err(),
+        "min_wave_m tidak valid"
+    );
+    assert_eq!(
+        validate_tool_args(
+            "check_spare_vessels",
+            &json!({"date": "2027-01-10", "min_wave_m": 2.0, "min_capacity": 501})
+        )
+        .unwrap_err(),
+        "min_capacity harus di rentang 1..=500"
+    );
+
+    assert_eq!(
+        validate_tool_args("list_alternative_routes", &json!({})).unwrap_err(),
+        "trip_id wajib diisi"
+    );
+
+    assert_eq!(
+        validate_tool_args("simulate_cash", &json!({"trip_id": id, "option": "x"})).unwrap_err(),
+        "option wajib objek"
+    );
+    assert_eq!(
+        validate_tool_args(
+            "simulate_cash",
+            &json!({"trip_id": id, "option": {"kind": "postpone", "new_departure_at": "besok"}})
+        )
+        .unwrap_err(),
+        "new_departure_at bukan ISO 8601"
+    );
+    assert_eq!(
+        validate_tool_args(
+            "simulate_cash",
+            &json!({"trip_id": id, "option": {"kind": "unknown"}})
+        )
+        .unwrap_err(),
+        "kind harus postpone, swap_vessel, reroute, atau cancel"
+    );
+
+    assert_eq!(
+        validate_tool_args("submit_for_approval", &json!({"options": []})).unwrap_err(),
+        "options wajib array tidak kosong"
+    );
+    assert_eq!(
+        validate_tool_args(
+            "submit_for_approval",
+            &json!({"options": [{"trip_id": id, "kind": "cancel", "summary": "   "}]})
+        )
+        .unwrap_err(),
+        "summary wajib diisi"
+    );
+
+    assert_eq!(
+        validate_tool_args("read_notice", &json!({"notice_id": "x"})).unwrap_err(),
+        "notice_id bukan UUID valid"
+    );
+    assert_eq!(
+        validate_tool_args("tidak_ada", &json!({})).unwrap_err(),
+        "tool tidak dikenal: tidak_ada"
+    );
 }

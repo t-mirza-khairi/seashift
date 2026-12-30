@@ -7,15 +7,16 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use chrono::Utc;
 use sqlx::{PgPool, types::Uuid};
 use tokio::sync::Notify;
 
 use crate::{
-    agent::{self, LlmMessage, RunOutcome, SharedLlm},
-    cases,
+    agent::{self, RunOutcome},
+    cases::{self, CaseStatus, OpenedCase, lifecycle},
+    clock::{Clock, SystemClock},
+    llm::{LlmMessage, SharedLlm},
     tools::AgentTools,
-    trace::{CaseStatus, CaseStatusEvent, TraceHub},
+    trace::{CaseStatusEvent, TraceHub},
 };
 
 #[derive(Default)]
@@ -29,6 +30,7 @@ pub struct CaseRunner {
     pool: PgPool,
     llm: Option<SharedLlm>,
     trace_hub: TraceHub,
+    clock: Arc<dyn Clock>,
     state: Arc<Mutex<RunnerState>>,
     idle: Arc<Notify>,
 }
@@ -55,10 +57,20 @@ impl Drop for ActiveGuard {
 
 impl CaseRunner {
     pub fn new(pool: PgPool, llm: Option<SharedLlm>, trace_hub: TraceHub) -> Self {
+        Self::with_clock(pool, llm, trace_hub, Arc::new(SystemClock))
+    }
+
+    pub fn with_clock(
+        pool: PgPool,
+        llm: Option<SharedLlm>,
+        trace_hub: TraceHub,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self {
             pool,
             llm,
             trace_hub,
+            clock,
             state: Arc::new(Mutex::new(RunnerState::default())),
             idle: Arc::new(Notify::new()),
         }
@@ -68,15 +80,20 @@ impl CaseRunner {
         self.llm.as_ref()
     }
 
-    pub(crate) fn publish_reset(&self, operator_id: Uuid, case_id: Uuid) {
-        self.trace_hub.publish_status(
-            operator_id,
-            CaseStatusEvent {
-                case_id,
-                status: CaseStatus::Draft,
-                reason: None,
-            },
-        );
+    /// Langkah wajib setelah Pemicu membuka Kasus: kabari browser bila Kasus lama diperbarui,
+    /// lalu antrekan agen. Panggil hanya setelah transaksi pembukaan Kasus di-commit.
+    pub fn start_drafting(&self, opened: &OpenedCase) {
+        if opened.updated {
+            self.trace_hub.publish_status(
+                opened.operator_id,
+                CaseStatusEvent {
+                    case_id: opened.id,
+                    status: opened.status,
+                    reason: None,
+                },
+            );
+        }
+        self.enqueue_case(opened.operator_id, opened.id, opened.updated);
     }
 
     /// Antrekan penyusunan draf atau penyusunan ulang di latar belakang tanpa menahan HTTP.
@@ -151,33 +168,34 @@ impl CaseRunner {
         if self.llm.is_none() {
             return Ok(0);
         }
-        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT c.operator_id, c.id
+        let rows: Vec<(Uuid, Uuid, CaseStatus)> = sqlx::query_as(
+            "SELECT c.operator_id, c.id, c.status
              FROM cases c
-             WHERE c.status = 'rejected'
+             WHERE c.status = $1
                 OR (
-                    c.status = 'draft'
+                    c.status = $2
                     AND EXISTS (
                         SELECT 1 FROM case_trips ct
                         WHERE ct.operator_id = c.operator_id
                           AND ct.case_id = c.id
                           AND ct.active
-                          AND NOT EXISTS (
-                              SELECT 1 FROM trip_options o
-                              WHERE o.operator_id = ct.operator_id
-                                AND o.case_id = ct.case_id
-                                AND o.trip_id = ct.trip_id
-                          )
                     )
                 )
              ORDER BY c.created_at ASC, c.id ASC",
         )
+        .bind(CaseStatus::Rejected)
+        .bind(CaseStatus::Draft)
         .fetch_all(&self.pool)
         .await?;
 
-        let count = rows.len();
-        for (operator_id, case_id) in rows {
-            self.enqueue(operator_id, case_id);
+        let mut count = 0;
+        for (operator_id, case_id, status) in rows {
+            let needs_run = status == CaseStatus::Rejected
+                || !cases::all_active_trips_have_options(&self.pool, operator_id, case_id).await?;
+            if needs_run {
+                self.enqueue(operator_id, case_id);
+                count += 1;
+            }
         }
         Ok(count)
     }
@@ -220,7 +238,7 @@ impl CaseRunner {
             return Ok(());
         };
 
-        let (prompt, allowed_fail_statuses): (String, &[CaseStatus]) = match status {
+        let prompt = match status {
             CaseStatus::Draft => {
                 if !force_redraft
                     && cases::all_active_trips_have_options(&self.pool, operator_id, case_id)
@@ -229,22 +247,20 @@ impl CaseRunner {
                     return Ok(());
                 }
                 let history = agent::load_session(&self.pool, operator_id, case_id).await?;
-                let prompt = if force_redraft {
+                if force_redraft {
                     "Ada Pemicu baru sebelum Kasus ini disetujui Owner. Cek ulang Trip Terdampak dengan find_affected_trips, susun ulang Opsi Trip beserta Simulasi Kasnya, lalu simpan dengan submit_for_approval.".into()
                 } else {
                     draft_prompt(&history, &trigger_kind, notice_id)
-                };
-                (prompt, &[CaseStatus::Draft])
+                }
             }
             CaseStatus::Rejected => {
                 let history = agent::load_session(&self.pool, operator_id, case_id).await?;
-                let prompt = rejection_prompt(&history, rejection_note.as_deref());
-                (prompt, &[CaseStatus::Rejected, CaseStatus::Draft])
+                rejection_prompt(&history, rejection_note.as_deref())
             }
             _ => return Ok(()),
         };
 
-        let tools = AgentTools::new(self.pool.clone(), Utc::now());
+        let tools = AgentTools::new(self.pool.clone(), self.clock.now());
         let outcome = agent::run_agent_with_trace(
             &self.pool,
             llm,
@@ -281,18 +297,7 @@ impl CaseRunner {
         }
 
         let reason = failure_reason(outcome);
-        let res = sqlx::query(
-            "UPDATE cases SET status = $3
-             WHERE operator_id = $1 AND id = $2 AND status = ANY($4)",
-        )
-        .bind(operator_id)
-        .bind(case_id)
-        .bind(CaseStatus::NeedsManualHandling)
-        .bind(allowed_fail_statuses)
-        .execute(&self.pool)
-        .await?;
-
-        if res.rows_affected() > 0 {
+        if lifecycle::mark_manual_handling(&self.pool, operator_id, case_id, status).await? {
             self.trace_hub.publish_status(
                 operator_id,
                 CaseStatusEvent {

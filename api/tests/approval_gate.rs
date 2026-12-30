@@ -2,39 +2,16 @@ mod common;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use common::{Reply, call, invite, join, register};
+use common::{Reply, call, invite, join, register, seed_case};
 use seashift::{
-    agent::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
-    approval::redraft,
-    tools::AgentTools,
-    trace::CaseStatus,
+    agent::MAX_CONSECUTIVE_ERRORS,
+    cases::CaseStatus,
+    llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall},
+    runner::CaseRunner,
+    trace::TraceHub,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions, types::Uuid};
-
-async fn seed_case(pool: &PgPool, owner_email: &str) -> (Uuid, Uuid, Uuid) {
-    sqlx::query_as(
-        "WITH u AS (SELECT operator_id AS op FROM users WHERE email = $1),
-         v AS (INSERT INTO vessels (operator_id, name, vessel_type, capacity, max_wave_m)
-               SELECT op, 'KM Weh', 'open_deck', 12, 1.5 FROM u RETURNING id),
-         r AS (INSERT INTO routes (operator_id, name, destination_ids)
-               SELECT op, 'Rubiah', ARRAY[gen_random_uuid()] FROM u RETURNING id),
-         t AS (INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
-               SELECT op, r.id, v.id, now() + interval '1 day' FROM u, r, v RETURNING id),
-         g AS (INSERT INTO triggers (operator_id, kind)
-               SELECT op, 'storm_simulation' FROM u RETURNING id),
-         c AS (INSERT INTO cases (operator_id, trigger_id) SELECT op, g.id FROM u, g RETURNING id),
-         ct AS (INSERT INTO case_trips (case_id, trip_id, operator_id)
-                SELECT c.id, t.id, op FROM u, c, t),
-         o AS (INSERT INTO trip_options (operator_id, case_id, trip_id, kind, cash_simulation, summary)
-               SELECT op, c.id, t.id, 'cancel', '{}', 'Batal' FROM u, c, t RETURNING id)
-         SELECT c.id, t.id, o.id FROM c, t, o",
-    )
-    .bind(owner_email)
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
 
 struct Fixture {
     owner: String,
@@ -67,19 +44,30 @@ impl Fixture {
             .unwrap()
     }
 
+    async fn run_redraft(&self, pool: &PgPool, llm: ScriptedLlm) -> CaseStatus {
+        let runner = CaseRunner::new(pool.clone(), Some(SharedLlm::new(llm)), TraceHub::new());
+        runner.enqueue(self.operator_id, self.case_id);
+        runner.wait_idle().await;
+        self.status(pool).await
+    }
+
+    fn save_draft_turn(&self) -> Result<LlmResponse, String> {
+        Ok(LlmResponse {
+            content: Some("Menyimpan draf baru.".into()),
+            tool_calls: vec![ToolCall {
+                id: "c1".into(),
+                name: "submit_for_approval".into(),
+                arguments: json!({"options": [
+                    {"trip_id": self.trip_id, "kind": "cancel", "summary": "Batal, draf kedua"}
+                ]}),
+            }],
+        })
+    }
+
     /// LLM tiruan yang menyimpan draf batal baru, seperti agen yang berhasil menyusun ulang.
     fn redraft_llm(&self) -> ScriptedLlm {
         ScriptedLlm::new(vec![
-            Ok(LlmResponse {
-                content: Some("Menyimpan draf baru.".into()),
-                tool_calls: vec![ToolCall {
-                    id: "c1".into(),
-                    name: "submit_for_approval".into(),
-                    arguments: json!({"options": [
-                        {"trip_id": self.trip_id, "kind": "cancel", "summary": "Batal, draf kedua"}
-                    ]}),
-                }],
-            }),
+            self.save_draft_turn(),
             Ok(LlmResponse {
                 content: Some("Selesai.".into()),
                 tool_calls: vec![],
@@ -93,18 +81,14 @@ async fn setup(pool: &PgPool) -> Fixture {
     let owner = register(pool, "owner@a.id", "Sabang A").await;
     let token = invite(pool, owner.cookie()).await;
     let admin = join(pool, &token, "admin@a.id").await;
-    let (case_id, trip_id, option_id) = seed_case(pool, "owner@a.id").await;
-    let operator_id = sqlx::query_scalar("SELECT operator_id FROM cases WHERE id = $1")
-        .bind(case_id)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let seeded = seed_case(pool, "owner@a.id").await;
+    let option_id = seeded.add_option(pool, "cancel", None, "Batal").await;
     Fixture {
         owner: owner.cookie().into(),
         admin: admin.cookie().into(),
-        operator_id,
-        case_id,
-        trip_id,
+        operator_id: seeded.operator_id,
+        case_id: seeded.case_id,
+        trip_id: seeded.trip_id,
         option_id,
     }
 }
@@ -185,7 +169,10 @@ async fn owner_approves_directly_from_draft(pool: PgPool) {
 async fn approve_refuses_amounts_and_bad_decisions(pool: PgPool) {
     let fx = setup(&pool).await;
     register(&pool, "owner@b.id", "Sabang B").await;
-    let (_, _, foreign_option) = seed_case(&pool, "owner@b.id").await;
+    let foreign_option = seed_case(&pool, "owner@b.id")
+        .await
+        .add_option(&pool, "cancel", None, "Batal")
+        .await;
     let one = json!({"trip_id": fx.trip_id, "trip_option_id": fx.option_id});
 
     let changes = [
@@ -246,10 +233,7 @@ async fn second_rejection_needs_manual_handling(pool: PgPool) {
     assert_eq!(early.status, StatusCode::CONFLICT);
 
     let llm = fx.redraft_llm();
-    let tools = AgentTools::new(pool.clone(), chrono::Utc::now());
-    let status = redraft(&pool, &llm, &tools, fx.operator_id, fx.case_id)
-        .await
-        .unwrap();
+    let status = fx.run_redraft(&pool, llm.clone()).await;
     assert_eq!(status, CaseStatus::Draft);
     assert!(llm.seen_calls()[0].iter().any(
         |m| matches!(m, LlmMessage::User { content } if content.contains("Cari tanggal lain"))
@@ -264,11 +248,12 @@ async fn second_rejection_needs_manual_handling(pool: PgPool) {
         )
         .await;
     assert_eq!(second.body["status"], "needs_manual_handling");
-    assert!(
-        redraft(&pool, &fx.redraft_llm(), &tools, fx.operator_id, fx.case_id)
-            .await
-            .is_err()
+    let ignored_llm = fx.redraft_llm();
+    assert_eq!(
+        fx.run_redraft(&pool, ignored_llm.clone()).await,
+        CaseStatus::NeedsManualHandling
     );
+    assert!(ignored_llm.seen_calls().is_empty());
 }
 
 #[sqlx::test]
@@ -286,12 +271,37 @@ async fn failed_redraft_needs_manual_handling(pool: PgPool) {
         content: Some("Tidak ada draf baru.".into()),
         tool_calls: vec![],
     })]);
-    let tools = AgentTools::new(pool.clone(), chrono::Utc::now());
-    let status = redraft(&pool, &llm, &tools, fx.operator_id, fx.case_id)
-        .await
-        .unwrap();
+    let status = fx.run_redraft(&pool, llm).await;
 
     assert_eq!(status, CaseStatus::NeedsManualHandling);
+}
+
+#[sqlx::test]
+async fn redraft_failing_after_saving_draft_needs_manual_handling(pool: PgPool) {
+    let fx = setup(&pool).await;
+    fx.act(
+        &pool,
+        &fx.owner,
+        "reject",
+        json!({"note": "Cari tanggal lain"}),
+    )
+    .await;
+
+    let mut turns = vec![fx.save_draft_turn()];
+    turns.extend((0..MAX_CONSECUTIVE_ERRORS).map(|_| Err("LLM gagal setelah menyimpan draf".into())));
+    let llm = ScriptedLlm::new(turns);
+    let status = fx.run_redraft(&pool, llm).await;
+
+    assert_eq!(status, CaseStatus::NeedsManualHandling);
+    let saved_summary: String = sqlx::query_scalar(
+        "SELECT summary FROM trip_options WHERE operator_id = $1 AND case_id = $2",
+    )
+    .bind(fx.operator_id)
+    .bind(fx.case_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(saved_summary, "Batal, draf kedua");
 }
 
 #[sqlx::test]

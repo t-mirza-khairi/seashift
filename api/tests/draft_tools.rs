@@ -1,5 +1,6 @@
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use seashift::agent::{LlmResponse, RunOutcome, ScriptedLlm, ToolCall, run_agent};
+use seashift::agent::{RunOutcome, run_agent};
+use seashift::llm::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::cases::open_cases_for_snapshot;
 use seashift::tools::AgentTools;
 use seashift::weather::{FixtureSource, poll};
@@ -58,6 +59,7 @@ async fn trigger_to_agent_saves_cancel_option_and_cash_simulation(pool: PgPool) 
     let case = open_cases_for_snapshot(&pool, seed_snapshot(&pool).await, now())
         .await
         .unwrap()
+        .opened
         .pop()
         .unwrap();
     let call = |id: &str, name: &str, arguments: Value| {
@@ -132,7 +134,8 @@ async fn tools_reject_other_operator_trip(pool: PgPool) {
     let (_op_b, trip_b, _) = seed_trip(&pool, "Sabang B").await;
     let cases = open_cases_for_snapshot(&pool, seed_snapshot(&pool).await, now())
         .await
-        .unwrap();
+        .unwrap()
+        .opened;
     let case_a = cases.into_iter().find(|c| c.operator_id == op_a).unwrap();
 
     let call = |id: &str, name: &str, arguments: Value| {

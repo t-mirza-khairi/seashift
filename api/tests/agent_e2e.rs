@@ -19,10 +19,11 @@ use chrono::{TimeDelta, Utc};
 use http_body_util::BodyExt;
 use object_store::{ObjectStore, memory::InMemory};
 use seashift::{
-    agent::{LlmClient, LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall},
+    cases::CaseStatus,
+    llm::{LlmClient, LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall},
     runner::CaseRunner,
-    trace::{CaseStatus, TraceEvent, TraceHub},
-    triggers::poll_once_with_runner,
+    trace::{TraceEvent, TraceHub},
+    triggers::poll_once,
     weather::FixtureSource,
 };
 use serde_json::{Value, json};
@@ -530,12 +531,12 @@ async fn bmkg_poll_and_sailing_notice_upload_confirm_trigger_background_draft(po
             }
         }
     });
-    let opened = poll_once_with_runner(
+    let opened = poll_once(
         &pool,
         &FixtureSource(Ok(bmkg_raw)),
         now,
         None,
-        Some(&runner),
+        &runner,
     )
     .await
     .unwrap();
