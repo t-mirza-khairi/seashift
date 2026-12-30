@@ -1,5 +1,5 @@
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
-use seashift::agent::{RunOutcome, ToolExecutor, run_agent};
+use seashift::agent::{RunOutcome, run_agent};
 use seashift::llm::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::cases::open_cases_for_snapshot;
 use seashift::tools::AgentTools;
