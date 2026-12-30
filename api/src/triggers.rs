@@ -18,12 +18,12 @@ use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{
     AppState, affected, api_error,
-    cases::{self, OpenCaseError, OpenedCase},
+    cases::{self, CaseStatus, OpenCaseError, OpenedCase},
     internal, invalid_input,
     notice::{self, ConfirmNoticeError, NoticeCorrection, UploadNoticeError},
     runner::CaseRunner,
     session::SessionUser,
-    trace::{CaseStatus, CaseStatusEvent},
+    trace::CaseStatusEvent,
     weather::{self, Warning, WeatherSource},
 };
 

@@ -22,7 +22,7 @@ use tokio::sync::{
 };
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::{AppState, api_error, session::SessionUser};
+use crate::{AppState, api_error, cases::CaseStatus, session::SessionUser};
 
 const MAX_REASON_CHARS: usize = 240;
 const CHANNEL_CAPACITY: usize = 64;
@@ -31,19 +31,6 @@ const CHANNEL_CAPACITY: usize = 64;
 struct CaseKey {
     operator_id: Uuid,
     case_id: Uuid,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum CaseStatus {
-    Draft,
-    Submitted,
-    Approved,
-    AwaitingResponses,
-    Done,
-    Rejected,
-    NeedsManualHandling,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

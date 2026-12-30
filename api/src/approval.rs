@@ -15,15 +15,19 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, types::Uuid};
 
 use crate::{
-    AppState, api_error, internal, invalid_input,
+    AppState, api_error,
+    cases::{
+        CaseStatus,
+        lifecycle::{self, ApprovalDetails, TransitionError},
+    },
+    internal, invalid_input,
     option_link::{self, OptionLinkError},
     reschedule::format_wib,
     session::SessionUser,
     tenant::Role,
-    trace::{CaseStatus, CaseStatusEvent},
+    trace::CaseStatusEvent,
 };
 
-const MAX_REJECTIONS: i32 = 2;
 const MAX_TEXT_CHARS: usize = 1000;
 
 #[derive(Debug)]
@@ -42,6 +46,17 @@ pub enum ApprovalError {
 impl From<sqlx::Error> for ApprovalError {
     fn from(error: sqlx::Error) -> Self {
         Self::Db(error)
+    }
+}
+
+impl From<TransitionError> for ApprovalError {
+    fn from(error: TransitionError) -> Self {
+        match error {
+            TransitionError::NotFound => Self::NotFound,
+            TransitionError::WrongStatus(_) => Self::WrongStatus,
+            TransitionError::MissingOptions => Self::MissingOptions,
+            TransitionError::Db(error) => Self::Db(error),
+        }
     }
 }
 
@@ -82,64 +97,15 @@ fn clean_text<'a>(raw: &'a str, message: &'static str) -> Result<&'a str, Approv
     Ok(text)
 }
 
-async fn lock_status(
-    conn: &mut PgConnection,
-    operator_id: Uuid,
-    case_id: Uuid,
-) -> Result<CaseStatus, ApprovalError> {
-    sqlx::query_scalar("SELECT status FROM cases WHERE operator_id = $1 AND id = $2 FOR UPDATE")
-        .bind(operator_id)
-        .bind(case_id)
-        .fetch_optional(conn)
-        .await?
-        .ok_or(ApprovalError::NotFound)
-}
-
-/// Kasus baru berstatus draft sebelum agen selesai, jadi status saja belum cukup.
-async fn require_complete_draft(
-    conn: &mut PgConnection,
-    operator_id: Uuid,
-    case_id: Uuid,
-) -> Result<(), ApprovalError> {
-    let complete: bool = sqlx::query_scalar(
-        "SELECT count(*) > 0 AND bool_and(EXISTS (
-             SELECT 1 FROM trip_options o
-             WHERE o.operator_id = ct.operator_id AND o.case_id = ct.case_id AND o.trip_id = ct.trip_id))
-         FROM case_trips ct
-         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active",
-    )
-    .bind(operator_id)
-    .bind(case_id)
-    .fetch_one(conn)
-    .await?;
-    if complete {
-        Ok(())
-    } else {
-        Err(ApprovalError::MissingOptions)
-    }
-}
-
 pub async fn submit(
     pool: &PgPool,
     user: SessionUser,
     case_id: Uuid,
 ) -> Result<CaseStatus, ApprovalError> {
     let mut tx = pool.begin().await?;
-    if lock_status(&mut tx, user.operator_id, case_id).await? != CaseStatus::Draft {
-        return Err(ApprovalError::WrongStatus);
-    }
-    require_complete_draft(&mut tx, user.operator_id, case_id).await?;
-    sqlx::query(
-        "UPDATE cases SET status = $3, submitted_by = $4 WHERE operator_id = $1 AND id = $2",
-    )
-    .bind(user.operator_id)
-    .bind(case_id)
-    .bind(CaseStatus::Submitted)
-    .bind(user.user_id)
-    .execute(&mut *tx)
-    .await?;
+    let status = lifecycle::submit(&mut tx, user.operator_id, case_id, user.user_id).await?;
     tx.commit().await?;
-    Ok(CaseStatus::Submitted)
+    Ok(status)
 }
 
 async fn save_decisions(
@@ -257,27 +223,21 @@ pub async fn approve(
         .transpose()?;
 
     let mut tx = pool.begin().await?;
-    let status = lock_status(&mut tx, user.operator_id, case_id).await?;
-    if !matches!(status, CaseStatus::Draft | CaseStatus::Submitted) {
-        return Err(ApprovalError::WrongStatus);
-    }
-    require_complete_draft(&mut tx, user.operator_id, case_id).await?;
+    lifecycle::lock_for_review(&mut tx, user.operator_id, case_id).await?;
     save_decisions(&mut tx, user, case_id, &input.decisions, now).await?;
     require_deadline_before_departure(&mut tx, user.operator_id, case_id, input.response_deadline)
         .await?;
-    sqlx::query(
-        "UPDATE cases
-         SET status = $3, approved_by = $4, approved_at = $5, response_deadline = $6, message_template = $7
-         WHERE operator_id = $1 AND id = $2",
+    let status = lifecycle::mark_awaiting_responses(
+        &mut tx,
+        user.operator_id,
+        case_id,
+        ApprovalDetails {
+            approved_by: user.user_id,
+            approved_at: now,
+            response_deadline: input.response_deadline,
+            message_template: template,
+        },
     )
-    .bind(user.operator_id)
-    .bind(case_id)
-    .bind(CaseStatus::AwaitingResponses)
-    .bind(user.user_id)
-    .bind(now)
-    .bind(input.response_deadline)
-    .bind(template)
-    .execute(&mut *tx)
     .await?;
     option_link::issue_links(
         &mut tx,
@@ -289,7 +249,7 @@ pub async fn approve(
     .await
     .map_err(ApprovalError::Links)?;
     tx.commit().await?;
-    Ok(CaseStatus::AwaitingResponses)
+    Ok(status)
 }
 
 pub async fn reject(
@@ -302,26 +262,7 @@ pub async fn reject(
     let note = clean_text(note, "catatan penolakan wajib 1 sampai 1000 karakter")?;
 
     let mut tx = pool.begin().await?;
-    let status = lock_status(&mut tx, user.operator_id, case_id).await?;
-    if !matches!(status, CaseStatus::Draft | CaseStatus::Submitted) {
-        return Err(ApprovalError::WrongStatus);
-    }
-    require_complete_draft(&mut tx, user.operator_id, case_id).await?;
-    let next: CaseStatus = sqlx::query_scalar(
-        "UPDATE cases
-         SET rejection_count = rejection_count + 1, rejection_note = $3,
-             status = CASE WHEN rejection_count + 1 >= $4 THEN $5 ELSE $6 END
-         WHERE operator_id = $1 AND id = $2
-         RETURNING status",
-    )
-    .bind(user.operator_id)
-    .bind(case_id)
-    .bind(note)
-    .bind(MAX_REJECTIONS)
-    .bind(CaseStatus::NeedsManualHandling)
-    .bind(CaseStatus::Rejected)
-    .fetch_one(&mut *tx)
-    .await?;
+    let next = lifecycle::reject(&mut tx, user.operator_id, case_id, note).await?;
     tx.commit().await?;
     Ok(next)
 }

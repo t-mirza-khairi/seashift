@@ -2,13 +2,13 @@ use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use seashift::approval::{ApproveInput, Decision, approve, submit};
-use seashift::cases::{open_case_for_simulation, open_cases_for_snapshot};
+use seashift::cases::{CaseStatus, open_case_for_simulation, open_cases_for_snapshot};
 use seashift::clock::FakeClock;
 use seashift::llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall};
 use seashift::runner::CaseRunner;
 use seashift::session::SessionUser;
 use seashift::tenant::Role;
-use seashift::trace::{CaseStatus, TraceHub};
+use seashift::trace::TraceHub;
 use seashift::weather::{FixtureSource, Warning, poll};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};

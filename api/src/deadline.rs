@@ -8,9 +8,10 @@ use sqlx::{PgPool, types::Uuid};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{
+    cases::{CaseStatus, lifecycle},
     clock::Clock,
     option_link::{self, OptionLinkError},
-    trace::{CaseStatus, CaseStatusEvent, TraceHub},
+    trace::{CaseStatusEvent, TraceHub},
 };
 
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(60);
@@ -104,16 +105,7 @@ async fn close_case(
     now: DateTime<Utc>,
 ) -> Result<bool, OptionLinkError> {
     let mut tx = pool.begin().await?;
-    let updated = sqlx::query(
-        "UPDATE cases SET status = $3 WHERE operator_id = $1 AND id = $2 AND status = $4",
-    )
-    .bind(case.operator_id)
-    .bind(case.case_id)
-    .bind(CaseStatus::Done)
-    .bind(CaseStatus::AwaitingResponses)
-    .execute(&mut *tx)
-    .await?;
-    if updated.rows_affected() == 0 {
+    if !lifecycle::mark_done(&mut tx, case.operator_id, case.case_id).await? {
         return Ok(false);
     }
     option_link::apply_defaults(&mut tx, case.operator_id, case.case_id, now).await?;

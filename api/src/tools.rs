@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::affected::{self, Destination, Reason, SailingNotice, Trip};
 use crate::agent::{ToolExecutor, ToolOutput};
+use crate::cases::lifecycle::{self, TransitionError};
 use crate::cash::{
     self, CancellationPolicy, CashScenario, CashSimulation, Participant, ParticipantChoice,
     TripOptionKind, VendorCost,
@@ -1027,21 +1028,9 @@ impl AgentTools {
             .begin()
             .await
             .map_err(|e| db_err("mulai transaksi", e))?;
-        let status: String = sqlx::query_scalar(
-            "SELECT status FROM cases WHERE operator_id = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(operator_id)
-        .bind(case_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| db_err("cek status Kasus", e))?
-        .ok_or("Kasus tidak ditemukan")?;
-
-        if !matches!(status.as_str(), "draft" | "rejected") {
-            return Err(format!(
-                "Kasus berstatus {status}, tidak bisa menyimpan draf"
-            ));
-        }
+        lifecycle::lock_for_draft(&mut tx, operator_id, case_id)
+            .await
+            .map_err(draft_transition_err)?;
 
         sqlx::query(
             "UPDATE case_trips SET decision_option_id = NULL, decided_by = NULL,
@@ -1073,12 +1062,9 @@ impl AgentTools {
             option_ids.push(id);
         }
 
-        sqlx::query("UPDATE cases SET status = 'draft' WHERE operator_id = $1 AND id = $2")
-            .bind(operator_id)
-            .bind(case_id)
-            .execute(&mut *tx)
+        lifecycle::mark_draft(&mut tx, operator_id, case_id)
             .await
-            .map_err(|e| db_err("perbarui status Kasus", e))?;
+            .map_err(draft_transition_err)?;
 
         tx.commit()
             .await
@@ -1089,5 +1075,16 @@ impl AgentTools {
             args_summary: format!("{} Opsi Trip", option_ids.len()),
             output: json!({"case_status": "draft", "option_ids": option_ids}),
         })
+    }
+}
+
+fn draft_transition_err(err: TransitionError) -> String {
+    match err {
+        TransitionError::NotFound => "Kasus tidak ditemukan".into(),
+        TransitionError::WrongStatus(status) => {
+            format!("Kasus berstatus {status}, tidak bisa menyimpan draf")
+        }
+        TransitionError::MissingOptions => "setiap Trip di Kasus wajib punya Opsi Trip".into(),
+        TransitionError::Db(e) => db_err("perbarui status Kasus", e),
     }
 }
