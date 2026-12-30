@@ -1,9 +1,9 @@
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use crate::affected::{self, Destination, Reason, SailingNotice, Trip};
+use crate::affected::{self, Reason, SailingNotice, Trip};
 use crate::agent::{ToolExecutor, ToolOutput};
 use crate::cases::lifecycle::{self, TransitionError};
 use crate::cash::{
@@ -13,6 +13,7 @@ use crate::cash::{
 use crate::reschedule::{
     self, ScheduledTrip, SpareVessel, SpareVesselQuery, TripStatus, Vessel, wib_date,
 };
+use crate::trip_data::{self, TripDataError};
 use crate::{notice, weather::Warning};
 
 pub struct AgentTools {
@@ -67,11 +68,17 @@ impl ToolExecutor for AgentTools {
     }
 }
 
-type WarningRow = (String, String, f64, DateTime<Utc>, DateTime<Utc>);
-type TripRow = (Uuid, DateTime<Utc>, Uuid, String, f64, Vec<Uuid>);
-
 fn db_err(context: &str, err: sqlx::Error) -> String {
     format!("gagal {context}: {err}")
+}
+
+fn trip_data_err(not_found: &str, context: &str, err: TripDataError) -> String {
+    match err {
+        TripDataError::NotFound => not_found.into(),
+        TripDataError::IncompleteRoute { .. } => "Destinasi Rute Trip tidak lengkap".into(),
+        TripDataError::InvalidTriggerData(msg) => msg,
+        TripDataError::Db(e) => db_err(context, e),
+    }
 }
 
 fn parse_trip_status(raw: &str) -> Result<TripStatus, String> {
@@ -104,77 +111,14 @@ impl AgentTools {
         &self,
         operator_id: Uuid,
         case_id: Uuid,
-    ) -> Result<(Option<Vec<Warning>>, Vec<SailingNotice>), String> {
-        let (kind, snapshot_id, notice_id, simulated_warnings): (
-            String,
-            Option<Uuid>,
-            Option<Uuid>,
-            Option<Value>,
-        ) = sqlx::query_as(
-            "SELECT t.kind, t.snapshot_id, t.notice_id, t.simulated_warnings
-             FROM cases c JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
-             WHERE c.operator_id = $1 AND c.id = $2
-            ",
-        )
-        .bind(operator_id)
-        .bind(case_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| db_err("muat pemicu kasus", e))?
-        .ok_or("Kasus tidak ditemukan")?;
-
-        let db_warnings = if let Some(sid) = snapshot_id {
-            let rows: Vec<WarningRow> = sqlx::query_as(
-                "SELECT w.sea_area_name, w.category, w.wave_max_m::float8, w.valid_from, w.valid_until
-                                 FROM weather_warnings w JOIN weather_snapshots s ON s.id = w.snapshot_id
-                                 WHERE w.snapshot_id = $1 AND s.ok",
-            ).bind(sid).fetch_all(&self.pool).await.map_err(|e| db_err("muat peringatan BMKG", e))?;
-            Some(
-                rows.into_iter()
-                    .map(
-                        |(sea_area_name, category, wave_max_m, valid_from, valid_until)| Warning {
-                            sea_area_name,
-                            category,
-                            wave_max_m,
-                            valid_from,
-                            valid_until,
-                        },
-                    )
-                    .collect(),
-            )
-        } else if kind == "storm_simulation" {
-            match simulated_warnings {
-                Some(raw) => Some(
-                    serde_json::from_value(raw)
-                        .map_err(|e| format!("gagal baca peringatan Simulasi Badai: {e}"))?,
-                ),
-                None => None,
-            }
-        } else {
-            Some(Vec::new())
-        };
-
-        let mut notices = Vec::new();
-        if let Some(nid) = notice_id
-            && let Some((closed_destination_ids, closed_vessel_types, valid_from, valid_until)) =
-                sqlx::query_as(
-                    "SELECT closed_destination_ids, closed_vessel_types, valid_from, valid_until
-                 FROM sailing_notices WHERE operator_id = $1 AND id = $2 AND status = 'confirmed'",
-                )
-                .bind(operator_id)
-                .bind(nid)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|e| db_err("muat maklumat", e))?
-        {
-            notices.push(SailingNotice {
-                closed_destination_ids,
-                closed_vessel_types,
-                valid_from,
-                valid_until,
-            });
-        }
-        Ok((db_warnings, notices))
+    ) -> Result<(Vec<Warning>, Vec<SailingNotice>), String> {
+        let trigger = trip_data::load_trigger_inputs(&self.pool, operator_id, case_id)
+            .await
+            .map_err(|e| trip_data_err("Kasus tidak ditemukan", "muat pemicu kasus", e))?;
+        let warnings = trigger
+            .warnings
+            .unwrap_or_else(|| self.simulated_warnings.clone());
+        Ok((warnings, trigger.notices))
     }
 }
 
@@ -216,50 +160,20 @@ impl AgentTools {
             .get("horizon_hours")
             .and_then(Value::as_i64)
             .ok_or("horizon_hours wajib integer")?;
-        let (db_warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
-        let warnings = db_warnings.as_deref().unwrap_or(&self.simulated_warnings);
+        let (warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
 
-        let rows: Vec<TripRow> = sqlx::query_as(
-            "SELECT t.id, t.departure_at, t.vessel_id, v.vessel_type, v.max_wave_m::float8, r.destination_ids
-                         FROM case_trips ct
-                         JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
-                         JOIN vessels v ON v.operator_id = t.operator_id AND v.id = t.vessel_id
-                         JOIN routes r ON r.operator_id = t.operator_id AND r.id = t.route_id
-                         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active
-                           AND t.status <> 'cancelled' AND t.departure_at >= $3 AND t.departure_at <= $4
-                         ORDER BY t.departure_at, t.id",
+        let trips = trip_data::load_case_trips(
+            &self.pool,
+            operator_id,
+            case_id,
+            self.now,
+            self.now + TimeDelta::hours(horizon_hours),
         )
-        .bind(operator_id).bind(case_id).bind(self.now).bind(self.now + TimeDelta::hours(horizon_hours))
-        .fetch_all(&self.pool).await.map_err(|e| db_err("muat Trip Kasus", e))?;
-
-        let dests: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT d.id, s.name FROM destinations d JOIN sea_areas s ON s.code = d.sea_area_code WHERE d.operator_id = $1",
-        ).bind(operator_id).fetch_all(&self.pool).await.map_err(|e| db_err("muat Destinasi", e))?.into_iter().collect();
-
-        let trips: Vec<Trip> = rows
-            .into_iter()
-            .map(
-                |(id, departure_at, vessel_id, vessel_type, vessel_max_wave_m, dest_ids)| Trip {
-                    id,
-                    departure_at,
-                    vessel_id,
-                    vessel_type,
-                    vessel_max_wave_m,
-                    destinations: dest_ids
-                        .into_iter()
-                        .filter_map(|d| {
-                            dests.get(&d).map(|n| Destination {
-                                id: d,
-                                sea_area_name: n.clone(),
-                            })
-                        })
-                        .collect(),
-                },
-            )
-            .collect();
+        .await
+        .map_err(|e| trip_data_err("Kasus tidak ditemukan", "muat Trip Kasus", e))?;
 
         let mut items: Vec<Value> = Vec::new();
-        for a in affected::find_affected_trips(&trips, warnings, &notices, self.now) {
+        for a in affected::find_affected_trips(&trips, &warnings, &notices, self.now) {
             let mut item = affected_trip_json(&a);
             item["participant_count"] =
                 json!(self.count_trip_participants(operator_id, a.trip_id).await?);
@@ -273,7 +187,6 @@ impl AgentTools {
     }
 }
 
-type ActiveTripRow = (DateTime<Utc>, Uuid, String, f64, Vec<Uuid>);
 type VesselRow = (Uuid, String, i32, f64);
 type ScheduledTripRow = (Uuid, DateTime<Utc>, String);
 
@@ -284,56 +197,15 @@ impl AgentTools {
         case_id: Uuid,
         trip_id: Uuid,
     ) -> Result<Trip, String> {
-        let (departure_at, vessel_id, vessel_type, vessel_max_wave_m, dest_ids): ActiveTripRow =
-            sqlx::query_as(
-                "SELECT t.departure_at, t.vessel_id, v.vessel_type, v.max_wave_m::float8, r.destination_ids
-                 FROM case_trips ct
-                 JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
-                 JOIN vessels v ON v.operator_id = t.operator_id AND v.id = t.vessel_id
-                 JOIN routes r ON r.operator_id = t.operator_id AND r.id = t.route_id
-                 WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.trip_id = $3
-                   AND ct.active AND t.status <> 'cancelled'",
-            )
-            .bind(operator_id)
-            .bind(case_id)
-            .bind(trip_id)
-            .fetch_optional(&self.pool)
+        trip_data::load_active_trip(&self.pool, operator_id, case_id, trip_id)
             .await
-            .map_err(|e| db_err("muat Trip kasus", e))?
-            .ok_or("Trip tidak ditemukan dalam kasus aktif ini")?;
-
-        let dests: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT d.id, s.name FROM destinations d
-             JOIN sea_areas s ON s.code = d.sea_area_code WHERE d.operator_id = $1",
-        )
-        .bind(operator_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| db_err("muat Destinasi", e))?
-        .into_iter()
-        .collect();
-
-        let destinations: Vec<Destination> = dest_ids
-            .iter()
-            .filter_map(|d| {
-                dests.get(d).map(|n| Destination {
-                    id: *d,
-                    sea_area_name: n.clone(),
-                })
+            .map_err(|e| {
+                trip_data_err(
+                    "Trip tidak ditemukan dalam kasus aktif ini",
+                    "muat Trip kasus",
+                    e,
+                )
             })
-            .collect();
-        if destinations.is_empty() || destinations.len() != dest_ids.len() {
-            return Err("Destinasi Rute Trip tidak lengkap".into());
-        }
-
-        Ok(Trip {
-            id: trip_id,
-            departure_at,
-            vessel_id,
-            vessel_type,
-            vessel_max_wave_m,
-            destinations,
-        })
     }
 
     async fn find_weather_window(
@@ -349,11 +221,10 @@ impl AgentTools {
             .and_then(|n| u32::try_from(n).ok())
             .ok_or("search_days wajib bilangan bulat positif")?;
         let mut trip = self.load_active_trip(operator_id, case_id, trip_id).await?;
-        let (db_warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
-        let warnings = db_warnings.as_deref().unwrap_or(&self.simulated_warnings);
+        let (warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
 
         let windows =
-            reschedule::find_weather_windows(&trip, warnings, &notices, search_days, self.now)
+            reschedule::find_weather_windows(&trip, &warnings, &notices, search_days, self.now)
                 .map_err(|e| format!("gagal cari weather window: {e:?}"))?;
 
         let min_capacity = self.count_trip_participants(operator_id, trip_id).await?;
@@ -363,7 +234,7 @@ impl AgentTools {
             // Geser Trip ke tanggal calon, jam keberangkatannya tetap.
             trip.departure_at += w.date - wib_date(trip.departure_at);
             if self
-                .trip_vessel_is_free(operator_id, &trip, warnings, min_capacity)
+                .trip_vessel_is_free(operator_id, &trip, &warnings, min_capacity)
                 .await?
             {
                 items.push(json!({
@@ -521,35 +392,6 @@ struct AlternativeRoute {
     extra_cost: i64,
 }
 
-type ActiveTripVessel = (Uuid, DateTime<Utc>, Uuid, String, f64);
-
-impl AgentTools {
-    async fn load_active_trip_vessel(
-        &self,
-        operator_id: Uuid,
-        case_id: Uuid,
-        trip_id: Uuid,
-    ) -> Result<ActiveTripVessel, String> {
-        sqlx::query_as(
-            "SELECT t.route_id, t.departure_at, t.vessel_id, v.vessel_type, v.max_wave_m::float8
-             FROM case_trips ct
-             JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
-             JOIN vessels v ON v.operator_id = t.operator_id AND v.id = t.vessel_id
-             WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.trip_id = $3
-             AND ct.active AND t.status <> 'cancelled'",
-        )
-        .bind(operator_id)
-        .bind(case_id)
-        .bind(trip_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| db_err("muat Trip kasus", e))?
-        .ok_or_else(|| "Trip tidak ditemukan dalam kasus aktif ini".into())
-    }
-}
-
-type RouteCandidateRow = (Uuid, String, Vec<Uuid>, i64);
-
 impl AgentTools {
     async fn find_alternative_routes(
         &self,
@@ -557,68 +399,32 @@ impl AgentTools {
         case_id: Uuid,
         trip_id: Uuid,
     ) -> Result<Vec<AlternativeRoute>, String> {
-        let (current_route_id, departure_at, vessel_id, vessel_type, vessel_max_wave_m) = self
-            .load_active_trip_vessel(operator_id, case_id, trip_id)
-            .await?;
-
-        let (db_warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
-        let warnings = db_warnings.as_deref().unwrap_or(&self.simulated_warnings);
-
-        let dests: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT d.id, s.name FROM destinations d
-             JOIN sea_areas s ON s.code = d.sea_area_code WHERE d.operator_id = $1",
+        let candidates = trip_data::load_alternative_routes(
+            &self.pool,
+            operator_id,
+            case_id,
+            trip_id,
         )
-        .bind(operator_id)
-        .fetch_all(&self.pool)
         .await
-        .map_err(|e| db_err("muat Destinasi", e))?
-        .into_iter()
-        .collect();
+        .map_err(|e| {
+            trip_data_err(
+                "Trip tidak ditemukan dalam kasus aktif ini",
+                "muat Rute alternatif",
+                e,
+            )
+        })?;
 
-        let rows: Vec<RouteCandidateRow> = sqlx::query_as(
-            "SELECT id, name, destination_ids, extra_cost FROM routes
-             WHERE operator_id = $1 AND id <> $2 ORDER BY extra_cost, name, id",
-        )
-        .bind(operator_id)
-        .bind(current_route_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| db_err("muat Rute alternatif", e))?;
+        let (warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
 
-        let mut routes = Vec::new();
-        for (id, name, dest_ids, extra_cost) in rows {
-            let destinations: Vec<Destination> = dest_ids
-                .iter()
-                .filter_map(|d| {
-                    dests.get(d).map(|n| Destination {
-                        id: *d,
-                        sea_area_name: n.clone(),
-                    })
-                })
-                .collect();
-
-            if destinations.is_empty() || destinations.len() != dest_ids.len() {
-                continue;
-            }
-
-            let candidate = Trip {
-                id: trip_id,
-                departure_at,
-                vessel_id,
-                vessel_type: vessel_type.clone(),
-                vessel_max_wave_m,
-                destinations,
-            };
-
-            if !affected::is_trip_affected(&candidate, warnings, &notices) {
-                routes.push(AlternativeRoute {
-                    id,
-                    name,
-                    extra_cost,
-                });
-            }
-        }
-        Ok(routes)
+        Ok(candidates
+            .into_iter()
+            .filter(|c| !affected::is_trip_affected(&c.trip, &warnings, &notices))
+            .map(|c| AlternativeRoute {
+                id: c.id,
+                name: c.name,
+                extra_cost: c.extra_cost,
+            })
+            .collect())
     }
 }
 
@@ -745,12 +551,11 @@ impl AgentTools {
                 }
                 let target_date = wib_date(new_departure_at);
                 let trip = self.load_active_trip(operator_id, case_id, trip_id).await?;
-                let (db_warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
-                let warnings = db_warnings.as_deref().unwrap_or(&self.simulated_warnings);
+                let (warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
 
                 let has_window = reschedule::find_weather_windows(
                     &trip,
-                    warnings,
+                    &warnings,
                     &notices,
                     reschedule::MAX_SEARCH_DAYS,
                     self.now,
@@ -766,13 +571,13 @@ impl AgentTools {
                     departure_at: new_departure_at,
                     ..trip
                 };
-                if affected::is_trip_affected(&postponed, warnings, &notices) {
+                if affected::is_trip_affected(&postponed, &warnings, &notices) {
                     return Err("waktu keberangkatan tunda masih terdampak Pemicu".into());
                 }
 
                 let min_capacity = self.count_trip_participants(operator_id, trip_id).await?;
                 if !self
-                    .trip_vessel_is_free(operator_id, &postponed, warnings, min_capacity)
+                    .trip_vessel_is_free(operator_id, &postponed, &warnings, min_capacity)
                     .await?
                 {
                     return Err("Kapal Trip tidak kosong pada tanggal tunda".into());
@@ -786,10 +591,9 @@ impl AgentTools {
             "swap_vessel" => {
                 let vid = opt.new_vessel_id.ok_or("new_vessel_id wajib")?;
                 let trip = self.load_active_trip(operator_id, case_id, trip_id).await?;
-                let (db_warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
-                let warnings = db_warnings.as_deref().unwrap_or(&self.simulated_warnings);
+                let (warnings, notices) = self.load_trigger_inputs(operator_id, case_id).await?;
 
-                let min_wave_m = required_wave_m(&trip, warnings);
+                let min_wave_m = required_wave_m(&trip, &warnings);
                 let min_capacity = self.count_trip_participants(operator_id, trip_id).await?;
                 let spare = self
                     .find_spare_vessels_for_operator(
@@ -819,7 +623,7 @@ impl AgentTools {
                     vessel_max_wave_m: chosen.max_wave_m,
                     ..trip
                 };
-                if affected::is_trip_affected(&swapped, warnings, &notices) {
+                if affected::is_trip_affected(&swapped, &warnings, &notices) {
                     return Err("Kapal pengganti tetap terdampak Pemicu".into());
                 }
 

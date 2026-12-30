@@ -8,7 +8,8 @@ use sqlx::{
 
 use super::lifecycle::{self, CaseStatus};
 use crate::{
-    affected::{self, Destination, HORIZON_HOURS, SailingNotice, Trip},
+    affected::{self, HORIZON_HOURS, SailingNotice},
+    trip_data::{self, TripDataError},
     weather::Warning,
 };
 
@@ -18,7 +19,20 @@ pub const DAILY_CASE_LIMIT: i64 = 20;
 pub enum OpenCaseError {
     SimulationRateLimited,
     DailyLimitReached,
+    IncompleteRoute(Uuid),
     Db(sqlx::Error),
+}
+
+impl From<TripDataError> for OpenCaseError {
+    fn from(error: TripDataError) -> Self {
+        match error {
+            TripDataError::IncompleteRoute { route_id } => Self::IncompleteRoute(route_id),
+            TripDataError::Db(e) => Self::Db(e),
+            TripDataError::NotFound | TripDataError::InvalidTriggerData(_) => {
+                Self::Db(sqlx::Error::Protocol(error.to_string()))
+            }
+        }
+    }
 }
 
 impl From<sqlx::Error> for OpenCaseError {
@@ -110,74 +124,6 @@ enum TriggerSource {
     SailingNotice(Uuid),
 }
 
-#[derive(sqlx::FromRow)]
-struct TripRow {
-    id: Uuid,
-    departure_at: DateTime<Utc>,
-    vessel_id: Uuid,
-    vessel_type: String,
-    vessel_max_wave_m: f64,
-    destination_ids: Vec<Uuid>,
-}
-
-async fn load_operator_trips(
-    conn: &mut PgConnection,
-    operator_id: Uuid,
-    now: DateTime<Utc>,
-) -> Result<Vec<Trip>, sqlx::Error> {
-    let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
-    let rows: Vec<TripRow> = sqlx::query_as(
-        "SELECT t.id, t.departure_at, t.vessel_id, v.vessel_type,
-                        v.max_wave_m::float8 AS vessel_max_wave_m, r.destination_ids
-                 FROM trips t
-                 JOIN vessels v ON v.operator_id = t.operator_id AND v.id = t.vessel_id
-                 JOIN routes r ON r.operator_id = t.operator_id AND r.id = t.route_id
-                 WHERE t.operator_id = $1 AND t.status <> 'cancelled'
-                   AND t.departure_at >= $2 AND t.departure_at <= $3
-                 ORDER BY t.departure_at, t.id",
-    )
-    .bind(operator_id)
-    .bind(now)
-    .bind(horizon_end)
-    .fetch_all(&mut *conn)
-    .await?;
-
-    if rows.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let dest: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT d.id, s.name FROM destinations d
-             JOIN sea_areas s ON s.code = d.sea_area_code WHERE d.operator_id = $1",
-    )
-    .bind(operator_id)
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .collect();
-
-    Ok(rows
-        .into_iter()
-        .map(|r| Trip {
-            id: r.id,
-            departure_at: r.departure_at,
-            vessel_id: r.vessel_id,
-            vessel_type: r.vessel_type,
-            vessel_max_wave_m: r.vessel_max_wave_m,
-            destinations: r
-                .destination_ids
-                .into_iter()
-                .filter_map(|id| {
-                    dest.get(&id).map(|name| Destination {
-                        id,
-                        sea_area_name: name.clone(),
-                    })
-                })
-                .collect(),
-        })
-        .collect())
-}
-
 async fn open_case_in_tx(
     tx: &mut PgConnection,
     operator_id: Uuid,
@@ -193,7 +139,8 @@ async fn open_case_in_tx(
         .execute(&mut *tx)
         .await?;
 
-    let trips = load_operator_trips(&mut *tx, operator_id, now).await?;
+    let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
+    let trips = trip_data::load_operator_trips(&mut *tx, operator_id, now, horizon_end).await?;
     let affected = affected::find_affected_trips(&trips, warnings, notices, now);
     if matches!(source, TriggerSource::BmkgWarning(_)) && affected.is_empty() {
         return Ok(None);
@@ -403,32 +350,10 @@ pub async fn open_cases_for_snapshot(
     snapshot_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Vec<OpenedCase>, sqlx::Error> {
-    let raw_warnings: Vec<(String, String, f64, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT w.sea_area_name, w.category, w.wave_max_m::float8, w.valid_from, w.valid_until
-                 FROM weather_warnings w
-                 JOIN weather_snapshots s ON s.id = w.snapshot_id
-                 WHERE w.snapshot_id = $1 AND s.ok",
-    )
-    .bind(snapshot_id)
-    .fetch_all(pool)
-    .await?;
-
-    if raw_warnings.is_empty() {
+    let warnings = trip_data::load_snapshot_warnings(pool, snapshot_id).await?;
+    if warnings.is_empty() {
         return Ok(Vec::new());
     }
-
-    let warnings: Vec<Warning> = raw_warnings
-        .into_iter()
-        .map(
-            |(sea_area_name, category, wave_max_m, valid_from, valid_until)| Warning {
-                sea_area_name,
-                category,
-                wave_max_m,
-                valid_from,
-                valid_until,
-            },
-        )
-        .collect();
 
     let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
     let operator_ids: Vec<Uuid> = sqlx::query_scalar(
@@ -455,6 +380,11 @@ pub async fn open_cases_for_snapshot(
             Ok(Some(case)) => opened.push(case),
             Ok(None)
             | Err(OpenCaseError::DailyLimitReached | OpenCaseError::SimulationRateLimited) => {}
+            Err(OpenCaseError::IncompleteRoute(route_id)) => {
+                eprintln!(
+                    "open_cases_for_snapshot: lewati Operator {operator_id}, Destinasi Rute {route_id} tidak lengkap"
+                );
+            }
             Err(OpenCaseError::Db(e)) => return Err(e),
         }
     }

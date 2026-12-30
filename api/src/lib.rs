@@ -22,6 +22,7 @@ pub mod tenant;
 pub mod tools;
 pub mod trace;
 pub mod triggers;
+pub mod trip_data;
 pub mod weather;
 
 use std::sync::Arc;
