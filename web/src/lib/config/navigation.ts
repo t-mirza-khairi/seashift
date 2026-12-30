@@ -17,10 +17,13 @@ export const routes: Record<string, string> = {
   "kewajiban-refund": home + "/refund",
   voucher: home + "/voucher",
   pengaturan: home + "/pengaturan",
+  profil: home + "/profil",
 };
 
 export const dashboard: NavItem = { id: "dashboard", label: "Dashboard", icon: "dashboard" };
 export const settings: NavItem = { id: "pengaturan", label: "Pengaturan", icon: "settings" };
+/** Dibuka dari menu profil di topbar, tidak tampil di sidebar. */
+export const profile: NavItem = { id: "profil", label: "Profil", icon: "users" };
 
 export type NavBadges = {
   cases?: number;

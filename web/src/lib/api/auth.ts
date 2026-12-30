@@ -6,6 +6,9 @@ export interface AuthUser {
   id: string;
   email: string;
   role: UserRole;
+  /** Field profil (#147). Opsional karena server lama belum mengirimnya. */
+  display_name?: string | null;
+  has_password?: boolean;
 }
 
 export interface AuthOperator {
