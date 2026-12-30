@@ -353,14 +353,35 @@ pub async fn confirm_notice(
     Ok(opened)
 }
 
-pub async fn read_notice(
+#[derive(Debug)]
+pub struct ReadNoticeArgs {
+    pub notice_id: Uuid,
+}
+
+pub(crate) fn read_notice_schema() -> Value {
+    crate::tools::tool_def(
+        "read_notice",
+        "Baca hasil ekstraksi Maklumat Pelayaran.",
+        serde_json::json!({
+            "type": "object",
+            "required": ["notice_id"],
+            "properties": {"notice_id": {"type": "string"}}
+        }),
+    )
+}
+
+pub fn parse_read_notice(args: &Value) -> Result<ReadNoticeArgs, String> {
+    Ok(ReadNoticeArgs {
+        notice_id: crate::tools::req_uuid(args, "notice_id")?,
+    })
+}
+
+pub async fn read_notice_parsed(
     pool: &PgPool,
     operator_id: Uuid,
-    args: &Value,
+    args: ReadNoticeArgs,
 ) -> Result<ToolOutput, String> {
-    let raw_id = args.get("notice_id").and_then(Value::as_str).ok_or("notice_id wajib diisi")?;
-    let notice_id = Uuid::parse_str(raw_id).map_err(|_| "notice_id bukan UUID valid")?;
-
+    let notice_id = args.notice_id;
     let parsed: NoticeParsed = sqlx::query_as(
         "SELECT closed_destination_ids, closed_vessel_types, valid_from, valid_until, confidence
          FROM sailing_notices
@@ -389,6 +410,14 @@ pub async fn read_notice(
             parsed.closed_vessel_types.len(),
         ),
     })
+}
+
+pub async fn read_notice(
+    pool: &PgPool,
+    operator_id: Uuid,
+    args: &Value,
+) -> Result<ToolOutput, String> {
+    read_notice_parsed(pool, operator_id, parse_read_notice(args)?).await
 }
 
 fn infer_media_type(content_type: Option<&str>, file_name: Option<&str>) -> Option<String> {

@@ -1,10 +1,11 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 use std::{collections::HashSet, future::Future};
 
 use crate::{
     llm::{LlmClient, LlmMessage, ToolCall},
+    tools::{self, ParsedCall},
     trace::{TraceHub, TraceStep},
 };
 
@@ -42,135 +43,16 @@ pub trait ToolExecutor {
         &self,
         operator_id: Uuid,
         case_id: Uuid,
-        name: &str,
-        args: &Value,
+        call: ParsedCall,
     ) -> impl Future<Output = Result<ToolOutput, String>> + Send;
 }
 
-fn tool_def(name: &str, description: &str, parameters: Value) -> Value {
-    json!({
-        "type": "function",
-        "function": {"name": name, "description": description, "parameters": parameters},
-    })
-}
-
 pub fn tool_definitions() -> Vec<Value> {
-    let option_props = json!({
-        "kind" : {"type": "string", "enum": ["postpone", "swap_vessel", "reroute", "cancel"]},
-        "new_departure_at": {"type": "string"}, "new_vessel_id": {"type": "string"}, "new_route_id": {"type": "string"}
-    });
-
-    vec![
-        tool_def("find_affected_trips", "Cari Trip Terdampak dalam horizon jam, beserta jumlah Pesertanya (participant_count).",
-        json!({"type": "object", "required": ["horizon_hours"], "properties": {"horizon_hours": {"type": "integer"}}})),
-        tool_def("find_weather_window", "Cari tanggal yang tidak terdampak menurut data dan Kapal Trip kosong.",
-        json!({"type": "object", "required": ["trip_id", "search_days"], "properties":
-            {"trip_id": {"type": "string"}, "search_days": {"type": "integer"}}})),
-        tool_def("check_spare_vessels", "Cari kapal cadangan milik Operator yang kosong. Isi min_capacity dengan participant_count Trip dari find_affected_trips.",
-        json!({"type": "object", "required": ["date", "min_wave_m", "min_capacity"],"properties":
-            {"date": {"type": "string"}, "min_wave_m": {"type": "number"}, "min_capacity": {"type": "integer"}}})),
-        tool_def("list_alternative_routes", "Daftar Rute alternatif milik Operator yang tidak terdampak.",
-        json!({"type": "object", "required": ["trip_id"], "properties": {"trip_id": {"type": "string"}}})),
-        tool_def("simulate_cash", "Hitung Simulasi Kas Tiga skenario untuk satu Opsi Trip.",
-        json!({"type": "object", "required": ["trip_id", "option"], "properties":
-            {"trip_id": {"type": "string"}, "option": {"type": "object", "required": ["kind"], "properties": option_props}}})),
-        tool_def(
-            "submit_for_approval",
-            "Simpan draf Opsi Trip agar siap diajukan ke Owner. Tulis summary sebagai alasan operasional singkat untuk Owner tanpa nominal atau nama field Simulasi Kas.",
-            json!({
-                "type": "object",
-                "required": ["options"],
-                "properties": {
-                    "options": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": ["trip_id", "kind", "summary"],
-                            "properties": {
-                                "trip_id": {"type": "string"},
-                                "kind": {"type": "string"},
-                                "new_departure_at": {"type": "string"},
-                                "new_vessel_id": {"type": "string"},
-                                "new_route_id": {"type": "string"},
-                                "summary": {
-                                    "type": "string",
-                                    "description": "Alasan operasional singkat 1-2 kalimat dalam Bahasa Indonesia untuk Owner (contoh: 'KM Weh Jaya kosong pada 30 Des dan muat 12 orang. Batas gelombangnya 3 m.' atau alasan bila opsi lain tidak tersedia). Pakai 'tidak terdampak menurut data', bukan 'aman'. Dilarang memuat nominal Simulasi Kas atau istilah kode seperti all_join, held, vendor_lost, Postpone."
-                                }
-                            }
-                        }
-                    }
-                }
-            }),
-        ),
-        tool_def("read_notice", "Baca hasil ekstraksi Maklumat Pelayaran.",
-        json!({"type": "object", "required": ["notice_id"], "properties": {"notice_id": {"type": "string"}}})),
-    ]
-}
-
-fn req_uuid(args: &Value, key: &str) -> Result<(), String> {
-    let raw = args.get(key).and_then(Value::as_str).ok_or_else(|| format!("{key} wajib diisi"))?;
-    Uuid::parse_str(raw).map(|_| ()).map_err(|_| format!("{key} bukan UUID valid"))
-}
-
-fn req_i64(args: &Value, key: &str, min: i64, max: i64) -> Result<(), String> {
-    let n = args.get(key).and_then(Value::as_i64).ok_or_else(|| format!("{key} harus integer"))?;
-    if (min..=max).contains(&n) {Ok(())} else { Err(format!("{key} harus di rentang {min}..={max}"))}
-}
-
-fn validate_option_kind(obj: &Value) -> Result<(), String> {
-    match obj.get("kind").and_then(Value::as_str) {
-        Some("postpone") => {
-            let dt = obj.get("new_departure_at").and_then(Value::as_str).ok_or("new_departure_at wajib")?;
-            DateTime::parse_from_rfc3339(dt).map(|_| ()).map_err(|_| "new_departure_at bukan ISO 8601".into())
-        }
-        Some("swap_vessel") => req_uuid(obj, "new_vessel_id"),
-        Some("reroute") => req_uuid(obj, "new_route_id"),
-        Some("cancel") => Ok(()),
-        _ => Err("kind harus postpone, swap_vessel, reroute, atau cancel".into())
-
-    }
+    tools::definitions()
 }
 
 pub fn validate_tool_args(name: &str, args: &Value) -> Result<(), String> {
-    if !args.is_object() {
-        return Err("argumen tool harus objek JSON".into())
-    }
-    match name {
-        "find_affected_trips" => req_i64(args, "horizon_hours", 1, 168),
-        "find_weather_window" => {
-            req_uuid(args, "trip_id")?;
-            req_i64(args, "search_days", 1, 30)
-        }
-        "check_spare_vessels" => {
-            let date = args.get("date").and_then(Value::as_str).ok_or("date wajib diisi")?;
-            NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| "date harus YYYY-MM-DD")?;
-            let wave = args.get("min_wave_m").and_then(Value::as_f64).ok_or("min_wave_m harus angka")?;
-
-            if !wave.is_finite() || wave < 0.0 { return Err("min_wave_m tidak valid".into()); }
-            req_i64(args, "min_capacity", 1, 500)
-        }
-        "list_alternative_routes" => req_uuid(args, "trip_id"),
-        "simulate_cash" => {
-            req_uuid(args, "trip_id")?;
-            let opt = args.get("option").filter(|v| v.is_object()).ok_or("option wajib objek")?;
-            validate_option_kind(opt)
-        }
-        "submit_for_approval" => {
-            let items = args.get("options").and_then(Value::as_array).filter(|a| !a.is_empty())
-                .ok_or("options wajib array tidak kosong")?;
-
-            for item in items {
-                req_uuid(item, "trip_id")?;
-                validate_option_kind(item)?;
-                if item.get("summary").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
-                    return Err("summary wajib diisi".into());
-                }
-            }
-            Ok(())
-        }
-        "read_notice" => req_uuid(args, "notice_id"),
-        other => Err(format!("tool tidak dikenal: {other}"))
-    }
+    tools::parse_call(name, args).map(|_| ())
 }
 
 pub async fn load_session(
@@ -258,8 +140,8 @@ async fn execute_tool_batch(
     calls: Vec<ToolCall>,
 ) -> Result<Option<RunOutcome>, sqlx::Error> {
     for call in calls {
-        let exec = match validate_tool_args(&call.name, &call.arguments) {
-            Ok(()) => tools.execute(operator_id, case_id, &call.name, &call.arguments).await,
+        let exec = match tools::parse_call(&call.name, &call.arguments) {
+            Ok(parsed) => tools.execute(operator_id, case_id, parsed).await,
             Err(err) => Err(err),
         };
 
