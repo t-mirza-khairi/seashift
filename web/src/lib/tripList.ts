@@ -76,3 +76,33 @@ export function matchesTripSearch(query: string, names: string[], departureAt: s
     ` ${normalize(text)}`.includes(` ${q}`),
   );
 }
+
+/** True jika waktu berangkat Trip sudah lewat dari waktu saat ini. */
+export function isTripCompleted(departureAt: string, nowMs: number = Date.now()): boolean {
+  const ms = Date.parse(departureAt);
+  return !Number.isNaN(ms) && ms < nowMs;
+}
+
+/**
+ * Urutkan Trip untuk tampilan jadwal:
+ * 1. Hari ini & hari selanjutnya (belum selesai) paling atas, urut paling dekat dulu.
+ * 2. Trip yang sudah selesai diletakkan paling bawah, urut dari yang paling baru selesai.
+ */
+export function sortTripsForSchedule<T extends { departure_at: string }>(
+  list: readonly T[],
+  nowMs: number = Date.now(),
+): T[] {
+  return [...list].sort((a, b) => {
+    const msA = Date.parse(a.departure_at);
+    const msB = Date.parse(b.departure_at);
+    const validA = !Number.isNaN(msA);
+    const validB = !Number.isNaN(msB);
+    if (validA !== validB) return validA ? -1 : 1;
+    if (!validA) return 0;
+
+    const pastA = msA < nowMs;
+    const pastB = msB < nowMs;
+    if (pastA !== pastB) return pastA ? 1 : -1;
+    return pastA ? msB - msA : msA - msB;
+  });
+}
