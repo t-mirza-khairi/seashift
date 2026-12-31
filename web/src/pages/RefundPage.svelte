@@ -11,9 +11,9 @@
 
   let {
     live = false,
-    role = "owner",
+    role,
     onNavigate,
-  }: { live?: boolean; role?: UserRole; onNavigate?: (path: string) => void } = $props();
+  }: { live?: boolean; role: UserRole; onNavigate?: (path: string) => void } = $props();
 
   let items = $state<RefundObligation[]>([]);
   let loading = $state(true);
@@ -27,7 +27,15 @@
 
   const rows = $derived(toRefundRows(items));
   const summary = $derived(refundSummary(rows));
-  const owner = $derived(canMarkPaid(role));
+  const owner = $derived(live && canMarkPaid(role));
+
+  $effect(() => {
+    if (!owner && dialog?.open) {
+      dialog.close();
+      target = null;
+      dialogError = null;
+    }
+  });
 
   async function load(signal?: AbortSignal) {
     loading = true;
@@ -56,6 +64,7 @@
   });
 
   function ask(row: RefundRow) {
+    if (!owner || row.paid) return;
     target = row;
     dialogError = null;
     dialog?.showModal();
@@ -63,7 +72,7 @@
 
   // Tombol konfirmasi terkunci selama request berjalan, jadi klik ganda hanya mengirim satu POST.
   async function confirmPaid() {
-    if (!target || pending) return;
+    if (!owner || !target || pending) return;
     pending = true;
     dialogError = null;
     try {

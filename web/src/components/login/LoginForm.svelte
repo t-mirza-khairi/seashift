@@ -17,15 +17,10 @@
   const MIN_PASSWORD_LENGTH = 8;
   const MAX_PASSWORD_LENGTH = 128;
 
-  const MAX_FAILED_ATTEMPTS = 5;
-  const LOCKOUT_MS = 15_000;
-
   const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const STRICT_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
   const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/;
-  const DANGEROUS_SCRIPT_REGEX =
-    /[<>]|(?:javascript|vbscript|data)\s*:|on[a-z]+\s*=|<\s*\/?\s*script/i;
 
   let email = $state("");
   let password = $state("");
@@ -33,11 +28,9 @@
   let successMessage = $state("");
   let isLoading = $state(false);
   let isGoogleLoading = $state(false);
-  let failedAttempts = $state(0);
-  let lockedUntil = $state(0);
 
-  function containsDangerousScript(value: string): boolean {
-    return CONTROL_CHAR_REGEX.test(value) || DANGEROUS_SCRIPT_REGEX.test(value);
+  function containsControlChar(value: string): boolean {
+    return CONTROL_CHAR_REGEX.test(value);
   }
 
   function isValidEmail(value: string): boolean {
@@ -55,18 +48,6 @@
     return true;
   }
 
-  function recordFailedAttempt(message: string) {
-    failedAttempts += 1;
-    if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-      lockedUntil = Date.now() + LOCKOUT_MS;
-      failedAttempts = 0;
-      errorMessage =
-        "Terlalu banyak percobaan gagal. Silakan tunggu 15 detik sebelum mencoba lagi.";
-      return;
-    }
-    errorMessage = message;
-  }
-
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
 
@@ -75,37 +56,30 @@
     errorMessage = "";
     successMessage = "";
 
-    const remainingLockMs = lockedUntil - Date.now();
-    if (remainingLockMs > 0) {
-      const remainingSec = Math.ceil(remainingLockMs / 1000);
-      errorMessage = `Terlalu banyak percobaan. Coba lagi dalam ${remainingSec} detik.`;
-      return;
-    }
-
     const trimmedEmail = email.trim().toLowerCase();
 
     if (!trimmedEmail || !password.trim()) {
-      recordFailedAttempt("Email dan password wajib diisi.");
+      errorMessage = "Email dan password wajib diisi.";
       return;
     }
 
-    if (containsDangerousScript(trimmedEmail) || containsDangerousScript(password)) {
-      recordFailedAttempt("Input mengandung karakter atau pola yang tidak diizinkan.");
+    if (containsControlChar(trimmedEmail) || containsControlChar(password)) {
+      errorMessage = "Input mengandung karakter kontrol yang tidak diizinkan.";
       return;
     }
 
     if (!isValidEmail(trimmedEmail)) {
-      recordFailedAttempt("Format email tidak valid.");
+      errorMessage = "Format email tidak valid.";
       return;
     }
 
     if (password.length < MIN_PASSWORD_LENGTH) {
-      recordFailedAttempt(`Password minimal ${MIN_PASSWORD_LENGTH} karakter.`);
+      errorMessage = `Password minimal ${MIN_PASSWORD_LENGTH} karakter.`;
       return;
     }
 
     if (password.length > MAX_PASSWORD_LENGTH) {
-      recordFailedAttempt(`Password maksimal ${MAX_PASSWORD_LENGTH} karakter.`);
+      errorMessage = `Password maksimal ${MAX_PASSWORD_LENGTH} karakter.`;
       return;
     }
 
@@ -116,18 +90,12 @@
         password,
       });
 
-      failedAttempts = 0;
-      lockedUntil = 0;
       email = trimmedEmail;
       password = "";
       onSuccess?.(session);
     } catch (error) {
       if (error instanceof ApiError) {
-        if (error.status === 401 || error.status === 422) {
-          recordFailedAttempt(error.message);
-        } else {
-          errorMessage = error.message;
-        }
+        errorMessage = error.message;
       } else {
         errorMessage = "Terjadi kesalahan saat masuk. Silakan coba lagi.";
       }

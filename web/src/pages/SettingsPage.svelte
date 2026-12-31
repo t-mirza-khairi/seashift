@@ -13,7 +13,7 @@
     role?: UserRole;
   } = $props();
 
-  const effectiveRole = $derived(session?.user.role ?? role ?? "owner");
+  const effectiveRole = $derived<UserRole>(session?.user.role ?? role ?? "admin_ops");
   const live = $derived(session !== null);
 </script>
 

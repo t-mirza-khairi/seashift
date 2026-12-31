@@ -20,8 +20,6 @@
   const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const STRICT_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
   const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/;
-  const DANGEROUS_SCRIPT_REGEX =
-    /[<>]|(?:javascript|vbscript|data)\s*:|on[a-z]+\s*=|<\s*\/?\s*script/i;
 
   let operatorName = $state("");
   let email = $state("");
@@ -32,8 +30,8 @@
   let isLoading = $state(false);
   let isGoogleLoading = $state(false);
 
-  function containsDangerousScript(value: string): boolean {
-    return CONTROL_CHAR_REGEX.test(value) || DANGEROUS_SCRIPT_REGEX.test(value);
+  function containsControlChar(value: string): boolean {
+    return CONTROL_CHAR_REGEX.test(value);
   }
 
   function isValidEmail(value: string): boolean {
@@ -72,11 +70,11 @@
     }
 
     if (
-      containsDangerousScript(trimmedOperatorName) ||
-      containsDangerousScript(trimmedEmail) ||
-      containsDangerousScript(password)
+      containsControlChar(trimmedOperatorName) ||
+      containsControlChar(trimmedEmail) ||
+      containsControlChar(password)
     ) {
-      errorMessage = "Input mengandung karakter atau pola yang tidak diizinkan.";
+      errorMessage = "Input mengandung karakter kontrol yang tidak diizinkan.";
       return;
     }
 

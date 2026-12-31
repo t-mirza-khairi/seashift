@@ -42,7 +42,7 @@
 
   const isOwner = $derived(session?.user.role === "owner");
   const isDemo = $derived(session?.operator.is_demo === true);
-  const roleLabel = $derived(session?.user.role === "admin_ops" ? "Admin Ops" : "Owner");
+  const roleLabel = $derived(session?.user.role === "owner" ? "Owner" : "Admin Ops");
   const hasPassword = $derived(session?.user.has_password !== false);
   const shownName = $derived(displayName(session));
   const initials = $derived(toInitials(shownName));

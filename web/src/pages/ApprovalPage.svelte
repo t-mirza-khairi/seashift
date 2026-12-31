@@ -76,7 +76,7 @@
   let actionError = $state<string | null>(null);
   let feedbackMessage = $state<string | null>(null);
 
-  const effectiveRole = $derived<UserRole>(session?.user.role ?? role ?? "owner");
+  const effectiveRole = $derived<UserRole>(session?.user.role ?? role ?? "admin_ops");
 
   let selectedDecisions = $state<Record<string, string>>({});
   let responseDeadlineInput = $state("");
