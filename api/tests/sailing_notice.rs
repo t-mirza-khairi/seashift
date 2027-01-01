@@ -1,19 +1,33 @@
 #[allow(dead_code)]
 mod common;
 
-use axum::http::StatusCode;
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use http_body_util::BodyExt;
 use object_store::{ObjectStore, ObjectStoreExt, memory::InMemory, path::Path};
-use seashift::agent::llm::{LlmMessage, LlmResponse, ScriptedLlm};
+use seashift::agent::{
+    llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm},
+    runner::CaseRunner,
+    trace::TraceHub,
+};
 use seashift::notice::{
     Confidence, ConfirmNoticeError, NoticeCorrection, confirm_notice, parse_notice_response,
     read_and_save_notice, read_notice,
 };
 use seashift::cases::CaseStatus;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 use tokio_stream::StreamExt;
+use tower::ServiceExt;
+
+const PNG_SAMPLE: &[u8] = b"\x89PNG\r\n\x1a\nfake-body";
+const JPEG_SAMPLE: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 0x00];
+const WEBP_SAMPLE: &[u8] = b"RIFF\x00\x00\x00\x00WEBPVP8 ";
+const PDF_SAMPLE: &[u8] = b"%PDF-1.4\n";
 
 #[test]
 fn parse_notice_response_validates_shape_and_deduplicates() {
@@ -77,7 +91,7 @@ async fn reads_ksop_sabang_notice_and_serves_read_notice_tool(pool: PgPool) {
         tool_calls: vec![],
     })]);
     let saved = read_and_save_notice(
-        &pool, &store, &llm, op_id, "image/png", b"contoh-foto-ksop".to_vec(),
+        &pool, &store, &llm, op_id, "image/png", PNG_SAMPLE.to_vec(),
     ).await.unwrap();
 
     assert_eq!(saved.status, "read");
@@ -88,7 +102,7 @@ async fn reads_ksop_sabang_notice_and_serves_read_notice_tool(pool: PgPool) {
         LlmMessage::UserAttachment { media_type, .. } if media_type == "image/png"
     ));
     let stored = store.get(&Path::from(saved.file_path.as_str())).await.unwrap().bytes().await.unwrap();
-    assert_eq!(&stored[..], b"contoh-foto-ksop");
+    assert_eq!(&stored[..], PNG_SAMPLE);
 
     let out = read_notice(&pool, op_id, &json!({"notice_id": saved.id})).await.unwrap();
     assert_eq!(out.output, vision_json);
@@ -113,7 +127,7 @@ async fn rejects_invalid_vision_output_without_saving_draft_or_object(pool: PgPo
 
     for bad in bad_cases {
         let llm = ScriptedLlm::new(vec![Ok(LlmResponse { content: Some(bad.to_string()), tool_calls: vec![] })]);
-        let res = read_and_save_notice(&pool, &store, &llm, op1, "image/png", b"img".to_vec()).await;
+        let res = read_and_save_notice(&pool, &store, &llm, op1, "image/png", PNG_SAMPLE.to_vec()).await;
         assert!(res.is_err());
     }
     let llm_unused = ScriptedLlm::new(vec![]);
@@ -214,7 +228,7 @@ async fn confirm_notice_opens_case_for_rondo_and_open_deck(pool: PgPool) {
         tool_calls: vec![],
     })]);
     let saved = read_and_save_notice(
-        &pool, &InMemory::new(), &llm, op_id, "image/png", b"img".to_vec(),
+        &pool, &InMemory::new(), &llm, op_id, "image/png", PNG_SAMPLE.to_vec(),
     ).await.unwrap();
 
     let triggers_before: i64 = sqlx::query_scalar("SELECT count(*) FROM triggers")
@@ -281,7 +295,7 @@ async fn confirm_notice_rejects_invalid_or_unaffected_without_creating_trigger(p
         tool_calls: vec![],
     })]);
     let saved = read_and_save_notice(
-        &pool, &InMemory::new(), &llm, op_id, "image/png", b"img".to_vec(),
+        &pool, &InMemory::new(), &llm, op_id, "image/png", PNG_SAMPLE.to_vec(),
     ).await.unwrap();
 
     let foreign_dest = NoticeCorrection {
@@ -364,7 +378,7 @@ async fn confirm_notice_http_endpoint_enforces_auth_isolation_and_daily_limit(po
         tool_calls: vec![],
     })]);
     let saved = read_and_save_notice(
-        &pool, &InMemory::new(), &llm, op_a_id, "image/png", b"img".to_vec(),
+        &pool, &InMemory::new(), &llm, op_a_id, "image/png", PNG_SAMPLE.to_vec(),
     )
     .await
     .unwrap();
@@ -419,7 +433,7 @@ async fn confirm_notice_http_endpoint_enforces_auth_isolation_and_daily_limit(po
         tool_calls: vec![],
     })]);
     let saved2 = read_and_save_notice(
-        &pool, &InMemory::new(), &llm2, op_a_id, "image/png", b"img2".to_vec(),
+        &pool, &InMemory::new(), &llm2, op_a_id, "image/png", PNG_SAMPLE.to_vec(),
     )
     .await
     .unwrap();
@@ -443,4 +457,156 @@ async fn confirm_notice_http_endpoint_enforces_auth_isolation_and_daily_limit(po
     .await
     .unwrap();
     assert_eq!(status2, "read");
+}
+
+#[sqlx::test]
+async fn rejects_spoofed_magic_bytes_without_calling_llm_or_storage(pool: PgPool) {
+    let store = InMemory::new();
+    let (op_id, rondo, _) = seed_sabang_operator(&pool, "Sabang Magic").await;
+    let llm_unused = ScriptedLlm::new(vec![]);
+
+    let spoofed = [
+        ("image/png", b"bukan-png".as_slice()),
+        ("image/jpeg", PNG_SAMPLE),
+        ("image/webp", b"RIFF\x00\x00\x00\x00AVI ".as_slice()),
+        ("application/pdf", b"<html>palsu</html>".as_slice()),
+    ];
+    for (media_type, bytes) in spoofed {
+        let res = read_and_save_notice(&pool, &store, &llm_unused, op_id, media_type, bytes.to_vec()).await;
+        assert!(res.is_err(), "{media_type} palsu harus ditolak");
+    }
+    assert!(llm_unused.seen_calls().is_empty());
+    assert!(store.list(None).next().await.is_none());
+
+    let ok_json = json!({
+        "closed_destination_ids": [rondo], "closed_vessel_types": [],
+        "valid_from": "2027-01-10T00:00:00Z", "valid_until": "2027-01-11T00:00:00Z", "confidence": "high",
+    });
+    for (media_type, bytes) in [
+        ("image/png", PNG_SAMPLE), ("image/jpeg", JPEG_SAMPLE),
+        ("image/webp", WEBP_SAMPLE), ("application/pdf", PDF_SAMPLE),
+    ] {
+        let llm = ScriptedLlm::new(vec![Ok(LlmResponse { content: Some(ok_json.to_string()), tool_calls: vec![] })]);
+        assert!(read_and_save_notice(&pool, &store, &llm, op_id, media_type, bytes.to_vec()).await.is_ok());
+    }
+}
+
+async fn post_notice_multipart(
+    app: &axum::Router,
+    cookie: &str,
+    filename: &str,
+    content_type: &str,
+    file_bytes: &[u8],
+) -> (StatusCode, Value) {
+    let boundary = "----SeashiftNoticeTest";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(file_bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/sailing-notices")
+        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+        .body(Body::from(body))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+async fn seed_notice_rows(pool: &PgPool, operator_id: Uuid, count: usize, created_at: DateTime<Utc>) {
+    for i in 0..count {
+        sqlx::query(
+            "INSERT INTO sailing_notices
+                 (operator_id, file_path, status, closed_vessel_types, valid_from, valid_until, confidence, created_at)
+             VALUES ($1, $2, 'read', ARRAY['open_deck'], now(), now() + interval '1 day', 'high', $3)",
+        )
+        .bind(operator_id)
+        .bind(format!("notices/{operator_id}/seed-{i}.png"))
+        .bind(created_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+#[sqlx::test]
+async fn upload_sailing_notice_rejects_spoofed_file_and_enforces_daily_quota(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+
+    let reg = common::register(&pool, "quota@sabang.id", "Sabang Quota").await;
+    let op_id: Uuid = reg.body["operator"]["id"].as_str().unwrap().parse().unwrap();
+    let cookie = reg.cookie().to_string();
+
+    let now = Utc::now();
+    seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", now)
+        .await
+        .unwrap();
+    let demo_login = common::call(&pool, "POST", "/api/auth/demo-login", "", Value::Null).await;
+    let demo_cookie = demo_login.cookie().to_string();
+
+    let llm = ScriptedLlm::new(vec![]);
+    let runner = CaseRunner::new(pool.clone(), Some(SharedLlm::new(llm.clone())), TraceHub::new());
+    let app = seashift::app_with_services(
+        pool.clone(),
+        TraceHub::new(),
+        None,
+        runner,
+        Some(Arc::new(InMemory::new())),
+    );
+
+    // File palsu ditolak 422 sebelum memanggil LLM Vision.
+    let (spoof_status, spoof_body) =
+        post_notice_multipart(&app, &cookie, "palsu.png", "image/png", b"bukan-png").await;
+    assert_eq!(spoof_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(spoof_body["error"]["code"], "invalid_input");
+
+    // 20 Maklumat hari ini untuk Operator biasa -> unggahan ke-21 kena 429.
+    seed_notice_rows(&pool, op_id, 20, now).await;
+    let (reg_status, reg_body) =
+        post_notice_multipart(&app, &cookie, "ok.png", "image/png", PNG_SAMPLE).await;
+    assert_eq!(reg_status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(reg_body["error"]["code"], "daily_notice_limit");
+
+    // 5 Maklumat hari ini untuk Operator demo -> unggahan ke-6 kena 429.
+    seed_notice_rows(&pool, seashift::seed::DEMO.id, 5, now).await;
+    let (demo_status, demo_body) =
+        post_notice_multipart(&app, &demo_cookie, "demo.png", "image/png", PNG_SAMPLE).await;
+    assert_eq!(demo_status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(demo_body["error"]["code"], "daily_notice_limit");
+
+    assert!(llm.seen_calls().is_empty());
+}
+
+#[sqlx::test]
+async fn vision_prompt_guards_against_prompt_injection(pool: PgPool) {
+    let store = InMemory::new();
+    let (op_id, rondo, _) = seed_sabang_operator(&pool, "Sabang Guard").await;
+    let ok_json = json!({
+        "closed_destination_ids": [rondo], "closed_vessel_types": [],
+        "valid_from": "2027-01-10T00:00:00Z", "valid_until": "2027-01-11T00:00:00Z", "confidence": "high",
+    });
+    let llm = ScriptedLlm::new(vec![Ok(LlmResponse {
+        content: Some(ok_json.to_string()),
+        tool_calls: vec![],
+    })]);
+
+    read_and_save_notice(&pool, &store, &llm, op_id, "image/png", PNG_SAMPLE.to_vec())
+        .await
+        .unwrap();
+
+    let call = &llm.seen_calls()[0];
+    assert!(matches!(
+        &call[0],
+        LlmMessage::System { content } if content.contains("data tak tepercaya")
+    ));
+    assert!(matches!(
+        &call[1],
+        LlmMessage::UserAttachment { text, .. } if text.contains("<destinations_data>")
+    ));
 }
