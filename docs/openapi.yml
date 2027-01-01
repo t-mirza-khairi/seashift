@@ -48,6 +48,7 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /auth/login:
     post:
       tags: [auth]
@@ -65,6 +66,7 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /auth/logout:
     post:
       tags: [auth]
@@ -96,6 +98,7 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /auth/demo-login:
     post:
       tags: [auth]
@@ -155,6 +158,7 @@ paths:
         memastikan `email_verified = true`, lalu menerbitkan cookie sesi `HttpOnly` yang sama
         dengan `/auth/login` (memakai `cycle_id`). Pengguna baru dibuatkan Operator,
         `cancellation_policies` default, dan akun ber-role `owner`.
+        Email yang sudah terdaftar tanpa akun Google ini ditolak 409 (`account_conflict`), tidak ditautkan otomatis.
       security: []
       parameters:
         - name: code
@@ -217,7 +221,7 @@ paths:
   /me/email:
     put:
       tags: [auth]
-      summary: Ubah email pengguna sendiri (dinormalisasi ke huruf kecil)
+      summary: Ubah email pengguna sendiri (dinormalisasi ke huruf kecil); semua sesi lain dicabut
       requestBody:
         required: true
         content:
@@ -230,7 +234,7 @@ paths:
                 current_password: { type: string }
       responses:
         '200':
-          description: Email diperbarui dan langsung berlaku untuk masuk berikutnya
+          description: Email diperbarui dan langsung berlaku untuk masuk berikutnya (Set-Cookie sesi baru)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
@@ -238,10 +242,11 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /me/password:
     put:
       tags: [auth]
-      summary: Ubah kata sandi pengguna sendiri; sesi lain tetap berlaku
+      summary: Ubah kata sandi pengguna sendiri; semua sesi lain dicabut
       requestBody:
         required: true
         content:
@@ -253,11 +258,12 @@ paths:
                 current_password: { type: string }
                 new_password: { type: string, minLength: 8 }
       responses:
-        '204': { description: Kata sandi diperbarui }
+        '204': { description: Kata sandi diperbarui (Set-Cookie sesi baru) }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /operator:
     patch:
       tags: [auth]
@@ -697,6 +703,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/TraceStep'
                   - $ref: '#/components/schemas/CaseStatusEvent'
+        '404': { description: Kasus tidak ada atau milik Operator lain, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /cases/{id}/submit:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

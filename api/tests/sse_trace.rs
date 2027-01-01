@@ -29,7 +29,42 @@ struct SseEvent {
     data: String,
 }
 
+async fn insert_operator(pool: &PgPool, operator_id: Uuid) {
+    sqlx::query("INSERT INTO operators (id, name) VALUES ($1, 'Weh Dive') ON CONFLICT DO NOTHING")
+        .bind(operator_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn insert_case(pool: &PgPool, operator_id: Uuid, case_id: Uuid) {
+    insert_operator(pool, operator_id).await;
+    sqlx::query(
+        "WITH tr AS (INSERT INTO triggers (operator_id, kind)
+                     VALUES ($1, 'storm_simulation') RETURNING id)
+         INSERT INTO cases (id, operator_id, trigger_id) SELECT $2, $1, tr.id FROM tr",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn session_cookie(pool: &PgPool, operator_id: Uuid, user_id: Uuid, role: Role) -> String {
+    insert_operator(pool, operator_id).await;
+    sqlx::query(
+        "INSERT INTO users (id, operator_id, email, password_hash, role)
+         VALUES ($1, $2, $3, 'tidak-dipakai', $4)",
+    )
+    .bind(user_id)
+    .bind(operator_id)
+    .bind(format!("{user_id}@weh.id"))
+    .bind(role)
+    .execute(pool)
+    .await
+    .unwrap();
+
     let store = PostgresStore::new(pool.clone());
     let mut record = Record {
         id: Id::default(),
@@ -39,6 +74,7 @@ async fn session_cookie(pool: &PgPool, operator_id: Uuid, user_id: Uuid, role: R
                 user_id,
                 operator_id,
                 role,
+                session_version: 1,
             })
             .unwrap(),
         )]),
@@ -115,6 +151,7 @@ async fn sse_requires_session_cookie(pool: PgPool) {
 async fn sse_replays_tool_steps_without_raw_chain_of_thought(pool: PgPool) {
     seashift::session::migrate(&pool).await.unwrap();
     let (op, user, case_id) = (Uuid::from_u128(1), Uuid::from_u128(11), Uuid::from_u128(200));
+    insert_case(&pool, op, case_id).await;
     let cookie = session_cookie(&pool, op, user, Role::Owner).await;
 
     let rows = [
@@ -225,6 +262,7 @@ async fn insert_tool_step(
 async fn sse_replays_only_steps_after_last_event_id(pool: PgPool) {
     seashift::session::migrate(&pool).await.unwrap();
     let (op, user, case_id) = (Uuid::from_u128(1), Uuid::from_u128(11), Uuid::from_u128(201));
+    insert_case(&pool, op, case_id).await;
     let cookie = session_cookie(&pool, op, user, Role::AdminOps).await;
 
     insert_tool_step(&pool, op, case_id, 2, "find_affected_trips", "Langkah 2.").await;
@@ -252,31 +290,22 @@ async fn sse_replays_only_steps_after_last_event_id(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn sse_isolates_events_by_operator(pool: PgPool) {
+async fn sse_returns_404_for_unknown_or_foreign_case(pool: PgPool) {
     seashift::session::migrate(&pool).await.unwrap();
-    let (op_a, op_b, user_b, case_id) = (
-        Uuid::from_u128(1),
-        Uuid::from_u128(2),
-        Uuid::from_u128(22),
-        Uuid::from_u128(202),
-    );
-    insert_tool_step(&pool, op_a, case_id, 1, "find_affected_trips", "Rahasia Op A.").await;
-
+    let (op_a, op_b, user_b) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(22));
+    let (case_a, unknown) = (Uuid::from_u128(202), Uuid::from_u128(999));
+    insert_case(&pool, op_a, case_a).await;
     let cookie_b = session_cookie(&pool, op_b, user_b, Role::Owner).await;
-    let res = seashift::app(pool)
-        .oneshot(
-            Request::get(format!("/api/cases/{case_id}/events"))
-                .header(header::COOKIE, cookie_b)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
 
-    assert_eq!(res.status(), StatusCode::OK);
-    let mut body = res.into_body();
-    let events = read_sse_events(&mut body, 1).await;
-    assert!(events.is_empty());
+    // Jawaban harus sama, supaya orang luar tidak tahu Kasus mana yang benar-benar ada.
+    for case_id in [case_a, unknown] {
+        let req = Request::get(format!("/api/cases/{case_id}/events"))
+            .header(header::COOKIE, &cookie_b)
+            .body(Body::empty())
+            .unwrap();
+        let res = seashift::app(pool.clone()).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
 }
 
 #[sqlx::test]
@@ -288,6 +317,7 @@ async fn sse_streams_live_steps_and_status_with_dedup_and_isolation(pool: PgPool
         Uuid::from_u128(11),
         Uuid::from_u128(203),
     );
+    insert_case(&pool, op_a, case_id).await;
     insert_tool_step(&pool, op_a, case_id, 2, "find_affected_trips", "Replay langkah 2.").await;
 
     let cookie_a = session_cookie(&pool, op_a, user_a, Role::Owner).await;

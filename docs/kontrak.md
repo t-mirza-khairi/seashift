@@ -17,7 +17,7 @@ Status: **revisi 3, menunggu persetujuan keempat role** (revisi 2 sudah disetuju
 | Tabel | Kolom utama |
 |---|---|
 | `operators` | id, name, invite_token_hash (nullable), invite_expires_at (nullable), created_at |
-| `users` | id, **operator_id**, email (unique), display_name (nullable, 1–80 karakter), password_hash, role (`owner`/`admin_ops`) |
+| `users` | id, **operator_id**, email (unique), display_name (nullable, 1–80 karakter), password_hash, role (`owner`/`admin_ops`), session_version |
 | `sea_areas` *(global)* | code (pk, mis. `P.A.04`), name (persis seperti nama BMKG) |
 | `vessels` | id, **operator_id**, name, vessel_type (`open_deck`/…), capacity, max_wave_m |
 | `destinations` | id, **operator_id**, name, sea_area_code |
@@ -39,7 +39,7 @@ Status: **revisi 3, menunggu persetujuan keempat role** (revisi 2 sudah disetuju
 | `outbox_messages` | id, **operator_id**, case_id, participant_id, kind (`initial`/`reminder`), whatsapp, body, sent_at, sent_by |
 | `agent_messages` | id, **operator_id**, case_id, seq, role, content (jsonb), created_at |
 
-Sesi login tidak punya tabel buatan sendiri: dipakai library `tower-sessions` dengan store Postgres, yang membuat tabelnya sendiri. Data sesi berisi `user_id`, `operator_id`, dan `role`.
+Sesi login tidak punya tabel buatan sendiri: dipakai library `tower-sessions` dengan store Postgres, yang membuat tabelnya sendiri. Data sesi berisi `user_id`, `operator_id`, `role`, dan `session_version`. Setiap request mencocokkan versi itu dengan `users.session_version`, yang naik saat kata sandi atau email diganti, sehingga semua sesi lama langsung ditolak.
 
 `cases.status`: `draft`, `submitted`, `approved`, `awaiting_responses`, `done`, `rejected`, `needs_manual_handling`.
 
