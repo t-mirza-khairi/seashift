@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, types::Uuid};
 
 use super::{
-    ApiResult, BAD_NAME, Created, Id, Input, Saved, delete_row, name_ok, not_found, sql_state,
-    write_error,
+    ApiResult, Created, Id, Input, MAX_RUPIAH, Saved, delete_row, not_found, reject_if_in_case,
+    sql_state, validate_name, write_error,
 };
 use crate::{AppState, internal, invalid_input, session::SessionUser};
 
@@ -33,12 +33,13 @@ impl ParticipantInput {
         let whatsapp_ok = self.whatsapp.strip_prefix("62").is_some_and(|rest| {
             (8..=13).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit())
         });
-        if !name_ok(&self.name) {
-            Err(BAD_NAME)
-        } else if !whatsapp_ok {
+        validate_name(&self.name)?;
+        if !whatsapp_ok {
             Err("nomor WA harus diawali 62 lalu 8 sampai 13 angka")
         } else if self.amount_paid < 0 {
             Err("amount_paid tidak boleh negatif")
+        } else if self.amount_paid > MAX_RUPIAH {
+            Err("amount_paid melewati batas maksimal")
         } else {
             Ok(())
         }
@@ -94,6 +95,20 @@ pub(crate) async fn insert_participant(
     .await
 }
 
+async fn participant_trip_id(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    participant_id: Uuid,
+) -> ApiResult<Uuid> {
+    sqlx::query_scalar("SELECT trip_id FROM participants WHERE operator_id = $1 AND id = $2")
+        .bind(operator_id)
+        .bind(participant_id)
+        .fetch_optional(conn)
+        .await
+        .map_err(internal)?
+        .ok_or_else(not_found)
+}
+
 pub async fn create_participant(
     State(state): State<AppState>,
     user: SessionUser,
@@ -101,14 +116,16 @@ pub async fn create_participant(
     Input(input): Input<ParticipantInput>,
 ) -> ApiResult<Created<Participant>> {
     input.validate().map_err(invalid_input)?;
-    let mut conn = state.pool.acquire().await.map_err(internal)?;
-    let saved = insert_participant(&mut conn, user.operator_id, trip_id, input)
+    let mut tx = state.pool.begin().await.map_err(internal)?;
+    reject_if_in_case(&mut tx, user.operator_id, trip_id).await?;
+    let saved = insert_participant(&mut tx, user.operator_id, trip_id, input)
         .await
         // Foreign key (operator_id, trip_id) gagal: Trip di path tidak ada di Operator ini.
         .map_err(|e| match sql_state(&e).as_str() {
             "23503" => not_found(),
             _ => write_error(e, UNKNOWN_TRIP),
         })?;
+    tx.commit().await.map_err(internal)?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
 
@@ -119,7 +136,10 @@ pub async fn update_participant(
     Input(input): Input<ParticipantInput>,
 ) -> ApiResult<Json<Participant>> {
     input.validate().map_err(invalid_input)?;
-    sqlx::query_as(
+    let mut tx = state.pool.begin().await.map_err(internal)?;
+    let trip_id = participant_trip_id(&mut tx, user.operator_id, id).await?;
+    reject_if_in_case(&mut tx, user.operator_id, trip_id).await?;
+    let saved = sqlx::query_as(
         "UPDATE participants SET name = trim($3), whatsapp = $4, amount_paid = $5, return_date = $6
          WHERE operator_id = $1 AND id = $2
          RETURNING id, trip_id, name, whatsapp, amount_paid, return_date",
@@ -130,11 +150,12 @@ pub async fn update_participant(
     .bind(input.whatsapp)
     .bind(input.amount_paid)
     .bind(input.return_date)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|e| write_error(e, UNKNOWN_TRIP))?
-    .map(Json)
-    .ok_or_else(not_found)
+    .ok_or_else(not_found)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(Json(saved))
 }
 
 pub async fn delete_participant(
@@ -142,6 +163,11 @@ pub async fn delete_participant(
     user: SessionUser,
     Id(id): Id,
 ) -> ApiResult<StatusCode> {
+    let mut tx = state.pool.begin().await.map_err(internal)?;
+    let trip_id = participant_trip_id(&mut tx, user.operator_id, id).await?;
+    reject_if_in_case(&mut tx, user.operator_id, trip_id).await?;
     let sql = "DELETE FROM participants WHERE operator_id = $1 AND id = $2";
-    delete_row(&state.pool, sql, user.operator_id, id).await
+    let status = delete_row(&mut *tx, sql, user.operator_id, id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(status)
 }

@@ -16,7 +16,10 @@ pub use participants::{
     Participant, ParticipantInput, create_participant, delete_participant, list_participants,
     update_participant,
 };
-pub use policy::{CancelDefaultChoice, CancellationPolicy, get_policy, update_policy};
+pub use policy::{
+    CancelDefaultChoice, CancellationPolicy, MAX_VOUCHER_VALID_DAYS, MAX_VOUCHER_VALUE_PCT,
+    get_policy, update_policy,
+};
 pub use routes::{RouteInput, create_route, delete_route, list_routes, update_route};
 pub use trips::{Trip, TripInput, VendorCost, create_trip, delete_trip, list_trips, update_trip};
 pub use vessels::{
@@ -33,9 +36,14 @@ use axum::{
     response::Response,
 };
 use serde::{Serialize, de::DeserializeOwned};
-use sqlx::{PgPool, types::Uuid};
+use sqlx::{PgConnection, PgExecutor, types::Uuid};
 
-use crate::{api_error, internal, invalid_input};
+use crate::{api_error, cases, internal, invalid_input};
+
+/// Batas atas panjang nama master data setelah trim, menjaga ukuran teks tetap wajar.
+pub const MAX_NAME_CHARS: usize = 120;
+/// Batas atas nominal rupiah per item agar perkalian persentase dan penjumlahan di `cash.rs` tidak overflow `i64`.
+pub const MAX_RUPIAH: i64 = 1_000_000_000;
 
 type ApiResult<T> = Result<T, Response>;
 type Created<T> = (StatusCode, Json<T>);
@@ -112,13 +120,13 @@ fn write_error(error: sqlx::Error, missing_ref: &str) -> Response {
     }
 }
 
-async fn delete_row(
-    pool: &PgPool,
+async fn delete_row<'e>(
+    executor: impl PgExecutor<'e>,
     sql: &'static str,
     operator_id: Uuid,
     id: Uuid,
 ) -> ApiResult<StatusCode> {
-    let done = sqlx::query(sql).bind(operator_id).bind(id).execute(pool).await;
+    let done = sqlx::query(sql).bind(operator_id).bind(id).execute(executor).await;
     match done {
         Ok(done) if done.rows_affected() == 0 => Err(not_found()),
         Ok(_) => Ok(StatusCode::NO_CONTENT),
@@ -127,16 +135,121 @@ async fn delete_row(
     }
 }
 
+async fn reject_if_in_case(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    trip_id: Uuid,
+) -> ApiResult<()> {
+    if cases::trip_is_locked(conn, operator_id, trip_id)
+        .await
+        .map_err(internal)?
+    {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "trip_in_case",
+            "Trip sedang ditangani Kasus, jadi belum bisa diubah",
+        ));
+    }
+    Ok(())
+}
+
 fn check(ok: bool, message: &str) -> ApiResult<()> {
     if ok { Ok(()) } else { Err(invalid_input(message)) }
 }
 
 const BAD_NAME: &str = "nama wajib diisi dan tidak boleh memuat karakter kontrol";
+const NAME_TOO_LONG: &str = "nama maksimal 120 karakter";
 
-fn name_ok(name: &str) -> bool {
-    !name.trim().is_empty() && !name.contains(char::is_control)
+fn validate_name(name: &str) -> Result<(), &'static str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || name.contains(char::is_control) {
+        Err(BAD_NAME)
+    } else if trimmed.chars().count() > MAX_NAME_CHARS {
+        Err(NAME_TOO_LONG)
+    } else {
+        Ok(())
+    }
 }
 
 fn check_name(name: &str) -> ApiResult<()> {
-    check(name_ok(name), BAD_NAME)
+    validate_name(name).map_err(invalid_input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        MAX_NAME_CHARS, MAX_RUPIAH, MAX_VOUCHER_VALUE_PCT, ParticipantInput, validate_name,
+    };
+    use crate::cash::{
+        self, CancellationPolicy, Participant, ParticipantChoice, TripOptionKind, VendorCost,
+    };
+
+    #[test]
+    fn name_validation_enforces_length_and_control_char_limits() {
+        let exact = "a".repeat(MAX_NAME_CHARS);
+        let padded = format!("  {exact}  ");
+        let too_long = "a".repeat(MAX_NAME_CHARS + 1);
+
+        assert!(validate_name(&exact).is_ok());
+        assert!(validate_name(&padded).is_ok());
+        assert!(validate_name("   ").is_err());
+        assert!(validate_name("KM\nWeh").is_err());
+        assert!(validate_name(&too_long).is_err());
+    }
+
+    #[test]
+    fn participant_validation_enforces_amount_paid_and_name_upper_bounds() {
+        let mut input = ParticipantInput {
+            name: "Rina Putri".into(),
+            whatsapp: "6281234567890".into(),
+            amount_paid: MAX_RUPIAH,
+            return_date: None,
+        };
+        assert!(input.validate().is_ok());
+
+        input.amount_paid = MAX_RUPIAH + 1;
+        assert!(input.validate().is_err());
+
+        input.amount_paid = i64::MAX;
+        assert!(input.validate().is_err());
+
+        input.amount_paid = 500_000;
+        input.name = "x".repeat(MAX_NAME_CHARS + 1);
+        assert!(input.validate().is_err());
+    }
+
+    #[test]
+    fn max_master_bounds_never_overflow_cash_simulation() {
+        let policy = CancellationPolicy {
+            weather_refund_pct: 100,
+            voucher_value_pct: MAX_VOUCHER_VALUE_PCT as u32,
+            cancel_default_choice: ParticipantChoice::Voucher,
+        };
+        let participants: Vec<Participant> = (0..100)
+            .map(|_| Participant {
+                amount_paid: MAX_RUPIAH,
+                return_date: None,
+            })
+            .collect();
+        let vendor_costs = [
+            VendorCost { amount: MAX_RUPIAH, refundable: true },
+            VendorCost { amount: MAX_RUPIAH, refundable: false },
+        ];
+
+        let reroute = cash::simulate_cash(
+            TripOptionKind::Reroute { extra_cost: MAX_RUPIAH },
+            &participants,
+            &vendor_costs,
+            &policy,
+        );
+        assert!(reroute.is_ok(), "reroute tidak boleh overflow: {reroute:?}");
+
+        let cancel = cash::simulate_cash(
+            TripOptionKind::Cancel,
+            &participants,
+            &vendor_costs,
+            &policy,
+        );
+        assert!(cancel.is_ok(), "cancel tidak boleh overflow: {cancel:?}");
+    }
 }

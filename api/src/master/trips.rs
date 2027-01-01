@@ -3,8 +3,11 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, types::Uuid};
 
-use super::{ApiResult, Created, Id, Input, check, check_name, delete_row, not_found, write_error};
-use crate::{AppState, api_error, cases, internal, session::SessionUser};
+use super::{
+    ApiResult, Created, Id, Input, MAX_RUPIAH, check, check_name, delete_row, not_found,
+    reject_if_in_case, write_error,
+};
+use crate::{AppState, internal, session::SessionUser};
 
 const UNKNOWN_ROUTE_OR_VESSEL: &str = "Rute atau Kapal tidak ditemukan";
 
@@ -49,6 +52,10 @@ impl TripInput {
         for cost in self.vendor_costs.iter().flatten() {
             check_name(&cost.name)?;
             check(cost.amount >= 0, "amount Biaya Vendor tidak boleh negatif")?;
+            check(
+                cost.amount <= MAX_RUPIAH,
+                "amount Biaya Vendor melewati batas maksimal",
+            )?;
         }
         Ok(())
     }
@@ -141,24 +148,6 @@ pub async fn create_trip(
     Ok((StatusCode::CREATED, trip))
 }
 
-async fn reject_if_in_case(
-    conn: &mut PgConnection,
-    operator_id: Uuid,
-    trip_id: Uuid,
-) -> ApiResult<()> {
-    if cases::trip_is_locked(conn, operator_id, trip_id)
-        .await
-        .map_err(internal)?
-    {
-        return Err(api_error(
-            StatusCode::CONFLICT,
-            "trip_in_case",
-            "Trip sedang ditangani Kasus, jadi belum bisa diubah",
-        ));
-    }
-    Ok(())
-}
-
 pub async fn update_trip(
     State(state): State<AppState>,
     user: SessionUser,
@@ -202,6 +191,10 @@ pub async fn delete_trip(
     user: SessionUser,
     Id(id): Id,
 ) -> ApiResult<StatusCode> {
+    let mut tx = state.pool.begin().await.map_err(internal)?;
+    reject_if_in_case(&mut tx, user.operator_id, id).await?;
     let sql = "DELETE FROM trips WHERE operator_id = $1 AND id = $2";
-    delete_row(&state.pool, sql, user.operator_id, id).await
+    let status = delete_row(&mut *tx, sql, user.operator_id, id).await?;
+    tx.commit().await.map_err(internal)?;
+    Ok(status)
 }

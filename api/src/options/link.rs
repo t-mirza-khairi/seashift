@@ -14,6 +14,7 @@ use sqlx::{PgConnection, PgPool, types::Uuid};
 use crate::{
     AppState, api_error,
     auth::token_hash,
+    cases::CaseStatus,
     cash::{self, CancellationPolicy, CashError, ParticipantChoice, TripOptionKind},
     internal, invalid_input,
     reschedule::{format_wib, wib_date},
@@ -26,6 +27,7 @@ const DEFAULT_TEMPLATE: &str =
 pub enum OptionLinkError {
     NotFound,
     DeadlinePassed,
+    LinkSuperseded,
     ChoiceNotAllowed,
     RefundPaid,
     /// Data tersimpan yang seharusnya tidak mungkin; dilaporkan sebagai error server.
@@ -192,13 +194,17 @@ struct LinkRow {
     expires_at: DateTime<Utc>,
     choice: Option<ParticipantChoice>,
     is_default: bool,
+    trip_active: bool,
+    case_status: CaseStatus,
 }
 
 pub async fn view(pool: &PgPool, token: &str) -> Result<Value, OptionLinkError> {
     let row: LinkRow = sqlx::query_as(
         "SELECT p.name, o.kind, o.new_departure_at, l.allowed_choices, l.refund_amount,
-                l.voucher_amount, l.expires_at, l.choice, l.is_default
+                l.voucher_amount, l.expires_at, l.choice, l.is_default,
+                ct.active AS trip_active, c.status AS case_status
          FROM option_links l
+         JOIN cases c ON c.operator_id = l.operator_id AND c.id = l.case_id
          JOIN participants p ON p.operator_id = l.operator_id AND p.id = l.participant_id
          JOIN case_trips ct ON ct.operator_id = l.operator_id AND ct.case_id = l.case_id AND ct.trip_id = p.trip_id
          JOIN trip_options o ON o.operator_id = ct.operator_id AND o.id = ct.decision_option_id
@@ -208,6 +214,16 @@ pub async fn view(pool: &PgPool, token: &str) -> Result<Value, OptionLinkError> 
     .fetch_optional(pool)
     .await?
     .ok_or(OptionLinkError::NotFound)?;
+    // Kasus `done` tetap boleh dilihat agar Peserta bisa membaca hasil akhir/Pilihan Bawaan,
+    // tetapi tautan dari Trip yang sudah pindah Kasus (`active = false`) langsung 410 Gone.
+    if !row.trip_active
+        || !matches!(
+            row.case_status,
+            CaseStatus::AwaitingResponses | CaseStatus::Done
+        )
+    {
+        return Err(OptionLinkError::LinkSuperseded);
+    }
     Ok(json!({
         "first_name": first_name(&row.name),
         "decision": {"kind": row.kind, "new_departure_at": row.new_departure_at},
@@ -234,7 +250,7 @@ struct LockedLink {
     is_default: bool,
 }
 
-/// Baris tautan dikunci, jadi dua klik bersamaan diproses satu per satu.
+/// Baris Kasus, `case_trips`, dan tautan dikunci berurutan agar klik bersamaan dan perpindahan Kasus tidak balapan.
 pub async fn choose(
     pool: &PgPool,
     token: &str,
@@ -243,6 +259,36 @@ pub async fn choose(
 ) -> Result<(), OptionLinkError> {
     let hash = token_hash(token);
     let mut tx = pool.begin().await?;
+    let (operator_id, case_id, trip_id): (Uuid, Uuid, Uuid) = sqlx::query_as(
+        "SELECT l.operator_id, l.case_id, p.trip_id
+         FROM option_links l
+         JOIN participants p ON p.operator_id = l.operator_id AND p.id = l.participant_id
+         WHERE l.token_hash = $1",
+    )
+    .bind(&hash)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(OptionLinkError::NotFound)?;
+    // Urutan kunci `cases` -> `case_trips` -> `option_links` selaras dengan `open_case` dan `close_case`.
+    let (case_status, trip_active): (CaseStatus, bool) = sqlx::query_as(
+        "SELECT c.status, ct.active
+         FROM cases c
+         JOIN case_trips ct ON ct.operator_id = c.operator_id AND ct.case_id = c.id
+         WHERE c.operator_id = $1 AND c.id = $2 AND ct.trip_id = $3
+         FOR SHARE OF c, ct",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .bind(trip_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(OptionLinkError::NotFound)?;
+    if !trip_active {
+        return Err(OptionLinkError::LinkSuperseded);
+    }
+    if case_status != CaseStatus::AwaitingResponses {
+        return Err(OptionLinkError::DeadlinePassed);
+    }
     let link: LockedLink = sqlx::query_as(
         "SELECT operator_id, case_id, participant_id, allowed_choices, refund_amount,
                 voucher_amount, voucher_valid_until, expires_at, default_choice, is_default
@@ -379,6 +425,11 @@ impl IntoResponse for OptionLinkError {
                 StatusCode::GONE,
                 "deadline_passed",
                 "Tenggat Jawaban sudah lewat",
+            ),
+            Self::LinkSuperseded => api_error(
+                StatusCode::GONE,
+                "link_superseded",
+                "Tautan Opsi sudah tidak berlaku karena Trip dipindahkan ke Kasus baru",
             ),
             Self::ChoiceNotAllowed => api_error(
                 StatusCode::UNPROCESSABLE_ENTITY,

@@ -13,7 +13,11 @@ use csv::StringRecord;
 use serde::Serialize;
 use sqlx::{PgConnection, types::Uuid};
 
-use crate::{AppState, internal, invalid_input, master::{self, ParticipantInput}, session::SessionUser};
+use crate::{
+    AppState, cases, internal, invalid_input,
+    master::{self, ParticipantInput},
+    session::SessionUser,
+};
 
 const TRIP_COLUMNS: &[&str] = &["route", "vessel", "departure_at"];
 const PARTICIPANT_COLUMNS: &[&str] =
@@ -145,6 +149,9 @@ async fn import_participant(
     .fetch_all(&mut *conn)
     .await?;
     let trip_id = only_match(&trips, "Trip")?;
+    if cases::trip_is_locked(conn, operator_id, trip_id).await? {
+        return Err("Trip sedang ditangani Kasus, jadi belum bisa diubah".to_string().into());
+    }
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM participants
          WHERE operator_id = $1 AND trip_id = $2 AND name = $3 AND whatsapp = $4)",

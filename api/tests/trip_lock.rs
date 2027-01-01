@@ -248,3 +248,144 @@ async fn set_status(conn: &mut PgConnection, case_id: Uuid, status: &str) {
         .await
         .unwrap();
 }
+
+fn participant_body(name: &str, amount_paid: i64) -> Value {
+    json!({
+        "name": name,
+        "whatsapp": "6281234567890",
+        "amount_paid": amount_paid,
+        "return_date": "2027-01-12",
+    })
+}
+
+#[sqlx::test]
+async fn participant_mutations_and_trip_delete_are_locked_in_active_case(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let weh = fixture(&pool, "budi@weh.id", "Weh Dive").await;
+    let rubiah = fixture(&pool, "sari@rubiah.id", "Rubiah Trip").await;
+    let participants_path = format!("{}/participants", weh.path);
+    let saved = create(
+        &pool,
+        &weh.cookie,
+        &participants_path,
+        participant_body("Ani", 500_000),
+    )
+    .await;
+    let participant_path = format!("/api/participants/{}", saved["id"].as_str().unwrap());
+
+    let mut conn = pool.acquire().await.unwrap();
+    let case_id = weh.open_case(&mut conn, "draft").await;
+
+    for status in [
+        "draft",
+        "submitted",
+        "rejected",
+        "approved",
+        "awaiting_responses",
+    ] {
+        set_status(&mut conn, case_id, status).await;
+        let add = call(
+            &pool,
+            "POST",
+            &participants_path,
+            &weh.cookie,
+            participant_body("Budi", 750_000),
+        )
+        .await;
+        assert_locked(&add, &format!("POST participant {status}"));
+
+        let edit = call(
+            &pool,
+            "PUT",
+            &participant_path,
+            &weh.cookie,
+            participant_body("Ani Baru", 900_000),
+        )
+        .await;
+        assert_locked(&edit, &format!("PUT participant {status}"));
+
+        let del_participant = call(
+            &pool,
+            "DELETE",
+            &participant_path,
+            &weh.cookie,
+            Value::Null,
+        )
+        .await;
+        assert_locked(&del_participant, &format!("DELETE participant {status}"));
+
+        let del_trip = call(&pool, "DELETE", &weh.path, &weh.cookie, Value::Null).await;
+        assert_locked(&del_trip, &format!("DELETE trip {status}"));
+    }
+
+    // Operator lain tetap mendapat 404, bukan 409, untuk Trip dan Peserta yang terkunci.
+    for (method, path, body) in [
+        ("POST", participants_path.as_str(), participant_body("Cici", 500_000)),
+        ("PUT", participant_path.as_str(), participant_body("Cici", 500_000)),
+        ("DELETE", participant_path.as_str(), Value::Null),
+        ("DELETE", weh.path.as_str(), Value::Null),
+    ] {
+        let res = call(&pool, method, path, &rubiah.cookie, body).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{method} {path}: {}", res.body);
+    }
+
+    // Setelah Kasus selesai (`done`), mutasi Peserta kembali diizinkan.
+    set_status(&mut conn, case_id, "done").await;
+    let added = call(
+        &pool,
+        "POST",
+        &participants_path,
+        &weh.cookie,
+        participant_body("Budi", 750_000),
+    )
+    .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
+    let edited = call(
+        &pool,
+        "PUT",
+        &participant_path,
+        &weh.cookie,
+        participant_body("Ani Baru", 900_000),
+    )
+    .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+    let removed = call(
+        &pool,
+        "DELETE",
+        &participant_path,
+        &weh.cookie,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.body);
+}
+
+#[sqlx::test]
+async fn participant_create_waits_for_a_case_that_is_being_opened(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let weh = fixture(&pool, "budi@weh.id", "Weh Dive").await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
+        .bind(weh.operator_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    weh.open_case(&mut tx, "draft").await;
+
+    let path = format!("{}/participants", weh.path);
+    let cookie = weh.cookie.clone();
+    let pool_clone = pool.clone();
+    let create_req = tokio::spawn(async move {
+        call(
+            &pool_clone,
+            "POST",
+            &path,
+            &cookie,
+            participant_body("Dina", 500_000),
+        )
+        .await
+    });
+    assert_waiting(&create_req).await;
+    tx.commit().await.unwrap();
+    assert_locked(&create_req.await.unwrap(), "Kasus baru dibuka saat tambah Peserta");
+}

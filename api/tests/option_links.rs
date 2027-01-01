@@ -336,3 +336,117 @@ async fn links_do_not_leak_between_operators(pool: PgPool) {
             .unwrap();
     assert!(!raw_token_stored);
 }
+
+#[sqlx::test]
+async fn superseded_link_returns_410_and_creates_no_duplicate_records(pool: PgPool) {
+    let (owner, old_case_id) = approved_case(&pool, "owner@superseded.id", "Sabang Lama").await;
+    let old_token = token_of(&pool, old_case_id, "Rina Putri").await;
+
+    let (operator_id, trip_id): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT operator_id, trip_id FROM case_trips WHERE case_id = $1 AND active",
+    )
+    .bind(old_case_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // Trip yang ditunda pindah ke Kasus baru saat ada Pemicu lanjutan.
+    sqlx::query(
+        "UPDATE case_trips SET active = false WHERE operator_id = $1 AND case_id = $2 AND trip_id = $3",
+    )
+    .bind(operator_id)
+    .bind(old_case_id)
+    .bind(trip_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let new_trigger_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO triggers (operator_id, kind) VALUES ($1, 'storm_simulation') RETURNING id",
+    )
+    .bind(operator_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let new_case_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO cases (operator_id, trigger_id, status) VALUES ($1, $2, 'draft') RETURNING id",
+    )
+    .bind(operator_id)
+    .bind(new_trigger_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO case_trips (case_id, trip_id, operator_id, active) VALUES ($1, $2, $3, true)")
+        .bind(new_case_id)
+        .bind(trip_id)
+        .bind(operator_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cancel_option_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO trip_options (operator_id, case_id, trip_id, kind, cash_simulation, summary)
+         VALUES ($1, $2, $3, 'cancel', '{}', 'Batal karena badai lanjutan') RETURNING id",
+    )
+    .bind(operator_id)
+    .bind(new_case_id)
+    .bind(trip_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let approve_res = call(
+        &pool,
+        "POST",
+        &format!("/api/cases/{new_case_id}/approve"),
+        &owner,
+        json!({
+            "decisions": [{"trip_id": trip_id, "trip_option_id": cancel_option_id}],
+            "response_deadline": "2099-01-15T00:00:00+07:00",
+        }),
+    )
+    .await;
+    assert_eq!(approve_res.status, StatusCode::OK, "{}", approve_res.body);
+
+    // Tautan Opsi dari Kasus lama harus 410 Gone saat dilihat maupun dipilih, tanpa membuat catatan uang.
+    let old_view = call(&pool, "GET", &format!("/api/opsi/{old_token}"), "", Value::Null).await;
+    assert_eq!(old_view.status, StatusCode::GONE, "{}", old_view.body);
+    assert_eq!(old_view.body["error"]["code"], "link_superseded");
+
+    for attempt in ["refund", "voucher"] {
+        let old_choose = choose(&pool, &old_token, attempt).await;
+        assert_eq!(old_choose.status, StatusCode::GONE, "{attempt}: {}", old_choose.body);
+        assert_eq!(old_choose.body["error"]["code"], "link_superseded");
+    }
+    assert!(list(&pool, &owner, "/api/refund-obligations").await.is_empty());
+    assert!(list(&pool, &owner, "/api/vouchers").await.is_empty());
+
+    // Tautan Opsi dari Kasus baru tetap bekerja dan menghasilkan tepat satu Kewajiban Refund.
+    let new_token = token_of(&pool, new_case_id, "Rina Putri").await;
+    let new_view = call(&pool, "GET", &format!("/api/opsi/{new_token}"), "", Value::Null).await;
+    assert_eq!(new_view.status, StatusCode::OK, "{}", new_view.body);
+    assert_eq!(choose(&pool, &new_token, "refund").await.status, StatusCode::OK);
+
+    let refunds = list(&pool, &owner, "/api/refund-obligations").await;
+    assert_eq!(refunds.len(), 1);
+    assert_eq!(refunds[0]["case_id"], new_case_id.to_string());
+    assert!(list(&pool, &owner, "/api/vouchers").await.is_empty());
+}
+
+#[sqlx::test]
+async fn choose_rejects_closed_case_even_before_expires_at(pool: PgPool) {
+    let (owner, case_id) = approved_case(&pool, "owner@closed.id", "Sabang Tutup").await;
+    let token = token_of(&pool, case_id, "Rina Putri").await;
+
+    sqlx::query("UPDATE cases SET status = 'done' WHERE id = $1")
+        .bind(case_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let res = choose(&pool, &token, "refund").await;
+    assert_eq!(res.status, StatusCode::GONE, "{}", res.body);
+    assert!(list(&pool, &owner, "/api/refund-obligations").await.is_empty());
+
+    let view = call(&pool, "GET", &format!("/api/opsi/{token}"), "", Value::Null).await;
+    assert_eq!(view.status, StatusCode::OK, "{}", view.body);
+}
