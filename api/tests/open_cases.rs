@@ -6,11 +6,11 @@ use seashift::cases::{
     CaseStatus, SnapshotCases, open_case_for_simulation, open_cases_for_snapshot,
 };
 use seashift::clock::FakeClock;
-use seashift::llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall};
-use seashift::runner::CaseRunner;
+use seashift::agent::llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall};
+use seashift::agent::runner::CaseRunner;
 use seashift::session::SessionUser;
 use seashift::tenant::Role;
-use seashift::trace::TraceHub;
+use seashift::agent::trace::TraceHub;
 use seashift::weather::{FixtureSource, Warning, poll};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};

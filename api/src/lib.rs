@@ -9,19 +9,15 @@ pub mod deadline;
 pub mod followup;
 pub mod google_auth;
 pub mod import;
-pub mod llm;
 pub mod master;
 pub mod notice;
 pub mod option_link;
 pub mod profile;
 pub mod reschedule;
-pub mod runner;
 pub mod seed;
 pub mod session;
 pub mod storage;
 pub mod tenant;
-pub mod tools;
-pub mod trace;
 pub mod triggers;
 pub mod trip_data;
 pub mod weather;
@@ -42,10 +38,10 @@ use sqlx::PgPool;
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
-    pub trace_hub: trace::TraceHub,
+    pub trace_hub: agent::trace::TraceHub,
     pub google_oauth: Option<google_auth::GoogleOAuthConfig>,
     pub clock: Arc<dyn clock::Clock>,
-    pub runner: runner::CaseRunner,
+    pub runner: agent::runner::CaseRunner,
     pub notice_store: Option<Arc<dyn ObjectStore>>,
 }
 
@@ -71,16 +67,16 @@ pub(crate) fn internal(error: impl std::fmt::Display) -> Response {
 }
 
 pub fn app(pool: PgPool) -> Router {
-    app_with_hub(pool, trace::TraceHub::new())
+    app_with_hub(pool, agent::trace::TraceHub::new())
 }
 
-pub fn app_with_hub(pool: PgPool, trace_hub: trace::TraceHub) -> Router {
+pub fn app_with_hub(pool: PgPool, trace_hub: agent::trace::TraceHub) -> Router {
     app_with_clock(pool, trace_hub, Arc::new(clock::SystemClock))
 }
 
 pub fn app_with_clock(
     pool: PgPool,
-    trace_hub: trace::TraceHub,
+    trace_hub: agent::trace::TraceHub,
     clock: Arc<dyn clock::Clock>,
 ) -> Router {
     build_app(
@@ -97,7 +93,7 @@ pub fn app_with_google_oauth(
 ) -> Router {
     build_app(
         pool,
-        trace::TraceHub::new(),
+        agent::trace::TraceHub::new(),
         google_oauth,
         Arc::new(clock::SystemClock),
     )
@@ -105,11 +101,11 @@ pub fn app_with_google_oauth(
 
 fn build_app(
     pool: PgPool,
-    trace_hub: trace::TraceHub,
+    trace_hub: agent::trace::TraceHub,
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
     clock: Arc<dyn clock::Clock>,
 ) -> Router {
-    let runner = runner::CaseRunner::with_clock(
+    let runner = agent::runner::CaseRunner::with_clock(
         pool.clone(),
         None,
         trace_hub.clone(),
@@ -120,9 +116,9 @@ fn build_app(
 
 pub fn app_with_services(
     pool: PgPool,
-    trace_hub: trace::TraceHub,
+    trace_hub: agent::trace::TraceHub,
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
-    runner: runner::CaseRunner,
+    runner: agent::runner::CaseRunner,
     notice_store: Option<Arc<dyn ObjectStore>>,
 ) -> Router {
     build_app_with_services(
@@ -137,10 +133,10 @@ pub fn app_with_services(
 
 fn build_app_with_services(
     pool: PgPool,
-    trace_hub: trace::TraceHub,
+    trace_hub: agent::trace::TraceHub,
     google_oauth: Option<google_auth::GoogleOAuthConfig>,
     clock: Arc<dyn clock::Clock>,
-    runner: runner::CaseRunner,
+    runner: agent::runner::CaseRunner,
     notice_store: Option<Arc<dyn ObjectStore>>,
 ) -> Router {
     let state = AppState {
@@ -242,7 +238,7 @@ fn build_app_with_services(
             "/api/opsi/{token}/choice",
             put(option_link::choose_option),
         )
-        .route("/api/cases/{id}/events", get(trace::case_events))
+        .route("/api/cases/{id}/events", get(agent::trace::case_events))
         .with_state(state)
         .layer(session::layer(pool))
 }

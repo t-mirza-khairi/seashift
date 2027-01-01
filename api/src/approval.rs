@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, types::Uuid};
 
 use crate::{
-    AppState, api_error,
+    AppState,
+    agent::trace::CaseStatusEvent,
+    api_error,
     cases::{
         CaseStatus,
         lifecycle::{self, ApprovalDetails, TransitionError},
@@ -25,7 +27,6 @@ use crate::{
     reschedule::format_wib,
     session::SessionUser,
     tenant::Role,
-    trace::CaseStatusEvent,
 };
 
 const MAX_TEXT_CHARS: usize = 1000;

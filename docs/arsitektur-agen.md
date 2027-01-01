@@ -1,6 +1,6 @@
 # Arsitektur Agen AI dan Tool Calling Seashift
 
-Dokumen ini menjelaskan cara kerja mesin agen di `api/src/agent.rs`, alur *tool calling*, isolasi `Operator`, penyimpanan sesi tahan restart, dan pengaman menuju `NeedsManualHandling`.
+Dokumen ini menjelaskan cara kerja mesin agen di `api/src/agent/mod.rs`, alur *tool calling*, isolasi `Operator`, penyimpanan sesi tahan restart, dan pengaman menuju `NeedsManualHandling`.
 
 ## 1. Arsitektur Komponen
 
@@ -8,7 +8,7 @@ Dokumen ini menjelaskan cara kerja mesin agen di `api/src/agent.rs`, alur *tool 
 flowchart LR
     Trigger["Pemicu: BMKG / Maklumat / Simulasi Badai"] --> Runner["run_agent (operator_id, case_id)"]
 
-    subgraph Loop["Mesin Agen (api/src/agent.rs)"]
+    subgraph Loop["Mesin Agen (api/src/agent/mod.rs)"]
         Runner --> Prompt["Sisipkan SYSTEM_PROMPT + riwayat"]
         Prompt --> LlmTrait["trait LlmClient"]
         LlmTrait --> Validator["validate_tool_args"]

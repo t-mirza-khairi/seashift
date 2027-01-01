@@ -4,7 +4,7 @@ mod common;
 use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use object_store::{ObjectStore, ObjectStoreExt, memory::InMemory, path::Path};
-use seashift::llm::{LlmMessage, LlmResponse, ScriptedLlm};
+use seashift::agent::llm::{LlmMessage, LlmResponse, ScriptedLlm};
 use seashift::notice::{
     Confidence, ConfirmNoticeError, NoticeCorrection, confirm_notice, parse_notice_response,
     read_and_save_notice, read_notice,

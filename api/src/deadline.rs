@@ -8,10 +8,10 @@ use sqlx::{PgPool, types::Uuid};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{
+    agent::trace::{CaseStatusEvent, TraceHub},
     cases::{CaseStatus, lifecycle},
     clock::Clock,
     option_link::{self, OptionLinkError},
-    trace::{CaseStatusEvent, TraceHub},
 };
 
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(60);

@@ -63,9 +63,9 @@ async fn serve() {
     }
 
     // Hub yang sama dipakai agen, worker tenggat, dan server agar semua event sampai ke browser.
-    let trace_hub = seashift::trace::TraceHub::new();
-    let llm = match seashift::llm::DeepSeekClient::from_env() {
-        Some(client) => Some(seashift::llm::SharedLlm::new(client)),
+    let trace_hub = seashift::agent::trace::TraceHub::new();
+    let llm = match seashift::agent::llm::DeepSeekClient::from_env() {
+        Some(client) => Some(seashift::agent::llm::SharedLlm::new(client)),
         None => {
             eprintln!("peringatan: LLM_API_KEY belum diisi; agen AI tidak berjalan otomatis");
             None
@@ -78,7 +78,7 @@ async fn serve() {
             None
         }
     };
-    let runner = seashift::runner::CaseRunner::new(pool.clone(), llm, trace_hub.clone());
+    let runner = seashift::agent::runner::CaseRunner::new(pool.clone(), llm, trace_hub.clone());
     match runner.resume_interrupted().await {
         Ok(0) => {}
         Ok(n) => println!("melanjutkan {n} Kasus yang terputus"),

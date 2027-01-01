@@ -14,11 +14,13 @@ use std::collections::HashSet;
 
 use crate::{
     AppState, affected,
-    agent::ToolOutput,
+    agent::{
+        ToolOutput,
+        llm::{LlmClient, LlmMessage},
+    },
     api_error,
     cases::{self, OpenCaseError, OpenedCase},
     internal, invalid_input,
-    llm::{LlmClient, LlmMessage},
     session::SessionUser,
     storage,
 };
@@ -359,7 +361,7 @@ pub struct ReadNoticeArgs {
 }
 
 pub(crate) fn read_notice_schema() -> Value {
-    crate::tools::tool_def(
+    crate::agent::tools::tool_def(
         "read_notice",
         "Baca hasil ekstraksi Maklumat Pelayaran.",
         serde_json::json!({
@@ -372,7 +374,7 @@ pub(crate) fn read_notice_schema() -> Value {
 
 pub fn parse_read_notice(args: &Value) -> Result<ReadNoticeArgs, String> {
     Ok(ReadNoticeArgs {
-        notice_id: crate::tools::req_uuid(args, "notice_id")?,
+        notice_id: crate::agent::tools::req_uuid(args, "notice_id")?,
     })
 }
 
