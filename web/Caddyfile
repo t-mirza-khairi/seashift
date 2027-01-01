@@ -1,5 +1,9 @@
-:80 {
+{$SITE_ADDRESS::80} {
 	encode zstd gzip
+
+	# RFC 6797: HSTS hanya dikirim lewat koneksi HTTPS/TLS, bukan HTTP polos.
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
 	header {
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"

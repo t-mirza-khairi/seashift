@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::{
     extract::FromRequestParts,
     http::{StatusCode, request::Parts},
@@ -5,7 +7,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, types::Uuid};
-use tower_sessions::{Session, SessionManagerLayer, cookie::SameSite};
+use tokio::time::{MissedTickBehavior, interval};
+use tower_sessions::{ExpiredDeletion, Session, SessionManagerLayer, cookie::SameSite};
 use tower_sessions_sqlx_store::PostgresStore;
 
 use crate::{
@@ -15,6 +18,7 @@ use crate::{
 
 pub const SESSION_COOKIE: &str = "session";
 pub const SESSION_USER_KEY: &str = "user";
+pub const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionUser {
@@ -41,6 +45,24 @@ pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         .migrate()
         .await
         .map_err(|e| sqlx::Error::Protocol(format!("gagal migrasi tabel sesi: {e}")))
+}
+
+pub async fn delete_expired(pool: &PgPool) -> Result<(), sqlx::Error> {
+    PostgresStore::new(pool.clone())
+        .delete_expired()
+        .await
+        .map_err(|e| sqlx::Error::Protocol(format!("gagal menghapus sesi kedaluwarsa: {e}")))
+}
+
+pub async fn run_cleanup(pool: PgPool, period: Duration) {
+    let mut ticker = interval(period);
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        ticker.tick().await;
+        if let Err(e) = delete_expired(&pool).await {
+            eprintln!("pembersihan sesi gagal: {e}");
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for SessionUser {

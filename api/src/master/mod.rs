@@ -48,7 +48,7 @@ pub const MAX_RUPIAH: i64 = 1_000_000_000;
 type ApiResult<T> = Result<T, Response>;
 type Created<T> = (StatusCode, Json<T>);
 
-/// Body JSON yang kegagalannya dilaporkan dalam format error API, lengkap dengan field-nya.
+/// Body JSON yang kegagalannya dilaporkan dengan pesan generik agar detail parser internal tidak bocor.
 pub struct Input<T>(T);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Input<T> {
@@ -57,7 +57,7 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for Input<T> {
     async fn from_request(req: Request, state: &S) -> ApiResult<Self> {
         match Json::from_request(req, state).await {
             Ok(Json(input)) => Ok(Self(input)),
-            Err(e) => Err(invalid_input(&format!("isi request tidak valid: {}", e.body_text()))),
+            Err(_) => Err(invalid_input("isi request tidak valid")),
         }
     }
 }
