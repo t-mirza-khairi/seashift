@@ -7,7 +7,6 @@ pub mod cash;
 pub mod clock;
 pub mod deadline;
 pub mod followup;
-pub mod google_auth;
 pub mod import;
 pub mod master;
 pub mod notice;
@@ -39,7 +38,7 @@ use sqlx::PgPool;
 pub struct AppState {
     pub pool: PgPool,
     pub trace_hub: agent::trace::TraceHub,
-    pub google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    pub google_oauth: Option<auth::google::GoogleOAuthConfig>,
     pub clock: Arc<dyn clock::Clock>,
     pub runner: agent::runner::CaseRunner,
     pub notice_store: Option<Arc<dyn ObjectStore>>,
@@ -82,14 +81,14 @@ pub fn app_with_clock(
     build_app(
         pool,
         trace_hub,
-        google_auth::GoogleOAuthConfig::from_env(),
+        auth::google::GoogleOAuthConfig::from_env(),
         clock,
     )
 }
 
 pub fn app_with_google_oauth(
     pool: PgPool,
-    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    google_oauth: Option<auth::google::GoogleOAuthConfig>,
 ) -> Router {
     build_app(
         pool,
@@ -102,7 +101,7 @@ pub fn app_with_google_oauth(
 fn build_app(
     pool: PgPool,
     trace_hub: agent::trace::TraceHub,
-    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    google_oauth: Option<auth::google::GoogleOAuthConfig>,
     clock: Arc<dyn clock::Clock>,
 ) -> Router {
     let runner = agent::runner::CaseRunner::with_clock(
@@ -117,7 +116,7 @@ fn build_app(
 pub fn app_with_services(
     pool: PgPool,
     trace_hub: agent::trace::TraceHub,
-    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    google_oauth: Option<auth::google::GoogleOAuthConfig>,
     runner: agent::runner::CaseRunner,
     notice_store: Option<Arc<dyn ObjectStore>>,
 ) -> Router {
@@ -134,7 +133,7 @@ pub fn app_with_services(
 fn build_app_with_services(
     pool: PgPool,
     trace_hub: agent::trace::TraceHub,
-    google_oauth: Option<google_auth::GoogleOAuthConfig>,
+    google_oauth: Option<auth::google::GoogleOAuthConfig>,
     clock: Arc<dyn clock::Clock>,
     runner: agent::runner::CaseRunner,
     notice_store: Option<Arc<dyn ObjectStore>>,
@@ -155,8 +154,8 @@ fn build_app_with_services(
         .route("/api/auth/join", post(auth::join))
         .route("/api/auth/demo-login", post(auth::demo_login))
         .route("/api/auth/demo-switch", post(auth::demo_switch))
-        .route("/api/auth/google", get(google_auth::start))
-        .route("/api/auth/google/callback", get(google_auth::callback))
+        .route("/api/auth/google", get(auth::google::start))
+        .route("/api/auth/google/callback", get(auth::google::callback))
         .route("/api/invitations", post(auth::invite))
         .route("/api/me", get(auth::me).patch(profile::update_display_name))
         .route("/api/me/email", put(profile::update_email))
