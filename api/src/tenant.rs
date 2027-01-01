@@ -51,11 +51,21 @@ Result<Option<User>, sqlx::Error> {
         Ok(result.rows_affected() == 1)
     }
 
+    /// `None` jika pengguna sudah tidak ada di Operator ini.
+    pub async fn session_version(&self, user_id: Uuid) -> Result<Option<i32>, sqlx::Error> {
+        sqlx::query_scalar("SELECT session_version FROM users WHERE operator_id = $1 AND id = $2")
+            .bind(self.operator_id).bind(user_id).fetch_optional(&self.pool).await
+    }
+
+    /// Mengganti email sekaligus mencabut semua sesi; hasilnya versi sesi yang baru.
+    /// `None` berarti sesi pemanggil sudah lebih dulu dicabut atau penggunanya tidak ada.
     /// Email milik akun lain ditolak constraint UNIQUE dan diteruskan sebagai error.
-    pub async fn set_email(&self, user_id: Uuid, email: &str) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("UPDATE users SET email = lower($3) WHERE operator_id = $1 AND id = $2")
-            .bind(self.operator_id).bind(user_id).bind(email).execute(&self.pool).await?;
-        Ok(result.rows_affected() == 1)
+    pub async fn set_email(&self, user_id: Uuid, session_version: i32, email: &str) -> Result<Option<i32>, sqlx::Error> {
+        sqlx::query_scalar(
+            "UPDATE users SET email = lower($4), session_version = session_version + 1
+            WHERE operator_id = $1 AND id = $2 AND session_version = $3 RETURNING session_version",
+        ).bind(self.operator_id).bind(user_id).bind(session_version).bind(email)
+            .fetch_optional(&self.pool).await
     }
 
     /// `None` jika pengguna tidak ada di Operator ini atau hanya masuk lewat Google.
@@ -66,10 +76,13 @@ Result<Option<User>, sqlx::Error> {
         Ok(found.flatten())
     }
 
-    pub async fn set_password_hash(&self, user_id: Uuid, password_hash: &str) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("UPDATE users SET password_hash = $3 WHERE operator_id = $1 AND id = $2")
-            .bind(self.operator_id).bind(user_id).bind(password_hash).execute(&self.pool).await?;
-        Ok(result.rows_affected() == 1)
+    /// Mengganti kata sandi sekaligus mencabut semua sesi; hasilnya sama seperti `set_email`.
+    pub async fn set_password_hash(&self, user_id: Uuid, session_version: i32, password_hash: &str) -> Result<Option<i32>, sqlx::Error> {
+        sqlx::query_scalar(
+            "UPDATE users SET password_hash = $4, session_version = session_version + 1
+            WHERE operator_id = $1 AND id = $2 AND session_version = $3 RETURNING session_version",
+        ).bind(self.operator_id).bind(user_id).bind(session_version).bind(password_hash)
+            .fetch_optional(&self.pool).await
     }
 
     pub async fn rename_operator(&self, name: &str) -> Result<(), sqlx::Error> {

@@ -1,8 +1,9 @@
+#[allow(dead_code)]
 mod common;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
-use common::{call, invite, join, register};
+use common::{call, register};
 use seashift::{
     agent::{
         RunOutcome,
@@ -217,8 +218,14 @@ async fn nightly_reset_only_touches_demo_operator(pool: PgPool) {
     // Kedua Operator punya Kasus dan perubahan data; demo juga punya Admin Ops tambahan.
     run_storm(&pool, demo.cookie()).await;
     let sabang_case = run_storm(&pool, sabang.cookie()).await;
-    let token = invite(&pool, demo.cookie()).await;
-    assert_eq!(join(&pool, &token, "juri@lain.id").await.status, StatusCode::CREATED);
+    sqlx::query(
+        "INSERT INTO users (operator_id, email, password_hash, role)
+         VALUES ($1, 'juri@lain.id', 'tidak-dipakai', 'admin_ops')",
+    )
+    .bind(DEMO.id)
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query("UPDATE trips SET status = 'cancelled'").execute(&pool).await.unwrap();
     let sabang_before = contents(&pool, SABANG[0].id).await;
 

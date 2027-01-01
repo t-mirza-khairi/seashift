@@ -25,5 +25,12 @@ csv = "1"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
 
+# Tanpa optimasi, Argon2 terlalu lambat di build debug sehingga test paralel terkena batas tunggu 429.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 strip = true

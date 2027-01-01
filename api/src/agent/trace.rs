@@ -22,7 +22,7 @@ use tokio::sync::{
 };
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::{AppState, api_error, cases::CaseStatus, session::SessionUser};
+use crate::{AppState, api_error, cases::CaseStatus, internal, session::SessionUser};
 
 const MAX_REASON_CHARS: usize = 240;
 const CHANNEL_CAPACITY: usize = 64;
@@ -232,11 +232,26 @@ pub async fn case_events(
         );
     };
 
-    // shortcut: tabel cases belum ada di dev, tambahkan cek kepemilikan case_id (404) setelah migrasi cases masuk
     let key = CaseKey {
         operator_id: user.operator_id,
         case_id,
     };
+    // Sebelum subscribe, supaya ID asing tidak sempat membuat channel dan koneksi yang menggantung.
+    let owned: Result<bool, sqlx::Error> = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM cases WHERE operator_id = $1 AND id = $2)",
+    )
+    .bind(key.operator_id)
+    .bind(key.case_id)
+    .fetch_one(&state.pool)
+    .await;
+    match owned {
+        Ok(true) => {}
+        Ok(false) => {
+            return api_error(StatusCode::NOT_FOUND, "not_found", "Kasus tidak ditemukan");
+        }
+        Err(e) => return internal(e),
+    }
+
     let after_seq = parse_last_event_id(&headers);
     let mut live_rx = state.trace_hub.subscribe(key.operator_id, key.case_id);
 

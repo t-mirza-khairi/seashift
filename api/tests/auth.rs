@@ -66,7 +66,8 @@ async fn login_cookie_opens_sse_and_logout_ends_the_session(pool: PgPool) {
     let cookie = res.cookie();
 
     // SSE tidak pernah selesai, jadi cukup periksa statusnya tanpa membaca body.
-    let sse = Request::get("/api/cases/00000000-0000-0000-0000-000000000000/events")
+    let case = common::seed_case(&pool, "budi@weh.id").await;
+    let sse = Request::get(format!("/api/cases/{}/events", case.case_id))
         .header(header::COOKIE, cookie)
         .body(Body::empty())
         .unwrap();
@@ -148,6 +149,29 @@ async fn only_owner_can_invite(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn demo_operators_cannot_invite(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    for seed in [&seashift::seed::DEMO, &seashift::seed::DEMO_SERIBU] {
+        seashift::seed::reset_operator(&pool, seed, "rahasia123", chrono::Utc::now())
+            .await
+            .unwrap();
+        let owner = login(&pool, seed.owner_email, "rahasia123").await;
+
+        let res = call(&pool, "POST", "/api/invitations", owner.cookie(), Value::Null).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        assert_eq!(res.body["error"]["code"], "demo_readonly");
+
+        let token: Option<String> =
+            sqlx::query_scalar("SELECT invite_token_hash FROM operators WHERE id = $1")
+                .bind(seed.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(token, None);
+    }
+}
+
+#[sqlx::test]
 async fn demo_operator_can_switch_between_owner_and_admin_ops(pool: PgPool) {
     seashift::session::migrate(&pool).await.unwrap();
     seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", chrono::Utc::now())
@@ -197,7 +221,8 @@ async fn demo_operator_can_switch_between_owner_and_admin_ops(pool: PgPool) {
         Value::Null,
     )
     .await;
-    assert_eq!(allowed.status, StatusCode::CREATED);
+    // Admin Ops ditolak `owner_only`; kode ini membuktikan perannya sudah kembali Owner.
+    assert_eq!(allowed.body["error"]["code"], "demo_readonly");
 
     let invalid = call(
         &pool,
@@ -270,13 +295,10 @@ async fn deleted_demo_user_cannot_escalate_via_demo_switch(pool: PgPool) {
         .await
         .unwrap();
 
-    let demo_owner = login(&pool, seashift::seed::DEMO.owner_email, "rahasia123").await;
-    let invite_token = invite(&pool, demo_owner.cookie()).await;
-    let temp_admin = join(&pool, &invite_token, "temp@demo.seashift.test").await;
-    assert_eq!(temp_admin.status, StatusCode::CREATED);
-
-    // Reset malam menghapus Admin Ops undangan di Operator demo.
-    seashift::seed::reset_operator(&pool, &seashift::seed::DEMO, "rahasia123", chrono::Utc::now())
+    let temp_admin = login(&pool, seashift::seed::DEMO.admin_email, "rahasia123").await;
+    sqlx::query("DELETE FROM users WHERE email = $1")
+        .bind(seashift::seed::DEMO.admin_email)
+        .execute(&pool)
         .await
         .unwrap();
 

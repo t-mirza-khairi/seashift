@@ -10,6 +10,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::types::Uuid;
+use tower_sessions::Session;
 
 use crate::{
     AppState, api_error, auth, internal, invalid_input,
@@ -90,6 +91,7 @@ pub async fn update_display_name(
 
 pub async fn update_email(
     State(state): State<AppState>,
+    session: Session,
     user: SessionUser,
     body: JsonBody<EmailBody>,
 ) -> Result<Json<Value>, Response> {
@@ -100,8 +102,8 @@ pub async fn update_email(
     let email = auth::valid_email(&body.new_email)?;
     verify_current_password(body.current_password, stored_hash).await?;
 
-    let updated = tenant
-        .set_email(user.user_id, &email)
+    let session_version = tenant
+        .set_email(user.user_id, user.session_version, &email)
         .await
         .map_err(|e| match e.as_database_error() {
             Some(db) if db.is_unique_violation() => api_error(
@@ -110,15 +112,15 @@ pub async fn update_email(
                 "email sudah dipakai akun lain",
             ),
             _ => internal(e),
-        })?;
-    if !updated {
-        return Err(unauthorized());
-    }
-    auth::load_me(&state, user).await
+        })?
+        .ok_or_else(unauthorized)?;
+    // Semua sesi lama sudah dicabut; perangkat ini melanjutkan dengan ID sesi dan versi baru.
+    auth::sign_in(&state, &session, SessionUser { session_version, ..user }).await
 }
 
 pub async fn update_password(
     State(state): State<AppState>,
+    session: Session,
     user: SessionUser,
     body: JsonBody<PasswordBody>,
 ) -> Result<StatusCode, Response> {
@@ -130,13 +132,12 @@ pub async fn update_password(
     verify_current_password(body.current_password, stored_hash).await?;
 
     let new_hash = auth::hash_new_password(body.new_password).await?;
-    if !tenant
-        .set_password_hash(user.user_id, &new_hash)
+    let session_version = tenant
+        .set_password_hash(user.user_id, user.session_version, &new_hash)
         .await
         .map_err(internal)?
-    {
-        return Err(unauthorized());
-    }
+        .ok_or_else(unauthorized)?;
+    let _me = auth::sign_in(&state, &session, SessionUser { session_version, ..user }).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -216,12 +217,13 @@ fn require_owner(role: Role) -> Result<(), Response> {
     Ok(())
 }
 
-fn forbid_demo(operator_id: Uuid) -> Result<(), Response> {
+/// Akun demo dipakai bersama, jadi satu pengunjung tidak boleh mengubahnya untuk yang lain.
+pub(crate) fn forbid_demo(operator_id: Uuid) -> Result<(), Response> {
     if operator_id == crate::seed::DEMO.id || operator_id == crate::seed::DEMO_SERIBU.id {
         return Err(api_error(
             StatusCode::FORBIDDEN,
             "demo_readonly",
-            "Operator demo tidak bisa mengubah profil",
+            "fitur ini tidak tersedia di Operator demo",
         ));
     }
     Ok(())
