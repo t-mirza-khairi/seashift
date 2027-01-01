@@ -122,7 +122,7 @@ fn refund_share_pct(scenario: Scenario) -> u32 {
     }
 }
 
-fn add(total: i64, amount: i64) -> Result<i64, CashError> {
+pub(crate) fn add(total: i64, amount: i64) -> Result<i64, CashError> {
     total.checked_add(amount).ok_or(CashError::Overflow)
 }
 
