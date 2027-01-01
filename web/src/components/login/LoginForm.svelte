@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import PasswordInput from "./PasswordInput.svelte";
   import GoogleButton from "./GoogleButton.svelte";
   import { ApiError } from "../../lib/api/client";
   import type { AuthSession } from "../../lib/api/auth";
   import { authStore } from "../../lib/stores/auth.svelte";
   import starAuthGoogle from "../../lib/api/AuthGoogle";
+  import { googleLoginErrorMessage } from "../../lib/googleLoginError";
 
   let {
     onSuccess,
@@ -25,9 +27,19 @@
   let email = $state("");
   let password = $state("");
   let errorMessage = $state("");
+  // Dipisah dari errorMessage agar kolom email tidak ikut ditandai salah.
+  let googleError = $state(googleLoginErrorMessage(window.location.search));
   let successMessage = $state("");
   let isLoading = $state(false);
   let isGoogleLoading = $state(false);
+
+  // Hapus kode dari URL agar pesan tidak muncul lagi saat halaman dimuat ulang.
+  onMount(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("error")) return;
+    url.searchParams.delete("error");
+    window.history.replaceState(window.history.state, "", url);
+  });
 
   function containsControlChar(value: string): boolean {
     return CONTROL_CHAR_REGEX.test(value);
@@ -54,6 +66,7 @@
     if (isLoading || isGoogleLoading) return;
 
     errorMessage = "";
+    googleError = "";
     successMessage = "";
 
     const trimmedEmail = email.trim().toLowerCase();
@@ -107,6 +120,7 @@
   function handleGoogleLogin() {
     if (isLoading || isGoogleLoading) return;
     errorMessage = "";
+    googleError = "";
     successMessage = "";
     isGoogleLoading = true;
     starAuthGoogle();
@@ -161,12 +175,12 @@
 
   <PasswordInput bind:value={password} />
 
-  {#if errorMessage}
+  {#if errorMessage || googleError}
     <p
       role="alert"
       class="feedback-pop border border-red-300 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"
     >
-      {errorMessage}
+      {errorMessage || googleError}
     </p>
   {/if}
 
