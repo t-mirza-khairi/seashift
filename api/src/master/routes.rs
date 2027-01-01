@@ -2,7 +2,9 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
 
-use super::{ApiResult, Created, Id, Input, Saved, check, check_name, delete_row, not_found};
+use super::{
+    ApiResult, Created, Id, Input, MAX_RUPIAH, Saved, check, check_name, delete_row, not_found,
+};
 use crate::{AppState, internal, session::SessionUser, tenant::Tenant};
 
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
@@ -16,6 +18,10 @@ impl RouteInput {
     async fn validate(&self, state: &AppState, user: SessionUser) -> ApiResult<()> {
         check_name(&self.name)?;
         check(self.extra_cost >= 0, "extra_cost tidak boleh negatif")?;
+        check(
+            self.extra_cost <= MAX_RUPIAH,
+            "extra_cost melewati batas maksimal",
+        )?;
         check(!self.destination_ids.is_empty(), "Rute wajib memuat minimal satu Destinasi")?;
         let owned = Tenant::new(state.pool.clone(), user.operator_id)
             .owns_destinations(&self.destination_ids)

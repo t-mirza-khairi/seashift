@@ -2,6 +2,9 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{call, invite, join, register};
+use seashift::master::{
+    MAX_NAME_CHARS, MAX_RUPIAH, MAX_VOUCHER_VALID_DAYS, MAX_VOUCHER_VALUE_PCT,
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -89,9 +92,11 @@ async fn vessel_crud_is_scoped_to_the_operator(pool: PgPool) {
 #[sqlx::test]
 async fn vessel_rejects_invalid_input_and_anonymous(pool: PgPool) {
     let (weh, _) = two_operators(&pool).await;
+    let too_long_name = "a".repeat(MAX_NAME_CHARS + 1);
     for (field, bad) in [
         ("name", json!("  ")),
         ("name", json!("a\u{0}")),
+        ("name", json!(too_long_name)),
         ("vessel_type", json!("kapal_selam")),
         ("capacity", json!(0)),
         ("max_wave_m", json!(-0.1)),
@@ -131,6 +136,15 @@ async fn destination_crud_is_scoped_to_the_operator(pool: PgPool) {
 
     let valid = destination("Rubiah");
     assert_invalid(&pool, &weh, "/api/destinations", &valid, "name", json!("")).await;
+    assert_invalid(
+        &pool,
+        &weh,
+        "/api/destinations",
+        &valid,
+        "name",
+        json!("a".repeat(MAX_NAME_CHARS + 1)),
+    )
+    .await;
     assert_invalid(&pool, &weh, "/api/destinations", &valid, "sea_area_code", json!("X")).await;
 }
 
@@ -149,11 +163,15 @@ async fn route_crud_keeps_order_and_only_uses_own_destinations(pool: PgPool) {
     assert_eq!(list(&pool, &rubiah, "/api/routes").await, json!([]));
 
     let valid = route(&[&a]);
+    let too_long_name = "a".repeat(MAX_NAME_CHARS + 1);
     for (field, bad) in [
         ("destination_ids", json!([a, foreign])),
         ("destination_ids", json!([])),
         ("extra_cost", json!(-1)),
+        ("extra_cost", json!(MAX_RUPIAH + 1)),
+        ("extra_cost", json!(i64::MAX)),
         ("name", json!(" ")),
+        ("name", json!(too_long_name)),
     ] {
         assert_invalid(&pool, &weh, "/api/routes", &valid, field, bad).await;
     }
@@ -209,12 +227,16 @@ async fn trip_crud_saves_vendor_costs_and_is_scoped(pool: PgPool) {
     assert_eq!(list(&pool, &rubiah, "/api/trips").await, json!([]));
     assert_hidden(&pool, &rubiah, "/api/trips", &saved["id"], &foreign).await;
 
+    let too_long_name = "a".repeat(MAX_NAME_CHARS + 1);
     for (field, bad) in [
         ("vessel_id", foreign["vessel_id"].clone()),
         ("route_id", foreign["route_id"].clone()),
         ("departure_at", json!("besok")),
         ("vendor_costs", json!([{"name": "Dermaga", "amount": -1, "refundable": true}])),
+        ("vendor_costs", json!([{"name": "Dermaga", "amount": MAX_RUPIAH + 1, "refundable": true}])),
+        ("vendor_costs", json!([{"name": "Dermaga", "amount": i64::MAX, "refundable": true}])),
         ("vendor_costs", json!([{"name": "", "amount": 1, "refundable": true}])),
+        ("vendor_costs", json!([{"name": too_long_name, "amount": 1, "refundable": true}])),
     ] {
         assert_invalid(&pool, &weh, "/api/trips", &body, field, bad).await;
     }
@@ -264,12 +286,16 @@ async fn participant_crud_is_scoped_to_the_trip_and_operator(pool: PgPool) {
     }
     assert_hidden(&pool, &rubiah, "/api/participants", &saved["id"], &participant()).await;
 
+    let too_long_name = "a".repeat(MAX_NAME_CHARS + 1);
     for (field, bad) in [
         ("name", json!("")),
+        ("name", json!(too_long_name)),
         ("whatsapp", json!("081234567890")),
         ("whatsapp", json!("62812")),
         ("whatsapp", json!("6281234567890\n")),
         ("amount_paid", json!(-1)),
+        ("amount_paid", json!(MAX_RUPIAH + 1)),
+        ("amount_paid", json!(i64::MAX)),
         ("amount_paid", json!(1.5)),
         ("return_date", json!("12-01-2027")),
         ("return_date", json!("-5000-01-01")),
@@ -331,7 +357,11 @@ async fn only_owner_changes_cancellation_policy(pool: PgPool) {
         ("weather_refund_pct", json!(101)),
         ("weather_refund_pct", json!(-1)),
         ("voucher_value_pct", json!(-1)),
+        ("voucher_value_pct", json!(MAX_VOUCHER_VALUE_PCT + 1)),
+        ("voucher_value_pct", json!(i32::MAX)),
         ("voucher_valid_days", json!(0)),
+        ("voucher_valid_days", json!(MAX_VOUCHER_VALID_DAYS + 1)),
+        ("voucher_valid_days", json!(i32::MAX)),
         ("cancel_default_choice", json!("join")),
     ] {
         let mut body = change.clone();
