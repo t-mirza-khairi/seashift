@@ -80,6 +80,33 @@ struct UserInfo {
     name: Option<String>,
 }
 
+/// Kegagalan callback yang boleh tampil di URL halaman masuk. Pesannya ada di web/src/lib/googleLoginError.ts.
+enum CallbackError {
+    AccountConflict,
+    EmailUnverified,
+    InvalidState,
+    OAuth,
+}
+
+impl CallbackError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::AccountConflict => "account_conflict",
+            Self::EmailUnverified => "email_unverified",
+            Self::InvalidState => "invalid_state",
+            Self::OAuth => "oauth_error",
+        }
+    }
+}
+
+/// Kegagalan lain tidak dirinci ke pengguna; penyebabnya cukup ada di log.
+impl From<Response> for CallbackError {
+    fn from(response: Response) -> Self {
+        eprintln!("google oauth callback gagal: {}", response.status());
+        Self::OAuth
+    }
+}
+
 pub async fn start(State(state): State<AppState>, session: Session) -> Result<Response, Response> {
     let config = require_config(&state)?;
     let oauth_state = random_token();
@@ -115,22 +142,30 @@ pub async fn callback(
     Query(query): Query<CallbackQuery>,
 ) -> Result<Response, Response> {
     let config = require_config(&state)?;
+    let path = match finish_login(&state, config, &session, query).await {
+        Ok(()) => "/dashboard".to_string(),
+        Err(error) => format!("/masuk?error={}", error.code()),
+    };
+    // Tujuan hanya dari konfigurasi, tidak pernah dari query, agar tidak ada open redirect.
+    let target = format!("{}{path}", config.app_url.trim_end_matches('/'));
+    Ok((StatusCode::FOUND, [(header::LOCATION, target)]).into_response())
+}
 
+async fn finish_login(
+    state: &AppState,
+    config: &GoogleOAuthConfig,
+    session: &Session,
+    query: CallbackQuery,
+) -> Result<(), CallbackError> {
     // Selalu hapus state dari sesi lebih dulu agar tidak bisa dipakai ulang.
     let pending = session
         .remove::<OAuthPending>(SESSION_OAUTH_KEY)
         .await
-        .map_err(internal)?;
-    let Some(pending) = pending else {
-        return Err(invalid_state());
-    };
+        .map_err(internal)?
+        .ok_or(CallbackError::InvalidState)?;
 
     if query.error.is_some() {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            "oauth_error",
-            "login Google dibatalkan atau ditolak",
-        ));
+        return Err(CallbackError::OAuth);
     }
 
     let age = Utc::now().timestamp().saturating_sub(pending.created_at);
@@ -139,7 +174,7 @@ pub async fn callback(
         .as_deref()
         .is_some_and(|provided| constant_time_eq(provided.as_bytes(), pending.state.as_bytes()));
     if !state_matches || !(0..=OAUTH_STATE_MAX_AGE_SECS).contains(&age) {
-        return Err(invalid_state());
+        return Err(CallbackError::InvalidState);
     }
 
     let code = query
@@ -154,27 +189,17 @@ pub async fn callback(
 
     let sub = userinfo.sub.trim();
     if sub.is_empty() || sub.contains(char::is_control) {
-        return Err(api_error(
-            StatusCode::BAD_GATEWAY,
-            "oauth_userinfo_failed",
-            "data akun Google tidak valid",
-        ));
+        return Err(oauth_userinfo_failed().into());
     }
     if userinfo.email_verified != Some(true) {
-        return Err(api_error(
-            StatusCode::FORBIDDEN,
-            "email_unverified",
-            "email Google belum terverifikasi",
-        ));
+        return Err(CallbackError::EmailUnverified);
     }
 
     let email = crate::auth::valid_email(&userinfo.email)?;
     let operator_name = default_operator_name(userinfo.name.as_deref(), &email);
     let user = find_or_create_google_user(&state.pool, sub, &email, &operator_name).await?;
-
-    let _me = crate::auth::sign_in(&state, &session, user).await?;
-    let target = format!("{}/dashboard", config.app_url.trim_end_matches('/'));
-    Ok((StatusCode::FOUND, [(header::LOCATION, target)]).into_response())
+    let _me = crate::auth::sign_in(state, session, user).await?;
+    Ok(())
 }
 
 fn require_config(state: &AppState) -> Result<&GoogleOAuthConfig, Response> {
@@ -255,7 +280,7 @@ async fn find_or_create_google_user(
     google_sub: &str,
     email: &str,
     operator_name: &str,
-) -> Result<SessionUser, Response> {
+) -> Result<SessionUser, CallbackError> {
     let mut tx = pool.begin().await.map_err(internal)?;
 
     if let Some((user_id, operator_id, role, session_version)) = sqlx::query_as::<_, (Uuid, Uuid, Role, i32)>(
@@ -309,27 +334,11 @@ async fn find_or_create_google_user(
     })
 }
 
-fn map_account_conflict(err: sqlx::Error) -> Response {
+fn map_account_conflict(err: sqlx::Error) -> CallbackError {
     match err.as_database_error() {
-        Some(db) if db.is_unique_violation() => account_conflict(),
-        _ => internal(err),
+        Some(db) if db.is_unique_violation() => CallbackError::AccountConflict,
+        _ => internal(err).into(),
     }
-}
-
-fn account_conflict() -> Response {
-    api_error(
-        StatusCode::CONFLICT,
-        "account_conflict",
-        "email sudah terdaftar; masuk dengan kata sandi atau akun Google yang pertama dipakai",
-    )
-}
-
-fn invalid_state() -> Response {
-    api_error(
-        StatusCode::BAD_REQUEST,
-        "invalid_state",
-        "state OAuth tidak valid atau sudah kedaluwarsa",
-    )
 }
 
 fn oauth_exchange_failed() -> Response {

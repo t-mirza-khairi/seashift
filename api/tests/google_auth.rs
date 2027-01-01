@@ -229,6 +229,13 @@ fn parse_pairs(input: &str) -> HashMap<String, String> {
         .collect()
 }
 
+/// Alamat dibandingkan utuh agar data tambahan atau domain lain membuat test gagal.
+fn assert_login_error(reply: &OAuthReply, code: &str) {
+    assert_eq!(reply.status, StatusCode::FOUND);
+    let expected = format!("http://localhost:5173/masuk?error={code}");
+    assert_eq!(reply.location.as_deref(), Some(expected.as_str()));
+}
+
 fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -344,8 +351,7 @@ async fn google_login_never_links_to_an_existing_password_account(pool: PgPool) 
     .await;
 
     let res = google_login(&pool, &mock.config(&base_url), &mock).await;
-    assert_eq!(res.status, StatusCode::CONFLICT);
-    assert_eq!(res.body["error"]["code"], "account_conflict");
+    assert_login_error(&res, "account_conflict");
 
     let subs: Vec<Option<String>> = sqlx::query_scalar("SELECT google_sub FROM users")
         .fetch_all(&pool)
@@ -394,8 +400,7 @@ async fn google_login_reuses_account_by_sub_and_rejects_another_sub(pool: PgPool
         "name": "Penyerang"
     }));
     let other = google_login(&pool, &config, &mock).await;
-    assert_eq!(other.status, StatusCode::CONFLICT);
-    assert_eq!(other.body["error"]["code"], "account_conflict");
+    assert_login_error(&other, "account_conflict");
 }
 
 #[sqlx::test]
@@ -417,8 +422,7 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         "",
     )
     .await;
-    assert_eq!(no_cookie.status, StatusCode::BAD_REQUEST);
-    assert_eq!(no_cookie.body["error"]["code"], "invalid_state");
+    assert_login_error(&no_cookie, "invalid_state");
 
     let (cookie, state) = start_oauth(&pool, &config, &mock).await;
     let mismatch = send_oauth(
@@ -428,8 +432,7 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         &cookie,
     )
     .await;
-    assert_eq!(mismatch.status, StatusCode::BAD_REQUEST);
-    assert_eq!(mismatch.body["error"]["code"], "invalid_state");
+    assert_login_error(&mismatch, "invalid_state");
 
     // State sudah hangus saat callback gagal, sehingga pemakaian ulang ditolak.
     let replay = send_oauth(
@@ -439,8 +442,7 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         &cookie,
     )
     .await;
-    assert_eq!(replay.status, StatusCode::BAD_REQUEST);
-    assert_eq!(replay.body["error"]["code"], "invalid_state");
+    assert_login_error(&replay, "invalid_state");
 
     let (cookie_cancel, state_cancel) = start_oauth(&pool, &config, &mock).await;
     let cancelled = send_oauth(
@@ -450,9 +452,24 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         &cookie_cancel,
     )
     .await;
-    assert_eq!(cancelled.status, StatusCode::BAD_REQUEST);
-    assert_eq!(cancelled.body["error"]["code"], "oauth_error");
+    assert_login_error(&cancelled, "oauth_error");
     assert_eq!(mock.token_hits(), 0);
+}
+
+#[sqlx::test]
+async fn google_callback_hides_other_failures_and_ignores_query_target(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let (base_url, mock) = MockGoogle::spawn(json!({})).await;
+    let config = mock.config(&base_url);
+    let (cookie, state) = start_oauth(&pool, &config, &mock).await;
+    let uri = format!(
+        "/api/auth/google/callback?code=salah&state={state}&app_url=https://jahat.example&email=budi@weh.id"
+    );
+
+    let reply = send_oauth(&pool, Some(config), &uri, &cookie).await;
+
+    assert_login_error(&reply, "oauth_error");
+    assert_eq!(mock.token_hits(), 1);
 }
 
 #[sqlx::test]
@@ -476,8 +493,7 @@ async fn google_oauth_rejects_unverified_email(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(cb.status, StatusCode::FORBIDDEN);
-    assert_eq!(cb.body["error"]["code"], "email_unverified");
+    assert_login_error(&cb, "email_unverified");
 
     let user_count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&pool)

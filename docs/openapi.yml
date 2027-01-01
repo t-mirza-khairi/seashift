@@ -158,7 +158,11 @@ paths:
         memastikan `email_verified = true`, lalu menerbitkan cookie sesi `HttpOnly` yang sama
         dengan `/auth/login` (memakai `cycle_id`). Pengguna baru dibuatkan Operator,
         `cancellation_policies` default, dan akun ber-role `owner`.
-        Email yang sudah terdaftar tanpa akun Google ini ditolak 409 (`account_conflict`), tidak ditautkan otomatis.
+        Email yang sudah terdaftar tanpa akun Google ini ditolak (`account_conflict`), tidak ditautkan otomatis.
+
+        Kegagalan juga menjawab 302, ke `${APP_URL}/masuk?error=<kode>`, karena browser membuka alamat ini
+        sebagai halaman penuh. Kode hanya salah satu dari `account_conflict`, `email_unverified`,
+        `invalid_state`, atau `oauth_error` (dibatalkan, atau kegagalan lain yang rinciannya ada di log server).
       security: []
       parameters:
         - name: code
@@ -175,17 +179,12 @@ paths:
           schema: { type: string }
       responses:
         '302':
-          description: Login berhasil (Set-Cookie sesi baru) dan diarahkan ke `${APP_URL}/dashboard`
+          description: Berhasil ke `${APP_URL}/dashboard` (Set-Cookie sesi baru), gagal ke `${APP_URL}/masuk?error=<kode>`
           headers:
             Location:
               schema: { type: string, format: uri }
             Set-Cookie:
               schema: { type: string }
-        '400': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
-        '422': { $ref: '#/components/responses/Error' }
-        '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
   /me:
     get:
