@@ -143,3 +143,32 @@ Respons dengan kategori lain ditolak seluruhnya dan dicatat sebagai snapshot gag
 - [ ] Role 2
 - [ ] Role 3
 - [ ] Role 4
+
+## 7. Hasil Kasus (issue #161 dan #162)
+
+Status: **draf dari Role 2**, menunggu persetujuan Role 4 yang menulis query #161.
+
+Endpoint baru `GET /cases/{id}/outcome`; bentuk lengkapnya ada di skema `CaseOutcome` di `docs/openapi.yml`. Endpoint hanya membaca data: agen, approval, dan skema DB tidak berubah.
+
+| Field | Sumber | Catatan |
+|---|---|---|
+| `answers.join`, `voucher`, `refund` | `option_links.choice` | Dihitung per Peserta |
+| `answers.pending` | `option_links.choice IS NULL` | Lebih dari 0 berarti `provisional = true` |
+| `answers.defaulted` | `option_links.is_default` | Bagian dari tiga jumlah di atas, bukan tambahan |
+| `money.simulated_mixed_out` | `cash_simulation.mixed.out` Opsi Trip yang dipilih | Dijumlah untuk semua Trip aktif di Kasus |
+| `money.actual_out` | `refund_obligations.amount` + `cash_simulation.all_join.out` | Biaya tambahan Rute hanya untuk Trip yang punya minimal satu Peserta ikut |
+| `refund.total`, `refund.paid` | `refund_obligations.amount`, `paid_at` | `paid` hanya yang sudah ditandai lunas |
+| `voucher_total` | `vouchers.amount` | Ditampilkan terpisah, tidak dijumlahkan ke uang keluar |
+| `opened_at`, `approved_at` | `cases.created_at`, `cases.approved_at` | Frontend menghitung durasinya |
+
+| Kondisi | Jawaban |
+|---|---|
+| Kasus tidak ada atau milik Operator lain | 404 `not_found` |
+| Kasus belum disetujui | 409 `not_approved`, bukan hasil berisi nol |
+
+Trip yang sudah pindah ke Kasus lain (`case_trips.active = false`) tidak ikut dihitung. Selisih uang nyata terhadap perkiraan campuran dihitung di frontend dan tidak disebut sebagai penghematan.
+
+- [ ] Role 1
+- [x] Role 2
+- [ ] Role 3
+- [ ] Role 4

@@ -4,8 +4,10 @@
   import Card from "../../components/ui/Card.svelte";
   import TripOptionCard from "../../components/cases/TripOptionCard.svelte";
   import AgentTracePanel from "../../components/cases/AgentTracePanel.svelte";
+  import CaseOutcomeCard from "../../components/cases/CaseOutcomeCard.svelte";
   import { caseCode, caseStatusGlyph, caseStatusLabel, caseStatusTone, isUuid } from "../../lib/caseLabels";
   import { redraftStartedAt } from "../../lib/caseTrace";
+  import { isOutcomeVisible } from "../../lib/caseOutcome";
   import { formatWib } from "../../lib/format";
   import { getCaseDetail, type CaseDetail, type CaseStatus } from "../../lib/api/cases";
   import type { TraceStep } from "../../lib/types/cases";
@@ -136,6 +138,13 @@
         {/if}
       </div>
     </Card>
+  {/if}
+
+  <!-- Hasil Kasus (#162): dimuat ulang saat status berganti, misalnya Menunggu Jawaban ke Selesai. -->
+  {#if effectiveStatus && isOutcomeVisible(effectiveStatus)}
+    {#key effectiveStatus}
+      <CaseOutcomeCard {caseId} />
+    {/key}
   {/if}
 
   {#if effectiveStatus === "needs_manual_handling"}

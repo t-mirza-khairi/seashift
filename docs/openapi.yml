@@ -649,6 +649,31 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CaseDetail' }
         '404': { $ref: '#/components/responses/Error' }
+  /cases/{id}/outcome:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [kasus]
+      summary: Hasil Kasus setelah disetujui (#161, #162)
+      description: |
+        Rekap jawaban Peserta, uang keluar nyata dibanding perkiraan campuran, Refund dan Voucher,
+        serta lama keputusan. Owner dan Admin Ops sama-sama boleh membaca.
+        Trip yang sudah pindah ke Kasus lain (`case_trips.active = false`) tidak dihitung.
+      responses:
+        '200':
+          description: Hasil Kasus
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaseOutcome' }
+        '404':
+          description: '`not_found`: Kasus tidak ada atau milik Operator lain'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`not_approved`: Kasus belum disetujui, jadi belum punya hasil'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /cases/{id}/events:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -1123,6 +1148,57 @@ components:
           properties:
             kind: { type: string, const: notice_vessel_type }
             vessel_type: { type: string, enum: [open_deck, cabin, speedboat] }
+    CaseOutcome:
+      type: object
+      required: [case_id, provisional, answers, money, refund, voucher_total, opened_at, approved_at]
+      properties:
+        case_id: { type: string, format: uuid }
+        provisional:
+          type: boolean
+          description: true selama masih ada Peserta yang belum menjawab
+        answers:
+          type: object
+          required: [join, voucher, refund, pending, defaulted]
+          properties:
+            join: { type: integer }
+            voucher: { type: integer }
+            refund: { type: integer }
+            pending: { type: integer, description: Peserta yang belum menjawab }
+            defaulted:
+              type: integer
+              description: Bagian dari join/voucher/refund yang terisi dari Pilihan Bawaan (`option_links.is_default`)
+        money:
+          type: object
+          required: [actual_out, simulated_mixed_out]
+          properties:
+            actual_out:
+              allOf: [{ $ref: '#/components/schemas/Rupiah' }]
+              description: >-
+                Total Kewajiban Refund ditambah biaya tambahan Rute (`all_join.out`)
+                untuk Trip yang punya minimal satu Peserta ikut. Voucher tidak dijumlahkan.
+            simulated_mixed_out:
+              allOf: [{ $ref: '#/components/schemas/Rupiah' }]
+              description: Jumlah `cash_simulation.mixed.out` dari Opsi Trip yang dipilih
+        refund:
+          type: object
+          required: [total, paid]
+          properties:
+            total: { $ref: '#/components/schemas/Rupiah' }
+            paid:
+              allOf: [{ $ref: '#/components/schemas/Rupiah' }]
+              description: Kewajiban Refund yang `paid_at` terisi
+        voucher_total: { $ref: '#/components/schemas/Rupiah' }
+        opened_at: { type: string, format: date-time, description: '`cases.created_at`' }
+        approved_at: { type: string, format: date-time, description: '`cases.approved_at`' }
+      example:
+        case_id: 7d3c2a50-1f0e-4c1a-9a55-2f1c5b0d9e11
+        provisional: true
+        answers: { join: 18, voucher: 6, refund: 4, pending: 4, defaulted: 0 }
+        money: { actual_out: 3450000, simulated_mixed_out: 3200000 }
+        refund: { total: 3000000, paid: 1500000 }
+        voucher_total: 4950000
+        opened_at: '2027-01-02T08:00:00+07:00'
+        approved_at: '2027-01-02T10:15:00+07:00'
     CaseDetail:
       type: object
       properties:
