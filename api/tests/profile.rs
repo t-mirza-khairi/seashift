@@ -125,11 +125,9 @@ async fn put_me_email_verifies_password_normalizes_and_rejects_errors(pool: PgPo
 }
 
 #[sqlx::test]
-async fn put_me_password_verifies_old_and_keeps_other_sessions_valid(pool: PgPool) {
+async fn put_me_password_verifies_old_and_replaces_it(pool: PgPool) {
     seashift::session::migrate(&pool).await.unwrap();
     let session_a = register(&pool, "budi@weh.id", "Weh Dive").await;
-    let session_b = login(&pool, "budi@weh.id", "rahasia123").await;
-    assert_eq!(session_b.status, StatusCode::OK);
 
     let wrong = call(
         &pool,
@@ -166,10 +164,45 @@ async fn put_me_password_verifies_old_and_keeps_other_sessions_valid(pool: PgPoo
     // Kata sandi lama ditolak, kata sandi baru bisa masuk.
     assert_eq!(login(&pool, "budi@weh.id", "rahasia123").await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(login(&pool, "budi@weh.id", "sandibaru123").await.status, StatusCode::OK);
+}
 
-    // Sesi lain milik pengguna tetap berlaku.
-    let still_valid = call(&pool, "GET", "/api/me", session_b.cookie(), Value::Null).await;
-    assert_eq!(still_valid.status, StatusCode::OK);
+#[sqlx::test]
+async fn changing_password_or_email_revokes_every_other_session(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    register(&pool, "budi@weh.id", "Weh Dive").await;
+    let bystander = register(&pool, "sari@rubiah.id", "Rubiah Trip").await;
+
+    for (path, body) in [
+        (
+            "/api/me/password",
+            json!({"current_password": "rahasia123", "new_password": "sandibaru123"}),
+        ),
+        (
+            "/api/me/email",
+            json!({"new_email": "budi.baru@weh.id", "current_password": "sandibaru123"}),
+        ),
+    ] {
+        let password = body["current_password"].as_str().unwrap();
+        let current = login(&pool, "budi@weh.id", password).await;
+        let other = login(&pool, "budi@weh.id", password).await;
+
+        let changed = call(&pool, "PUT", path, current.cookie(), body.clone()).await;
+        assert!(changed.status.is_success(), "{path}: {}", changed.body);
+
+        // Sesi lain dan ID sesi lama mati; hanya cookie baru dari respons ini yang berlaku.
+        for (cookie, expected) in [
+            (other.cookie(), StatusCode::UNAUTHORIZED),
+            (current.cookie(), StatusCode::UNAUTHORIZED),
+            (changed.cookie(), StatusCode::OK),
+            (bystander.cookie(), StatusCode::OK),
+        ] {
+            let me = call(&pool, "GET", "/api/me", cookie, Value::Null).await;
+            assert_eq!(me.status, expected, "{path}");
+        }
+        // Bukan hanya /me: semua endpoint memakai pemeriksaan yang sama.
+        let vessels = call(&pool, "GET", "/api/vessels", other.cookie(), Value::Null).await;
+        assert_eq!(vessels.status, StatusCode::UNAUTHORIZED);
+    }
 }
 
 #[sqlx::test]

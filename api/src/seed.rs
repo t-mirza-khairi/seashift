@@ -423,7 +423,7 @@ pub async fn reset_operator(
 ) -> Result<(), SeedError> {
     let password_hash = auth::hash_new_password(password.to_string())
         .await
-        .map_err(|_| "kata sandi seed ditolak (minimal 8 karakter)")?;
+        .map_err(|_| "kata sandi seed gagal di-hash (minimal 8 karakter, atau server sibuk)")?;
 
     let mut tx = pool.begin().await?;
     // created_at mencatat waktu isi ulang terakhir; dibaca reset_demo_if_due.

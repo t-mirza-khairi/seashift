@@ -258,8 +258,8 @@ async fn find_or_create_google_user(
 ) -> Result<SessionUser, Response> {
     let mut tx = pool.begin().await.map_err(internal)?;
 
-    if let Some((user_id, operator_id, role)) = sqlx::query_as::<_, (Uuid, Uuid, Role)>(
-        "SELECT id, operator_id, role FROM users WHERE google_sub = $1",
+    if let Some((user_id, operator_id, role, session_version)) = sqlx::query_as::<_, (Uuid, Uuid, Role, i32)>(
+        "SELECT id, operator_id, role, session_version FROM users WHERE google_sub = $1",
     )
     .bind(google_sub)
     .fetch_optional(&mut *tx)
@@ -271,39 +271,7 @@ async fn find_or_create_google_user(
             user_id,
             operator_id,
             role,
-        });
-    }
-
-    if let Some((user_id, operator_id, role, existing_sub)) =
-        sqlx::query_as::<_, (Uuid, Uuid, Role, Option<String>)>(
-            "SELECT id, operator_id, role, google_sub FROM users WHERE email = $1 FOR UPDATE",
-        )
-        .bind(email)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(internal)?
-    {
-        match existing_sub {
-            None => {
-                sqlx::query(
-                    "UPDATE users SET google_sub = $3
-                     WHERE operator_id = $1 AND id = $2 AND google_sub IS NULL",
-                )
-                .bind(operator_id)
-                .bind(user_id)
-                .bind(google_sub)
-                .execute(&mut *tx)
-                .await
-                .map_err(map_account_conflict)?;
-            }
-            Some(ref current) if current == google_sub => {}
-            Some(_) => return Err(account_conflict()),
-        }
-        tx.commit().await.map_err(internal)?;
-        return Ok(SessionUser {
-            user_id,
-            operator_id,
-            role,
+            session_version,
         });
     }
 
@@ -318,9 +286,11 @@ async fn find_or_create_google_user(
         .execute(&mut *tx)
         .await
         .map_err(internal)?;
-    let user_id: Uuid = sqlx::query_scalar(
+    // Email yang sudah terdaftar ditolak constraint UNIQUE dan tidak pernah ditautkan otomatis:
+    // akun itu bisa saja didaftarkan orang lain memakai email korban.
+    let (user_id, session_version): (Uuid, i32) = sqlx::query_as(
         "INSERT INTO users (operator_id, email, password_hash, google_sub, role)
-         VALUES ($1, $2, NULL, $3, $4) RETURNING id",
+         VALUES ($1, $2, NULL, $3, $4) RETURNING id, session_version",
     )
     .bind(operator_id)
     .bind(email)
@@ -335,6 +305,7 @@ async fn find_or_create_google_user(
         user_id,
         operator_id,
         role: Role::Owner,
+        session_version,
     })
 }
 
@@ -349,7 +320,7 @@ fn account_conflict() -> Response {
     api_error(
         StatusCode::CONFLICT,
         "account_conflict",
-        "email sudah terhubung dengan akun Google lain",
+        "email sudah terdaftar; masuk dengan kata sandi atau akun Google yang pertama dipakai",
     )
 }
 

@@ -121,6 +121,7 @@ async fn seed_owner_and_policy(pool: &PgPool, op_id: Uuid, email: &str) -> Sessi
         user_id,
         operator_id: op_id,
         role: Role::Owner,
+        session_version: 1,
     }
 }
 
