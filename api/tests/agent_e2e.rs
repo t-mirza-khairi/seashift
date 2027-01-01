@@ -566,9 +566,12 @@ async fn bmkg_poll_and_sailing_notice_upload_confirm_trigger_background_draft(po
 
     // 2. Unggah Maklumat Pelayaran lewat POST /api/sailing-notices (multipart) lalu konfirmasi.
     let boundary = "----SeashiftBoundary";
-    let body_bytes = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"maklumat.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--{boundary}--\r\n"
-    );
+    let mut body_bytes = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"maklumat.png\"\r\nContent-Type: image/png\r\n\r\n"
+    )
+    .into_bytes();
+    body_bytes.extend_from_slice(b"\x89PNG\r\n\x1a\nPNGDATA");
+    body_bytes.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let upload_req = Request::builder()
         .method("POST")
         .uri("/api/sailing-notices")

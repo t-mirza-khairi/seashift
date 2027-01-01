@@ -272,3 +272,39 @@ fn validate_tool_args_preserves_bounds_and_error_messages() {
         "tool tidak dikenal: tidak_ada"
     );
 }
+
+#[test]
+fn summary_enforces_max_length_and_system_prompt_guards_injection() {
+    use seashift::agent::validate_tool_args;
+    let id = Uuid::from_u128(1).to_string();
+
+    let ok_summary = "a".repeat(500);
+    assert!(
+        validate_tool_args(
+            "submit_for_approval",
+            &json!({"options": [{"trip_id": id, "kind": "cancel", "summary": ok_summary}]}),
+        )
+        .is_ok()
+    );
+
+    let too_long = "a".repeat(501);
+    assert!(
+        validate_tool_args(
+            "submit_for_approval",
+            &json!({"options": [{"trip_id": id, "kind": "cancel", "summary": too_long}]}),
+        )
+        .is_err()
+    );
+
+    let defs = seashift::agent::tool_definitions();
+    let submit = defs
+        .iter()
+        .find(|t| t["function"]["name"] == "submit_for_approval")
+        .unwrap();
+    assert_eq!(
+        submit["function"]["parameters"]["properties"]["options"]["items"]["properties"]
+            ["summary"]["maxLength"],
+        json!(500)
+    );
+    assert!(seashift::agent::SYSTEM_PROMPT.contains("data tak tepercaya"));
+}
