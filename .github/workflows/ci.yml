@@ -26,6 +26,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: api
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
       - run: cargo test --locked
 
   web:
@@ -41,6 +45,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm audit
       - run: npm run build
 
   image:
@@ -94,9 +99,9 @@ jobs:
             docker login ghcr.io -u ${{ github.actor }} --password-stdin
             cd ~/seashift
             git pull --ff-only
-            docker compose pull api web
+            IMAGE_TAG=${{ github.sha }} docker compose pull api web
             # --remove-orphans membuang container lama yang sudah tidak ada di Compose.
-            docker compose up -d --remove-orphans
+            IMAGE_TAG=${{ github.sha }} docker compose up -d --remove-orphans
             docker logout ghcr.io
             docker image prune -f
           "

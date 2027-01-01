@@ -174,6 +174,24 @@ async fn rejects_unusable_files_and_anonymous(pool: PgPool) {
     let res = call(&pool, "POST", "/api/import/csv", &weh, json!({"kind": "trips"})).await;
     assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(res.body["error"]["code"], "invalid_input");
+    assert_eq!(res.body["error"]["message"], "isi request tidak valid");
     let res = import(&pool, "", "trips", TRIPS.as_bytes()).await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test]
+async fn rejects_csv_exceeding_max_rows_without_saving_any_row(pool: PgPool) {
+    let weh = operator(&pool, "budi@weh.id").await;
+    let mut file = String::from("route,vessel,departure_at\n");
+    for i in 0..501 {
+        let day = 1 + (i / 24);
+        let hour = i % 24;
+        file.push_str(&format!(
+            "Rubiah-Iboih,KM Weh,2027-01-{day:02}T{hour:02}:00:00+07:00\n"
+        ));
+    }
+    let res = import(&pool, &weh, "trips", file.as_bytes()).await;
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", res.body);
+    assert_eq!(res.body["error"]["code"], "invalid_input");
+    assert!(list(&pool, &weh, "/api/trips").await.is_empty());
 }

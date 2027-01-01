@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 use object_store::ObjectStore;
 use sqlx::PgPool;
@@ -102,6 +102,11 @@ async fn serve() {
         seashift::options::deadline::CHECK_INTERVAL,
     ));
 
+    tokio::spawn(seashift::session::run_cleanup(
+        pool.clone(),
+        seashift::session::CLEANUP_INTERVAL,
+    ));
+
     // Tanpa DEMO_PASSWORD, Operator demo tidak dibuat dan tidak ada reset malam.
     if let Some(password) = env_nonempty("DEMO_PASSWORD") {
         tokio::spawn(seashift::seed::run_worker(
@@ -121,7 +126,12 @@ async fn serve() {
         runner,
         notice_store,
     );
-    axum::serve(listener, app).await.expect("port sudah dipakai");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("port sudah dipakai");
 }
 
 fn env_nonempty(name: &str) -> Option<String> {

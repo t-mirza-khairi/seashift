@@ -370,3 +370,19 @@ async fn only_owner_changes_cancellation_policy(pool: PgPool) {
         assert_error(&pool, req, StatusCode::UNPROCESSABLE_ENTITY, "invalid_input").await;
     }
 }
+
+#[sqlx::test]
+async fn malformed_json_returns_generic_error_without_serde_details(pool: PgPool) {
+    let (weh, _) = two_operators(&pool).await;
+    let res = call(
+        &pool,
+        "POST",
+        "/api/vessels",
+        &weh,
+        json!({"name": "KM Weh", "vessel_type": "kapal_selam", "capacity": "bukan_angka", "max_wave_m": 1.25}),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(res.body["error"]["code"], "invalid_input");
+    assert_eq!(res.body["error"]["message"], "isi request tidak valid");
+}
