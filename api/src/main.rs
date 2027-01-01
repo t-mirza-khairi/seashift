@@ -117,7 +117,7 @@ async fn serve() {
     let app = seashift::app_with_services(
         pool,
         trace_hub,
-        seashift::google_auth::GoogleOAuthConfig::from_env(),
+        seashift::auth::google::GoogleOAuthConfig::from_env(),
         runner,
         notice_store,
     );

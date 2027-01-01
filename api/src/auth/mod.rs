@@ -1,5 +1,7 @@
 //! Daftar, login, logout, `/me`, dan undangan Admin Ops. Bentuk request/response: docs/openapi.yml.
 
+pub mod google;
+
 use std::error::Error;
 
 use argon2::{
