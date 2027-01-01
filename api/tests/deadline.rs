@@ -13,7 +13,7 @@ use seashift::{
     agent::trace::{TraceEvent, TraceHub},
     cases::CaseStatus,
     clock::{Clock, FakeClock},
-    deadline::{run_due, run_worker},
+    options::deadline::{run_due, run_worker},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};

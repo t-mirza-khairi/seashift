@@ -10,7 +10,7 @@ use seashift::{
         run_agent,
         tools::AgentTools,
     },
-    deadline,
+    options::deadline,
     seed::{DEMO, DEMO_SERIBU, OperatorSeed, SABANG, reset_demo_if_due, reset_operator},
     weather::Warning,
 };

@@ -95,11 +95,11 @@ async fn serve() {
         Arc::new(seashift::clock::SystemClock),
     ));
 
-    tokio::spawn(seashift::deadline::run_worker(
+    tokio::spawn(seashift::options::deadline::run_worker(
         pool.clone(),
         trace_hub.clone(),
         Arc::new(seashift::clock::SystemClock),
-        seashift::deadline::CHECK_INTERVAL,
+        seashift::options::deadline::CHECK_INTERVAL,
     ));
 
     // Tanpa DEMO_PASSWORD, Operator demo tidak dibuat dan tidak ada reset malam.
