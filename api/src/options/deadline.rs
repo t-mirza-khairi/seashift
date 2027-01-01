@@ -11,7 +11,7 @@ use crate::{
     agent::trace::{CaseStatusEvent, TraceHub},
     cases::{CaseStatus, lifecycle},
     clock::Clock,
-    option_link::{self, OptionLinkError},
+    options::link::{self, OptionLinkError},
 };
 
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(60);
@@ -108,7 +108,7 @@ async fn close_case(
     if !lifecycle::mark_done(&mut tx, case.operator_id, case.case_id).await? {
         return Ok(false);
     }
-    option_link::apply_defaults(&mut tx, case.operator_id, case.case_id, now).await?;
+    link::apply_defaults(&mut tx, case.operator_id, case.case_id, now).await?;
     tx.commit().await?;
     Ok(true)
 }

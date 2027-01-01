@@ -5,12 +5,10 @@ pub mod auth;
 pub mod cases;
 pub mod cash;
 pub mod clock;
-pub mod deadline;
-pub mod followup;
 pub mod import;
 pub mod master;
 pub mod notice;
-pub mod option_link;
+pub mod options;
 pub mod profile;
 pub mod reschedule;
 pub mod seed;
@@ -224,18 +222,18 @@ fn build_app_with_services(
         .route("/api/cases/{id}/submit", post(approval::submit_case))
         .route("/api/cases/{id}/approve", post(approval::approve_case))
         .route("/api/cases/{id}/reject", post(approval::reject_case))
-        .route("/api/outbox", get(followup::list_outbox))
-        .route("/api/outbox/{id}/sent", post(followup::mark_sent))
-        .route("/api/refund-obligations", get(followup::list_refunds))
+        .route("/api/outbox", get(options::followup::list_outbox))
+        .route("/api/outbox/{id}/sent", post(options::followup::mark_sent))
+        .route("/api/refund-obligations", get(options::followup::list_refunds))
         .route(
             "/api/refund-obligations/{id}/paid",
-            post(followup::mark_paid),
+            post(options::followup::mark_paid),
         )
-        .route("/api/vouchers", get(followup::list_vouchers))
-        .route("/api/opsi/{token}", get(option_link::show_link))
+        .route("/api/vouchers", get(options::followup::list_vouchers))
+        .route("/api/opsi/{token}", get(options::link::show_link))
         .route(
             "/api/opsi/{token}/choice",
-            put(option_link::choose_option),
+            put(options::link::choose_option),
         )
         .route("/api/cases/{id}/events", get(agent::trace::case_events))
         .with_state(state)

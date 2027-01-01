@@ -12,7 +12,9 @@ use serde_json::Value;
 use sqlx::types::Uuid;
 
 use super::CaseStatus;
-use crate::{AppState, affected::Reason, api_error, followup, internal, session::SessionUser};
+use crate::{
+    AppState, affected::Reason, api_error, internal, options::followup, session::SessionUser,
+};
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct CaseSummary {

@@ -23,7 +23,7 @@ use crate::{
         lifecycle::{self, ApprovalDetails, TransitionError},
     },
     internal, invalid_input,
-    option_link::{self, OptionLinkError},
+    options::link::{self, OptionLinkError},
     reschedule::format_wib,
     session::SessionUser,
     tenant::Role,
@@ -240,7 +240,7 @@ pub async fn approve(
         },
     )
     .await?;
-    option_link::issue_links(
+    link::issue_links(
         &mut tx,
         user.operator_id,
         case_id,
