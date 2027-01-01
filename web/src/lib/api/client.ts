@@ -1,5 +1,20 @@
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function isPublicAuthOrOptionPath(path: string): boolean {
+  return (
+    path === "/api/auth/login" ||
+    path === "/api/auth/register" ||
+    path === "/api/auth/join" ||
+    path.startsWith("/api/opsi/")
+  );
+}
+
 interface BackendErrorEnvelope {
   error?: {
     code?: unknown;
@@ -36,6 +51,7 @@ function defaultMessageForStatus(status: number): string {
   if (status === 401) return "Sesi Anda berakhir. Silakan masuk kembali.";
   if (status === 403) return "Anda tidak memiliki izin untuk tindakan ini.";
   if (status === 422) return "Data yang dikirim tidak valid.";
+  if (status === 429) return "Terlalu banyak percobaan. Silakan tunggu sebentar lalu coba lagi.";
   if (status >= 500) return "Terjadi kesalahan di server. Coba lagi nanti.";
   return "Permintaan gagal diproses.";
 }
@@ -133,6 +149,14 @@ export async function apiRequest<T>(
       typeof envelope?.error?.message === "string" && envelope.error.message.trim()
         ? envelope.error.message
         : defaultMessageForStatus(response.status);
+
+    if (
+      response.status === 401 &&
+      code !== "wrong_password" &&
+      !isPublicAuthOrOptionPath(path)
+    ) {
+      unauthorizedHandler?.();
+    }
 
     throw new ApiError(response.status, code, message);
   }

@@ -8,6 +8,7 @@ import {
   type LoginPayload,
   type UserRole,
 } from "../api/auth";
+import { setUnauthorizedHandler } from "../api/client";
 import {
   register as apiRegister,
   type RegisterPayload,
@@ -19,6 +20,13 @@ class AuthStore {
   loading = $state(false);
 
   private pendingInit: Promise<AuthSession | null> | null = null;
+
+  constructor() {
+    setUnauthorizedHandler(() => {
+      this.session = null;
+      this.initialized = true;
+    });
+  }
 
   get isAuthenticated(): boolean {
     return this.session !== null;

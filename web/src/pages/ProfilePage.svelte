@@ -3,6 +3,9 @@
   import { slide } from "svelte/transition";
   import Badge from "../components/ui/Badge.svelte";
   import Button from "../components/ui/Button.svelte";
+  import DashboardIcon from "../components/icons/DashboardIcon.svelte";
+  import ConfirmLogoutDialog from "../components/settings/ConfirmLogoutDialog.svelte";
+  import InviteAdminDialog from "../components/settings/InviteAdminDialog.svelte";
   import { ApiError } from "../lib/api/client";
   import { getMe, type AuthSession } from "../lib/api/auth";
   import {
@@ -13,7 +16,6 @@
     updateOperatorName,
     type OperatorMember,
   } from "../lib/api/profile";
-  import { follow, routes } from "../lib/config/navigation";
   import {
     displayName,
     profileErrorMessage,
@@ -29,10 +31,10 @@
   let {
     session = null,
     onLogout,
-    onNavigate,
+    onNavigate: _onNavigate,
   }: {
     session?: AuthSession | null;
-    onLogout?: () => void;
+    onLogout?: () => void | Promise<void>;
     onNavigate?: (path: string) => void;
   } = $props();
 
@@ -40,7 +42,7 @@
 
   const isOwner = $derived(session?.user.role === "owner");
   const isDemo = $derived(session?.operator.is_demo === true);
-  const roleLabel = $derived(session?.user.role === "admin_ops" ? "Admin Ops" : "Owner");
+  const roleLabel = $derived(session?.user.role === "owner" ? "Owner" : "Admin Ops");
   const hasPassword = $derived(session?.user.has_password !== false);
   const shownName = $derived(displayName(session));
   const initials = $derived(toInitials(shownName));
@@ -149,6 +151,20 @@
 
   let members = $state<OperatorMember[] | null>(null);
   let membersError = $state<string | null>(null);
+  let inviteOpen = $state(false);
+  let logoutOpen = $state(false);
+  let loggingOut = $state(false);
+
+  async function confirmLogout() {
+    if (!onLogout || loggingOut) return;
+    loggingOut = true;
+    try {
+      await onLogout();
+    } finally {
+      loggingOut = false;
+      logoutOpen = false;
+    }
+  }
 
   $effect(() => {
     if (!session || !isOwner) return;
@@ -210,21 +226,117 @@
     {/if}
 
     <section class="identity" aria-label="Ringkasan akun">
-      <span class="avatar" aria-hidden="true">{initials}</span>
-      <div class="min-w-0">
-        <p class="name">{shownName}</p>
-        <p class="sub">{session.user.email}</p>
-        <p class="sub">{roleLabel} di <strong>{session.operator.name}</strong></p>
+      <!-- Panorama bahari khusus tampilan ponsel: ombak natural, pulau, rute trip, dan kapal. -->
+      <div class="coastal-banner" aria-hidden="true">
+        <svg
+          class="coastal-scene"
+          viewBox="0 0 360 112"
+          fill="none"
+          preserveAspectRatio="xMidYMax slice"
+          focusable="false"
+        >
+          <!-- Langit pagi cerah -->
+          <rect width="360" height="112" fill="#EAF4F2" />
+          <!-- Matahari hangat natural -->
+          <circle cx="308" cy="28" r="14" fill="#F8EED3" />
+          <circle cx="308" cy="28" r="9" fill="#F2DFAC" />
+          <!-- Pulau jauh kiri -->
+          <path d="M-8 76 C18 54, 52 50, 86 66 C102 73, 118 76, 134 76 Z" fill="#C9E2DC" />
+          <path d="M12 76 C32 62, 54 60, 78 72 L92 76 Z" fill="#B5D6CE" />
+          <!-- Pulau jauh kanan -->
+          <path d="M222 76 C246 58, 272 48, 304 54 C326 58, 344 68, 368 76 Z" fill="#C3DFD8" />
+          <path d="M258 76 C278 60, 300 56, 326 66 L346 76 Z" fill="#AED2C9" />
+          <!-- Garis rute trip antar pulau -->
+          <path
+            d="M74 68 Q162 34 256 64"
+            stroke="#176B73"
+            stroke-opacity="0.48"
+            stroke-width="1.6"
+            stroke-dasharray="4 4"
+            stroke-linecap="round"
+          />
+          <circle cx="74" cy="68" r="3" fill="#176B73" />
+          <circle cx="256" cy="64" r="3" fill="#176B73" />
+          <!-- Siluet kapal trip antar pulau -->
+          <g transform="translate(178 44)">
+            <path d="M4 17 L2 11 H34 L30 17 Z" fill="#123B4A" />
+            <path d="M9 11 V6.5 H24 L26.5 11 Z" fill="#FFFFFF" stroke="#123B4A" stroke-width="1.4" stroke-linejoin="round" />
+            <rect x="12" y="8" width="4" height="2" rx="0.5" fill="#48A9A6" />
+            <rect x="18" y="8" width="4" height="2" rx="0.5" fill="#48A9A6" />
+            <path d="M16 6.5 V3.5" stroke="#123B4A" stroke-width="1.4" stroke-linecap="round" />
+            <path d="M16 3.8 L21.5 5.2 L16 6.4 Z" fill="#D99A26" />
+            <path d="M-6 18.5 Q0 17 5 18.5" stroke="#176B73" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round" />
+          </g>
+          <!-- Lapisan ombak belakang -->
+          <path
+            d="M0 78 Q45 69 90 77 T180 76 T270 77 T360 74 L360 112 L0 112 Z"
+            fill="#D5E9E3"
+          />
+          <!-- Garis riak ombak tipis -->
+          <path
+            d="M24 85 Q42 82 60 85 M146 84 Q168 80 190 84 M262 86 Q282 82 302 86"
+            stroke="#48A9A6"
+            stroke-opacity="0.45"
+            stroke-width="1.4"
+            stroke-linecap="round"
+          />
+          <!-- Lapisan ombak depan menyatu dengan kartu putih -->
+          <path
+            d="M0 95 Q52 86 108 94 T224 93 T360 90 L360 112 L0 112 Z"
+            fill="#FFFFFF"
+          />
+        </svg>
+        <span class="banner-role">
+          <DashboardIcon name="compass" size={14} />
+          {roleLabel}
+        </span>
       </div>
-      {#if onLogout}
-        <Button class="logout" variant="ghost" onclick={onLogout}>Keluar</Button>
-      {/if}
+
+      <div class="identity-content">
+        <div class="identity-top">
+          <span class="avatar" aria-hidden="true">{initials}</span>
+          <div class="min-w-0 identity-meta">
+            <p class="name">{shownName}</p>
+            <p class="sub">{session.user.email}</p>
+            <p class="sub desktop-role">{roleLabel} di <strong>{session.operator.name}</strong></p>
+          </div>
+        </div>
+
+        <div class="mobile-operator-bar" aria-label="Operator aktif">
+          <span class="operator-icon" aria-hidden="true">
+            <DashboardIcon name="ship" size={18} />
+          </span>
+          <div class="min-w-0">
+            <span class="operator-caption">Operator Trip Bahari</span>
+            <strong class="operator-title">{session.operator.name}</strong>
+          </div>
+        </div>
+
+        {#if onLogout}
+          <Button class="logout" variant="ghost" onclick={() => (logoutOpen = true)}>
+            <svg class="logout-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            Keluar
+          </Button>
+        {/if}
+      </div>
     </section>
 
     <!-- Kolom kiri: pengaturan milik pengguna dan Operator. -->
     <div class="settings">
     <section class="group" aria-labelledby="group-account">
-      <h2 id="group-account">Akun</h2>
+      <h2 id="group-account">
+        <span class="section-icon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 20a8 8 0 0 1 16 0" />
+          </svg>
+        </span>
+        Akun
+      </h2>
       <div class="panel">
         <div class="row">
           <div class="field">
@@ -316,7 +428,12 @@
     </section>
 
     <section class="group" aria-labelledby="group-operator">
-      <h2 id="group-operator">Operator</h2>
+      <h2 id="group-operator">
+        <span class="section-icon" aria-hidden="true">
+          <DashboardIcon name="ship" size={15} />
+        </span>
+        Operator
+      </h2>
       <div class="panel">
         <div class="row">
           <div class="field">
@@ -343,9 +460,19 @@
     {#if isOwner}
       <section class="group team" aria-labelledby="group-team">
         <div class="group-head">
-          <h2 id="group-team">Anggota tim</h2>
-          <a class="link" href={routes.pengaturan}
-            onclick={(event) => (onNavigate ? follow(event, onNavigate) : undefined)}>Undang Admin Ops</a>
+          <h2 id="group-team">
+            <span class="section-icon" aria-hidden="true">
+              <DashboardIcon name="users" size={15} />
+            </span>
+            Anggota tim
+          </h2>
+          <button
+            type="button"
+            class="link invite-trigger"
+            onclick={() => (inviteOpen = true)}
+          >
+            Undang Admin Ops
+          </button>
         </div>
         <div class="panel">
           {#if membersError}
@@ -370,7 +497,35 @@
           {/if}
         </div>
       </section>
+      <InviteAdminDialog
+        open={inviteOpen}
+        operatorName={session.operator.name}
+        disabled={isDemo}
+        onClose={() => (inviteOpen = false)}
+      />
     {/if}
+
+    {#if onLogout}
+      <ConfirmLogoutDialog
+        open={logoutOpen}
+        accountName={shownName}
+        accountEmail={session.user.email}
+        loading={loggingOut}
+        onClose={() => (logoutOpen = false)}
+        onConfirm={confirmLogout}
+      />
+    {/if}
+
+    <div class="mobile-wave-end" aria-hidden="true">
+      <svg width="140" height="14" viewBox="0 0 140 14" fill="none" focusable="false">
+        <path
+          d="M2 8 Q14 2 26 8 T50 8 T74 8 T98 8 T122 8 T138 8"
+          stroke="#B5D3CE"
+          stroke-width="1.6"
+          stroke-linecap="round"
+        />
+      </svg>
+    </div>
   </div>
 {/if}
 
@@ -577,6 +732,28 @@
     min-height: 0;
     font-size: 0.875rem;
   }
+  .invite-trigger {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .invite-trigger:hover {
+    text-decoration: underline;
+  }
+  /* Elemen khusus ponsel disembunyikan penuh pada layar desktop/tablet. */
+  .coastal-banner,
+  .mobile-operator-bar,
+  .section-icon,
+  .logout-icon,
+  .mobile-wave-end {
+    display: none;
+  }
+  .identity-content,
+  .identity-top {
+    display: contents;
+  }
+
   .demo {
     padding: 12px 16px;
     border: 1px solid #e9d3a6;
@@ -584,5 +761,279 @@
     background: #fdf6e7;
     font-size: 0.875rem;
     color: #6b4a0c;
+  }
+
+  /* Tampilan khusus ponsel: terang untuk lapangan, bernuansa ombak, kapal, dan trip antar pulau. */
+  @media (max-width: 760px) {
+    .profile {
+      gap: 1.375rem;
+    }
+    .settings {
+      gap: 1.375rem;
+    }
+
+    /* Kartu identitas bahari */
+    .identity {
+      display: block;
+      padding: 0;
+      border: 1px solid #cfe0de;
+      border-radius: 20px;
+      background: var(--ss-surface);
+      box-shadow: 0 2px 10px #123b4a0d;
+      overflow: hidden;
+    }
+    .coastal-banner {
+      position: relative;
+      display: block;
+      height: 112px;
+      background: #eaf4f2;
+      overflow: hidden;
+    }
+    .coastal-scene {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .banner-role {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border: 1px solid #c5dbd7;
+      border-radius: 999px;
+      background: #ffffff;
+      color: var(--ss-coastal);
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .identity-content {
+      display: grid;
+      gap: 0.875rem;
+      padding: 0 1.125rem 1.125rem;
+    }
+    .identity-top {
+      display: flex;
+      align-items: flex-end;
+      gap: 0.875rem;
+      margin-top: -28px;
+      position: relative;
+      z-index: 1;
+    }
+    .identity-top .avatar {
+      width: 4.25rem;
+      height: 4.25rem;
+      border: 4px solid var(--ss-surface);
+      box-shadow: 0 2px 6px #123b4a1f;
+      font-size: 1.375rem;
+    }
+    .identity-meta {
+      padding-top: 26px;
+      padding-bottom: 2px;
+    }
+    .name {
+      font-size: 1.25rem;
+      line-height: 1.2;
+      letter-spacing: -0.015em;
+    }
+    .sub {
+      margin-top: 0.25rem;
+      font-size: 0.875rem;
+      color: #435e6b;
+    }
+    .desktop-role {
+      display: none;
+    }
+
+    .mobile-operator-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.75rem 0.875rem;
+      border: 1px solid #e6dfd0;
+      border-radius: 13px;
+      background: #f8f5ec;
+    }
+    .operator-icon {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 2.25rem;
+      height: 2.25rem;
+      border-radius: 10px;
+      background: #e3f1ed;
+      color: var(--ss-ocean);
+    }
+    .operator-caption {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #4d6673;
+    }
+    .operator-title {
+      display: block;
+      font-size: 0.9375rem;
+      font-weight: 700;
+      color: var(--ss-coastal);
+      overflow-wrap: anywhere;
+    }
+
+    .logout-icon {
+      display: inline-block;
+      flex: none;
+    }
+    .identity :global(.logout) {
+      margin-left: 0;
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #d5e2e0;
+      border-radius: 12px;
+      background: #faf9f4;
+      color: var(--ss-coastal);
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .identity :global(.logout:enabled:hover),
+    .identity :global(.logout:enabled:active) {
+      background: #eef5f3;
+    }
+
+    /* Judul grup dengan ikon garis bersih */
+    .group {
+      gap: 0.625rem;
+    }
+    .group h2 {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
+    }
+    .section-icon {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 1.75rem;
+      height: 1.75rem;
+      border-radius: 9px;
+      background: #e3f1ed;
+      color: var(--ss-ocean);
+    }
+
+    /* Panel pengaturan terang dan mudah dibaca di bawah sinar matahari */
+    .panel {
+      border: 1px solid #d2e2df;
+      border-radius: 18px;
+      box-shadow: 0 2px 8px #123b4a0a;
+      overflow: hidden;
+    }
+    .panel > .row + .row,
+    .panel li + li {
+      border-top-color: #e4eeec;
+    }
+    .row {
+      padding: 1rem;
+      gap: 0.875rem;
+    }
+    .field {
+      gap: 0.25rem;
+      flex: 1 1 11rem;
+    }
+    .label {
+      font-size: 0.8125rem;
+      color: #46616e;
+    }
+    .value {
+      font-size: 1rem;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .value.muted {
+      font-size: 0.9375rem;
+      color: #4d6673;
+    }
+    .help {
+      font-size: 0.8125rem;
+      color: #46616e;
+    }
+
+    /* Tombol ubah yang nyaman disentuh untuk semua kalangan */
+    .row > :global(.ss-button) {
+      min-height: 44px;
+      padding: 0.5rem 0.9375rem;
+      border-color: #c7dcd8;
+      border-radius: 11px;
+      background: #f2f8f6;
+      color: var(--ss-coastal);
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .row > :global(.ss-button:enabled:hover),
+    .row > :global(.ss-button:enabled:active) {
+      background: #e1f0ec;
+    }
+
+    /* Form edit inline: bidang kontras tinggi agar fokus di lapangan */
+    .editor {
+      max-width: none;
+      padding: 0.875rem;
+      border: 1px solid #dce8e6;
+      border-radius: 13px;
+      background: #faf9f4;
+      gap: 0.875rem;
+    }
+    .input {
+      min-height: 48px;
+      padding: 0 14px;
+      border-color: #c3d6d4;
+      border-radius: 11px;
+      font-size: 1rem;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.5rem;
+    }
+    .actions :global(.ss-button) {
+      min-height: 46px;
+      font-size: 0.875rem;
+      border-radius: 11px;
+    }
+    .actions .error {
+      grid-column: 1 / -1;
+    }
+
+    /* Bagian Anggota tim */
+    .group-head {
+      align-items: center;
+    }
+    .group-head .link {
+      min-height: 40px;
+      padding: 0 0.75rem;
+      border: 1px solid #c7dcd8;
+      border-radius: 10px;
+      background: #eaf4f2;
+      color: var(--ss-coastal);
+      font-size: 0.8125rem;
+      font-weight: 600;
+    }
+    .member .avatar.small {
+      width: 2.5rem;
+      height: 2.5rem;
+      background: #e3f1ed;
+      color: var(--ss-coastal);
+      font-size: 0.875rem;
+    }
+
+    /* Penutup ombak ringan di akhir halaman */
+    .mobile-wave-end {
+      display: flex;
+      justify-content: center;
+      padding-top: 0.25rem;
+    }
   }
 </style>

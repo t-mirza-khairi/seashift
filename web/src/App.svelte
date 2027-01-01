@@ -18,8 +18,6 @@
   } from "./lib/demoSwitcher";
   import { authStore } from "./lib/stores/auth.svelte";
 
-  // Sementara false selama pengembangan UI dashboard; ubah ke true saat proteksi login siap diaktifkan.
-  const REQUIRE_AUTH_FOR_DASHBOARD = false;
   // Penanda tab agar reload di /opsi/* tetap memulihkan bar demo tanpa mengirim /api/me untuk Peserta sungguhan.
   const DEMO_TAB_HINT_KEY = "seashift.demo.active";
 
@@ -58,13 +56,22 @@
     return cleaned === "" ? "/" : cleaned;
   }
 
+  function isDashboardPath(path: string): boolean {
+    return path === "/dashboard" || path.startsWith("/dashboard/");
+  }
+
   function navigate(path: string, replace = false) {
-    const target = normalizePath(path);
+    let target = normalizePath(path);
+    let shouldReplace = replace;
+    if (isDashboardPath(target) && authStore.initialized && !authStore.isAuthenticated) {
+      target = "/masuk";
+      shouldReplace = true;
+    }
     if (target === currentPath) return;
-    if (isDashboard && !replace) {
+    if (isDashboard && !shouldReplace) {
       window.history.replaceState({ ...window.history.state, scrollY: window.scrollY }, "");
     }
-    if (replace) {
+    if (shouldReplace) {
       window.history.replaceState({}, "", target);
     } else {
       window.history.pushState({}, "", target);
@@ -165,9 +172,9 @@
     return () => controller.abort();
   });
 
-  // Proteksi rute: /dashboard butuh sesi aktif jika REQUIRE_AUTH_FOR_DASHBOARD aktif
+  // Proteksi rute ketat: /dashboard dan semua sub-rutenya wajib memiliki sesi aktif.
   $effect(() => {
-    if (!REQUIRE_AUTH_FOR_DASHBOARD || !authStore.initialized) return;
+    if (!authStore.initialized) return;
 
     if (isDashboard && !authStore.isAuthenticated) {
       navigate("/masuk", true);
@@ -197,9 +204,9 @@
 </script>
 
 {#snippet dashboardDemoBar()}
-  {#if isDemo}
+  {#if isDemo && authStore.session}
     <DemoRoleSwitcher
-      active={authStore.session?.user.role ?? "owner"}
+      active={authStore.session.user.role}
       switching={demoSwitching}
       error={demoSwitchError}
       onSelect={handleDemoSwitch}
@@ -234,7 +241,7 @@
 {:else if currentPath === "/daftar" || currentPath === "/register"}
   <RegisterPage onNavigate={navigate} />
 {:else if isDashboard}
-  {#if REQUIRE_AUTH_FOR_DASHBOARD && !authStore.initialized}
+  {#if !authStore.initialized}
     <div
       class="flex min-h-dvh items-center justify-center bg-[#FAF9F4] text-sm font-medium text-[#4A6670]"
       role="status"
@@ -242,7 +249,7 @@
     >
       Memeriksa sesi...
     </div>
-  {:else if !REQUIRE_AUTH_FOR_DASHBOARD || authStore.isAuthenticated}
+  {:else if authStore.session}
     <DashboardPage
       path={currentPath}
       onNavigate={navigate}
@@ -250,6 +257,14 @@
       onLogout={handleLogout}
       demoBar={isDemo ? dashboardDemoBar : undefined}
     />
+  {:else}
+    <div
+      class="flex min-h-dvh items-center justify-center bg-[#FAF9F4] text-sm font-medium text-[#4A6670]"
+      role="status"
+      aria-live="polite"
+    >
+      Mengalihkan ke halaman masuk...
+    </div>
   {/if}
 {:else if currentPath === "/join"}
   <JoinPage onNavigate={navigate} />

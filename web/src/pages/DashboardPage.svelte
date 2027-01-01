@@ -33,18 +33,18 @@
   let {
     path,
     onNavigate,
-    session = null,
+    session,
     onLogout,
     demoBar,
   }: {
     path: string;
     onNavigate: (path: string) => void;
-    session?: AuthSession | null;
+    session: AuthSession;
     onLogout?: () => void;
     demoBar?: Snippet;
   } = $props();
 
-  const live = $derived(session !== null);
+  const live = true;
   const liveWeather = createWeatherResource();
   const dashboardStore = createDashboardResource();
 
@@ -87,9 +87,11 @@
     year: "numeric",
   }).format(now);
 
-  const role = $derived<UserRole>(session?.user.role ?? "owner");
-  const operatorName = $derived(session?.operator.name ?? "Operator");
-  const displayName = $derived(session?.user.email.split("@")[0] ?? "Pengguna");
+  const role = $derived<UserRole>(session.user.role);
+  const operatorName = $derived(session.operator.name);
+  const displayName = $derived(
+    session.user.display_name?.trim() || session.user.email.split("@")[0] || "Pengguna",
+  );
 
   const weatherSlides = $derived(dashboardStore.buildWeatherSlides(liveWeather.raw));
   const tripRows = $derived(dashboardStore.buildTripRows(liveWeather.raw));
@@ -218,7 +220,7 @@
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div class="min-w-0">
           <h1 class="text-[clamp(24px,2.15vw,34px)] font-bold tracking-tight wrap-anywhere">
-            {greeting}, <span class="text-[var(--ss-ocean)]">{displayName}!</span>
+            {greeting}, <span class="text-[var(--ss-ocean)]">{displayName}</span>
           </h1>
           <p class="mt-1 text-[13px] text-[var(--ss-muted)]">{operatorName} · {todayLabel}</p>
         </div>
