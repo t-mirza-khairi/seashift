@@ -1,6 +1,7 @@
-use seashift::{
-    agent::{RunOutcome, ToolExecutor, ToolOutput, run_agent},
+use seashift::agent::{
+    RunOutcome, ToolExecutor, ToolOutput,
     llm::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
+    run_agent,
     tools::ParsedCall,
 };
 

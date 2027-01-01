@@ -18,8 +18,8 @@ use axum::{
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use seashift::cases::CaseStatus;
 use seashift::clock::{FakeClock, SystemClock};
-use seashift::runner::CaseRunner;
-use seashift::trace::{CaseStatusEvent, TraceEvent, TraceHub};
+use seashift::agent::runner::CaseRunner;
+use seashift::agent::trace::{CaseStatusEvent, TraceEvent, TraceHub};
 use seashift::triggers::{POLL_INTERVAL, poll_once, run_poller};
 use seashift::weather::{FixtureSource, poll};
 use serde_json::{Value, json};
