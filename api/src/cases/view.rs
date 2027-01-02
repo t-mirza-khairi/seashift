@@ -141,8 +141,9 @@ pub async fn get_case(
                  FROM unnest(r.destination_ids) WITH ORDINALITY AS stop (id, position)
                  JOIN destinations d ON d.operator_id = ct.operator_id AND d.id = stop.id
                 ) AS destinations,
-                (SELECT count(*) FROM participants p
-                 WHERE p.operator_id = ct.operator_id AND p.trip_id = ct.trip_id
+                (SELECT count(*) FROM case_participants cp
+                 WHERE cp.operator_id = ct.operator_id AND cp.case_id = ct.case_id
+                   AND cp.trip_id = ct.trip_id
                 ) AS participant_count,
                 coalesce(ct.affected_reasons, '[]') AS reasons,
                 ct.decision_option_id AS decision

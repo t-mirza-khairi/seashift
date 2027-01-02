@@ -145,12 +145,15 @@ impl AgentTools {
     pub(super) async fn count_trip_participants(
         &self,
         operator_id: Uuid,
+        case_id: Uuid,
         trip_id: Uuid,
     ) -> Result<i32, String> {
         let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM participants WHERE operator_id = $1 AND trip_id = $2",
+            "SELECT count(*) FROM case_participants
+             WHERE operator_id = $1 AND case_id = $2 AND trip_id = $3",
         )
         .bind(operator_id)
+        .bind(case_id)
         .bind(trip_id)
         .fetch_one(&self.pool)
         .await

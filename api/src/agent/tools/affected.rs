@@ -92,7 +92,7 @@ pub(super) async fn execute(
     for a in affected::find_affected_trips(&trips, &warnings, &notices, tools.now) {
         let mut item = affected_trip_json(&a);
         item["participant_count"] =
-            json!(tools.count_trip_participants(operator_id, a.trip_id).await?);
+            json!(tools.count_trip_participants(operator_id, case_id, a.trip_id).await?);
         items.push(item);
     }
 

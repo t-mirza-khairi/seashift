@@ -179,7 +179,7 @@ async fn resolve_option_kind(
                 return Err("waktu keberangkatan tunda masih terdampak Pemicu".into());
             }
 
-            let min_capacity = tools.count_trip_participants(operator_id, trip_id).await?;
+            let min_capacity = tools.count_trip_participants(operator_id, case_id, trip_id).await?;
             if !schedule::trip_vessel_is_free(tools, operator_id, &postponed, &warnings, min_capacity)
                 .await?
             {
@@ -196,7 +196,7 @@ async fn resolve_option_kind(
             let (warnings, notices) = tools.load_trigger_inputs(operator_id, case_id).await?;
 
             let min_wave_m = schedule::required_wave_m(&trip, &warnings);
-            let min_capacity = tools.count_trip_participants(operator_id, trip_id).await?;
+            let min_capacity = tools.count_trip_participants(operator_id, case_id, trip_id).await?;
             let spare = schedule::find_spare_vessels_for_operator(
                 tools,
                 operator_id,
@@ -280,10 +280,11 @@ pub(super) async fn compute_option_cash(
     };
 
     let p_rows: Vec<(Uuid, i64, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT id, amount_paid, return_date FROM participants
-         WHERE operator_id = $1 AND trip_id = $2 ORDER BY name, id",
+        "SELECT participant_id, amount_paid, return_date FROM case_participants
+         WHERE operator_id = $1 AND case_id = $2 AND trip_id = $3 ORDER BY name, participant_id",
     )
     .bind(operator_id)
+    .bind(case_id)
     .bind(trip_id)
     .fetch_all(&tools.pool)
     .await

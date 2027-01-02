@@ -123,6 +123,7 @@ struct Recipient {
 }
 
 /// Dipanggil di dalam transaksi approval, jadi Kasus tidak pernah disetujui tanpa tautan.
+/// `case_participants` melewati Peserta yang sudah refund atau mengambil Voucher di Kasus lain.
 pub async fn issue_links(
     conn: &mut PgConnection,
     operator_id: Uuid,
@@ -137,11 +138,13 @@ pub async fn issue_links(
             "masa berlaku Voucher di luar jangkauan",
         ))?;
     let recipients: Vec<Recipient> = sqlx::query_as(
-        "SELECT p.id, p.name, p.whatsapp, p.amount_paid, p.return_date, o.kind, o.new_departure_at
-         FROM case_trips ct
+        "SELECT cp.participant_id AS id, cp.name, cp.whatsapp, cp.amount_paid, cp.return_date,
+                o.kind, o.new_departure_at
+         FROM case_participants cp
+         JOIN case_trips ct ON ct.operator_id = cp.operator_id AND ct.case_id = cp.case_id
+              AND ct.trip_id = cp.trip_id
          JOIN trip_options o ON o.operator_id = ct.operator_id AND o.id = ct.decision_option_id
-         JOIN participants p ON p.operator_id = ct.operator_id AND p.trip_id = ct.trip_id
-         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active",
+         WHERE cp.operator_id = $1 AND cp.case_id = $2",
     )
     .bind(operator_id)
     .bind(case_id)
