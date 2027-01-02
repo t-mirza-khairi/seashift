@@ -19,7 +19,7 @@ use crate::{
     agent::trace::CaseStatusEvent,
     api_error,
     cases::{
-        CaseStatus,
+        self, CaseStatus, RedraftError,
         lifecycle::{self, ApprovalDetails, TransitionError},
     },
     internal, invalid_input,
@@ -43,6 +43,8 @@ pub enum ApprovalError {
     DeadlineTooLate(DateTime<Utc>),
     /// Keputusan Trip tidak lagi memenuhi syarat menurut data terbaru; pesannya menyebut Trip dan Kapal.
     DecisionOutdated(String),
+    NoAffectedTrips,
+    LlmUnconfigured,
     TripData(TripDataError),
     Links(OptionLinkError),
     Db(sqlx::Error),
@@ -57,6 +59,16 @@ impl From<sqlx::Error> for ApprovalError {
 impl From<TripDataError> for ApprovalError {
     fn from(error: TripDataError) -> Self {
         Self::TripData(error)
+    }
+}
+
+impl From<RedraftError> for ApprovalError {
+    fn from(error: RedraftError) -> Self {
+        match error {
+            RedraftError::Transition(error) => error.into(),
+            RedraftError::NoAffectedTrips => Self::NoAffectedTrips,
+            RedraftError::TripData(error) => error.into(),
+        }
     }
 }
 
@@ -404,6 +416,16 @@ impl IntoResponse for ApprovalError {
             Self::DecisionOutdated(message) => {
                 return api_error(StatusCode::CONFLICT, "decision_outdated", &message);
             }
+            Self::NoAffectedTrips => (
+                StatusCode::CONFLICT,
+                "no_affected_trips",
+                "tidak ada lagi Trip di Kasus ini yang terdampak menurut data",
+            ),
+            Self::LlmUnconfigured => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "llm_unconfigured",
+                "layanan AI belum dikonfigurasi (LLM_API_KEY kosong)",
+            ),
             Self::TripData(error) => return internal(error),
             Self::Links(error) => return error.into_response(),
             Self::Db(error) => return internal(error),
@@ -480,5 +502,22 @@ pub async fn reject_case(
     if status == CaseStatus::Rejected {
         state.runner.enqueue(user.operator_id, case_id);
     }
+    Ok(reply)
+}
+
+/// Owner dan Admin Ops boleh meminta agen menyusun ulang; persetujuannya tetap hanya milik Owner.
+pub async fn redraft_case(
+    State(state): State<AppState>,
+    user: SessionUser,
+    id: CaseId,
+) -> Result<Json<Value>, ApprovalError> {
+    let case_id = parse_id(id)?;
+    // Tanpa agen, Kasus akan tertahan sebagai draf kosong.
+    if state.runner.llm().is_none() {
+        return Err(ApprovalError::LlmUnconfigured);
+    }
+    cases::redraft_manual_case(&state.pool, user.operator_id, case_id, state.clock.now()).await?;
+    let reply = status_reply(&state, user, case_id, CaseStatus::Draft);
+    state.runner.enqueue(user.operator_id, case_id);
     Ok(reply)
 }

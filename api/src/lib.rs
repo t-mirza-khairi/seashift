@@ -401,6 +401,7 @@ fn build_app_with_services(
         .route("/api/cases/{id}/submit", post(approval::submit_case))
         .route(ROUTE_CASE_APPROVE, post(approval::approve_case))
         .route(ROUTE_CASE_REJECT, post(approval::reject_case))
+        .route("/api/cases/{id}/redraft", post(approval::redraft_case))
         .route("/api/outbox", get(options::followup::list_outbox))
         .route("/api/outbox/{id}/sent", post(options::followup::mark_sent))
         .route("/api/refund-obligations", get(options::followup::list_refunds))

@@ -5,6 +5,7 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 pub const DEFAULT_MODEL: &str = "deepseek-flash";
@@ -38,12 +39,18 @@ pub trait LlmClient {
         message: &[LlmMessage],
         tools: &[Value],
     ) -> impl Future<Output = Result<LlmResponse, String>> + Send;
+
+    /// Jeda sebelum mencoba lagi setelah `chat` gagal. LLM tiruan di test tidak perlu menunggu sungguhan.
+    fn pause(&self, delay: Duration) -> impl Future<Output = ()> + Send {
+        tokio::time::sleep(delay)
+    }
 }
 
 #[derive(Clone)]
 pub struct ScriptedLlm {
     responses: Arc<Mutex<VecDeque<Result<LlmResponse, String>>>>,
     seen: Arc<Mutex<Vec<Vec<LlmMessage>>>>,
+    pauses: Arc<Mutex<Vec<Duration>>>,
 }
 
 impl ScriptedLlm {
@@ -51,7 +58,12 @@ impl ScriptedLlm {
         Self {
             responses: Arc::new(Mutex::new(responses.into())),
             seen: Arc::new(Mutex::new(Vec::new())),
+            pauses: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    pub fn pauses(&self) -> Vec<Duration> {
+        self.pauses.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn seen_calls(&self) -> Vec<Vec<LlmMessage>> {
@@ -72,6 +84,12 @@ impl LlmClient for ScriptedLlm {
             .pop_front()
             .unwrap_or_else(|| Err("skrip LLM habis".into()))
     }
+
+    async fn pause(&self, delay: Duration) {
+        if let Ok(mut pauses) = self.pauses.lock() {
+            pauses.push(delay);
+        }
+    }
 }
 
 type BoxChatFuture<'a> = Pin<Box<dyn Future<Output = Result<LlmResponse, String>> + Send + 'a>>;
@@ -82,6 +100,8 @@ trait ErasedLlm: Send + Sync {
         message: &'a [LlmMessage],
         tools: &'a [Value],
     ) -> BoxChatFuture<'a>;
+
+    fn pause_boxed(&self, delay: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 }
 
 impl<T: LlmClient + Send + Sync> ErasedLlm for T {
@@ -91,6 +111,10 @@ impl<T: LlmClient + Send + Sync> ErasedLlm for T {
         tools: &'a [Value],
     ) -> BoxChatFuture<'a> {
         Box::pin(self.chat(message, tools))
+    }
+
+    fn pause_boxed(&self, delay: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(self.pause(delay))
     }
 }
 
@@ -106,6 +130,10 @@ impl SharedLlm {
 impl LlmClient for SharedLlm {
     async fn chat(&self, message: &[LlmMessage], tools: &[Value]) -> Result<LlmResponse, String> {
         self.0.chat_boxed(message, tools).await
+    }
+
+    async fn pause(&self, delay: Duration) {
+        self.0.pause_boxed(delay).await
     }
 }
 
@@ -235,7 +263,7 @@ impl LlmClient for DeepSeekClient {
             .http
             .post(format!("{}/chat/completions", self.base_url))
             .bearer_auth(&self.api_key)
-            .timeout(std::time::Duration::from_secs(60))
+            .timeout(Duration::from_secs(60))
             .json(&body)
             .send()
             .await

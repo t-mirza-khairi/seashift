@@ -189,6 +189,29 @@ pub(crate) async fn replace_trigger(
     Ok(())
 }
 
+/// Kasus Perlu Penanganan Manual kembali ke draf atas permintaan pengguna. Jatah penolakan Owner
+/// dimulai dari nol. `rejection_note` dibiarkan supaya agen bisa membacanya.
+pub(crate) async fn reopen_manual(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    case_id: Uuid,
+) -> Result<(), TransitionError> {
+    let status = lock_status(conn, operator_id, case_id).await?;
+    if status != CaseStatus::NeedsManualHandling {
+        return Err(TransitionError::WrongStatus(status));
+    }
+    sqlx::query(
+        "UPDATE cases SET status = $3, submitted_by = NULL, rejection_count = 0
+         WHERE operator_id = $1 AND id = $2",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .bind(CaseStatus::Draft)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn submit(
     conn: &mut PgConnection,
     operator_id: Uuid,

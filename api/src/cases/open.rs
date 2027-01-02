@@ -6,7 +6,7 @@ use sqlx::{
     types::{Json as SqlJson, Uuid},
 };
 
-use super::lifecycle::{self, CaseStatus};
+use super::lifecycle::{self, CaseStatus, TransitionError};
 use crate::{
     affected::{self, AffectedTrip, HORIZON_HOURS, Reason, SailingNotice, Trip},
     trip_data::{self, TripDataError},
@@ -521,4 +521,72 @@ pub async fn open_case_for_simulation(
         now,
     )
     .await
+}
+
+#[derive(Debug)]
+pub(crate) enum RedraftError {
+    Transition(TransitionError),
+    NoAffectedTrips,
+    TripData(TripDataError),
+}
+
+impl From<TransitionError> for RedraftError {
+    fn from(error: TransitionError) -> Self {
+        Self::Transition(error)
+    }
+}
+
+impl From<TripDataError> for RedraftError {
+    fn from(error: TripDataError) -> Self {
+        Self::TripData(error)
+    }
+}
+
+impl From<sqlx::Error> for RedraftError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::TripData(TripDataError::Db(error))
+    }
+}
+
+/// Kembalikan Kasus Perlu Penanganan Manual ke draf kosong. Trip-nya dihitung ulang, karena selama
+/// status itu Trip boleh diubah manual, sudah berangkat, atau tidak lagi terdampak.
+pub(crate) async fn redraft_manual_case(
+    pool: &PgPool,
+    operator_id: Uuid,
+    case_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), RedraftError> {
+    let mut tx = pool.begin().await?;
+    // Urutan kunci Operator lalu Kasus sama dengan pembukaan Kasus. Permintaan kedua yang bersamaan
+    // menunggu di sini, lalu ditolak karena statusnya sudah draf.
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR UPDATE")
+        .bind(operator_id)
+        .execute(&mut *tx)
+        .await?;
+    lifecycle::reopen_manual(&mut tx, operator_id, case_id).await?;
+
+    let case_trip_ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT trip_id FROM case_trips WHERE operator_id = $1 AND case_id = $2 AND active",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let inputs = trip_data::load_trigger_inputs(&mut tx, operator_id, case_id).await?;
+    let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
+    let trips = trip_data::load_operator_trips(&mut tx, operator_id, now, horizon_end).await?;
+    let affected = affected::find_affected_trips(
+        &trips,
+        &inputs.warnings.unwrap_or_default(),
+        &inputs.notices,
+        now,
+    );
+    let still_affected: Vec<&AffectedTrip> =
+        affected.iter().filter(|a| case_trip_ids.contains(&a.trip_id)).collect();
+    if still_affected.is_empty() {
+        return Err(RedraftError::NoAffectedTrips);
+    }
+    replace_case_trips(&mut tx, operator_id, case_id, &still_affected).await?;
+    tx.commit().await?;
+    Ok(())
 }
