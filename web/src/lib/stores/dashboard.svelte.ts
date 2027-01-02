@@ -1,4 +1,5 @@
 import { ApiError } from "../api/client";
+import { subscribeCaseEvents } from "../api/caseEvents";
 import {
   getCaseDetail,
   listCases,
@@ -22,6 +23,7 @@ import {
 import type { StormSeaAreaOption } from "../api/triggers";
 import type { LatestWeatherResponse } from "../api/weather";
 import { caseCode, caseStatusLabel, triggerKindLabel } from "../caseLabels";
+import { applyStep, isFailedStep, toolLabel } from "../caseTrace";
 import { routes as navRoutes } from "../config/navigation";
 import { formatWib } from "../format";
 import { loadParticipantCounts } from "../tripList";
@@ -32,7 +34,9 @@ import {
   resolveSeaAreaName,
   warningLabel,
 } from "../mappers/weather";
+import type { TraceStep } from "../types/cases";
 import type {
+  ActivityState,
   CaseSummary,
   NotificationItem,
   SearchEntry,
@@ -43,6 +47,13 @@ import type {
 
 // Sama dengan HORIZON_HOURS di api/src/affected.rs.
 const HORIZON_MS = 72 * 60 * 60 * 1000;
+
+// Server langsung memutar ulang langkah lama setelah tersambung; lewat jeda ini Kasus memang belum punya langkah.
+const REPLAY_WAIT_MS = 1_000;
+
+function lastUpdatedAt(item: ApiCaseSummary): number {
+  return Date.parse(item.last_trigger_at ?? item.created_at);
+}
 
 function caseIcon(kind: TriggerKind): "storm" | "document" | "waves" {
   if (kind === "storm_simulation") return "storm";
@@ -84,7 +95,11 @@ export type DashboardResource = {
   readonly apiCases: ApiCaseSummary[];
   readonly completeDraftIds: ReadonlySet<string>;
   readonly activities: TraceRow[];
+  readonly activityState: ActivityState;
+  readonly latestCaseId: string | null;
   load(signal?: AbortSignal): Promise<void>;
+  /** Ikuti langkah agen satu Kasus lewat SSE; mengembalikan fungsi untuk menutup koneksi. */
+  watchActivities(caseId: string): () => void;
   recordOpenedCase(id: string, triggerKind: TriggerKind): void;
   buildTripRows(weather: LatestWeatherResponse | null, includeCancelled?: boolean): TripRow[];
   buildCaseRows(): CaseSummary[];
@@ -106,7 +121,24 @@ export function createDashboardResource(): DashboardResource {
   let apiCases = $state<ApiCaseSummary[]>([]);
   let completeDraftIds = $state<Set<string>>(new Set());
   let sessionCases = $state<ApiCaseSummary[]>([]);
-  let activities = $state<TraceRow[]>([]);
+  let steps = $state.raw<TraceStep[]>([]);
+  let activityState = $state<ActivityState>("ready");
+  const activities = $derived<TraceRow[]>(
+    steps.map((step) => ({
+      case_id: step.case_id,
+      seq: step.seq,
+      at: step.at,
+      title: toolLabel(step.tool),
+      result_summary: step.result_summary,
+      failed: isFailedStep(step),
+    })),
+  );
+  const latestCaseId = $derived(
+    mergedCases().reduce<ApiCaseSummary | null>(
+      (latest, item) => (latest && lastUpdatedAt(latest) >= lastUpdatedAt(item) ? latest : item),
+      null,
+    )?.id ?? null,
+  );
 
   async function load(signal?: AbortSignal) {
     state = "loading";
@@ -170,6 +202,33 @@ export function createDashboardResource(): DashboardResource {
       error = e instanceof ApiError ? e.message : "Data dashboard gagal dimuat.";
       state = "error";
     }
+  }
+
+  function watchActivities(caseId: string): () => void {
+    let replayTimer: ReturnType<typeof setTimeout> | undefined;
+    steps = [];
+    activityState = "loading";
+    const close = subscribeCaseEvents(caseId, {
+      onStep: (step) => {
+        steps = applyStep(steps, step);
+        activityState = "ready";
+      },
+      onStatus: () => {},
+      onConnection: (connection) => {
+        clearTimeout(replayTimer);
+        if (connection === "open") {
+          replayTimer = setTimeout(() => (activityState = "ready"), REPLAY_WAIT_MS);
+        } else if (connection === "closed") {
+          activityState = "error";
+        }
+      },
+    });
+    return () => {
+      clearTimeout(replayTimer);
+      close();
+      steps = [];
+      activityState = "ready";
+    };
   }
 
   function recordOpenedCase(id: string, triggerKind: TriggerKind) {
@@ -374,7 +433,10 @@ export function createDashboardResource(): DashboardResource {
     get apiCases() { return apiCases; },
     get completeDraftIds() { return completeDraftIds; },
     get activities() { return activities; },
+    get activityState() { return activityState; },
+    get latestCaseId() { return latestCaseId; },
     load,
+    watchActivities,
     recordOpenedCase,
     buildTripRows,
     buildCaseRows,

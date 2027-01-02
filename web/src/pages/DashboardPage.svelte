@@ -62,6 +62,12 @@
     return () => controller.abort();
   });
 
+  // Koneksi SSE hanya hidup selama halaman Dashboard terbuka.
+  const activityCaseId = $derived(path === home ? dashboardStore.latestCaseId : null);
+  $effect(() => {
+    if (activityCaseId) return dashboardStore.watchActivities(activityCaseId);
+  });
+
   // Sapaan dan tanggal mengikuti waktu WIB saat ini.
   function wibGreeting(now: Date): string {
     const hour = Number(
@@ -117,6 +123,7 @@
     trips: tripRows,
     cases: caseRows,
     activities: dashboardStore.activities,
+    activityState: dashboardStore.activityState,
     weather: weatherSlides[0] ?? liveWeather.data ?? emptyWeather,
   });
 
@@ -259,6 +266,7 @@
         <Overview
           data={overviewData}
           {role}
+          {pendingApprovals}
           loadState={dashboardStore.state}
           loadError={dashboardStore.error}
           onRetry={refreshAll}
