@@ -14,6 +14,8 @@ use super::{
     db_err, req_uuid, tool_def,
 };
 
+pub const MAX_SUMMARY_CHARS: usize = 500;
+
 #[derive(Debug)]
 pub(super) struct DraftOption {
     pub trip_id: Uuid,
@@ -33,6 +35,7 @@ pub(super) fn schema() -> Value {
         "summary".into(),
         json!({
             "type": "string",
+            "maxLength": MAX_SUMMARY_CHARS,
             "description": "Alasan operasional singkat 1-2 kalimat dalam Bahasa Indonesia untuk Owner (contoh: 'KM Weh Jaya kosong pada 30 Des dan muat 12 orang. Batas gelombangnya 3 m.' atau alasan bila opsi lain tidak tersedia). Pakai 'tidak terdampak menurut data', bukan 'aman'. Dilarang memuat nominal Simulasi Kas atau istilah kode seperti all_join, held, vendor_lost, Postpone."
         }),
     );
@@ -73,12 +76,14 @@ pub(super) fn parse(args: &Value) -> Result<Args, String> {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or("summary wajib diisi")?
-            .to_string();
+            .ok_or("summary wajib diisi")?;
+        if summary.chars().count() > MAX_SUMMARY_CHARS {
+            return Err(format!("summary maksimal {MAX_SUMMARY_CHARS} karakter"));
+        }
         options.push(DraftOption {
             trip_id,
             option,
-            summary,
+            summary: summary.to_string(),
         });
     }
 

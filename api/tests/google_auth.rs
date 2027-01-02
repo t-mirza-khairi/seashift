@@ -18,7 +18,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use http_body_util::BodyExt;
-use seashift::google_auth::GoogleOAuthConfig;
+use seashift::auth::google::GoogleOAuthConfig;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, types::Uuid};
@@ -229,6 +229,13 @@ fn parse_pairs(input: &str) -> HashMap<String, String> {
         .collect()
 }
 
+/// Alamat dibandingkan utuh agar data tambahan atau domain lain membuat test gagal.
+fn assert_login_error(reply: &OAuthReply, code: &str) {
+    assert_eq!(reply.status, StatusCode::FOUND);
+    let expected = format!("http://localhost:5173/masuk?error={code}");
+    assert_eq!(reply.location.as_deref(), Some(expected.as_str()));
+}
+
 fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -306,7 +313,8 @@ async fn google_oauth_register_creates_operator_policy_owner_and_rotates_session
         common::call(&pool, "GET", "/api/cancellation-policy", session_cookie, Value::Null).await;
     assert_eq!(policy.status, StatusCode::OK);
 
-    let sse = Request::get("/api/cases/00000000-0000-0000-0000-000000000000/events")
+    let case = common::seed_case(&pool, "budi@weh.id").await;
+    let sse = Request::get(format!("/api/cases/{}/events", case.case_id))
         .header(header::COOKIE, session_cookie)
         .body(Body::empty())
         .unwrap();
@@ -321,74 +329,78 @@ async fn google_oauth_register_creates_operator_policy_owner_and_rotates_session
     assert_eq!(stored, (None, Some("google-sub-123".into())));
 }
 
+/// Satu putaran login Google penuh: start lalu callback.
+async fn google_login(pool: &PgPool, config: &GoogleOAuthConfig, mock: &MockGoogle) -> OAuthReply {
+    let (cookie, state) = start_oauth(pool, config, mock).await;
+    let uri = format!("/api/auth/google/callback?code=mock-code&state={state}");
+    send_oauth(pool, Some(config.clone()), &uri, &cookie).await
+}
+
 #[sqlx::test]
-async fn google_oauth_existing_user_reuses_operator_by_email_and_sub(pool: PgPool) {
+async fn google_login_never_links_to_an_existing_password_account(pool: PgPool) {
     seashift::session::migrate(&pool).await.unwrap();
-    let registered = common::register(&pool, "budi@weh.id", "Weh Dive").await;
+    // Penyerang lebih dulu mendaftarkan email korban dengan kata sandi miliknya.
+    let attacker = common::register(&pool, "budi@weh.id", "Weh Dive").await;
+    assert_eq!(attacker.status, StatusCode::CREATED);
     let (base_url, mock) = MockGoogle::spawn(json!({
-        "sub": "google-sub-existing",
+        "sub": "google-sub-korban",
         "email": "BUDI@weh.id",
         "email_verified": true,
-        "name": "Operator Baru Tidak Dipakai"
+        "name": "Budi"
+    }))
+    .await;
+
+    let res = google_login(&pool, &mock.config(&base_url), &mock).await;
+    assert_login_error(&res, "account_conflict");
+
+    let subs: Vec<Option<String>> = sqlx::query_scalar("SELECT google_sub FROM users")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(subs, [None]);
+    // Operator yang sempat dibuat di transaksi callback harus ikut batal.
+    let operators: i64 = sqlx::query_scalar("SELECT count(*) FROM operators")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(operators, 1);
+}
+
+#[sqlx::test]
+async fn google_login_reuses_account_by_sub_and_rejects_another_sub(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let (base_url, mock) = MockGoogle::spawn(json!({
+        "sub": "google-sub-1",
+        "email": "budi@weh.id",
+        "email_verified": true,
+        "name": "Weh Dive"
     }))
     .await;
     let config = mock.config(&base_url);
+    let first = google_login(&pool, &config, &mock).await;
+    assert_eq!(first.status, StatusCode::FOUND);
+    let first_me = common::call(&pool, "GET", "/api/me", first.cookie(), Value::Null).await;
 
-    // 1. Masuk lewat kecocokan email terverifikasi -> menautkan google_sub ke Operator lama.
-    let (cookie1, state1) = start_oauth(&pool, &config, &mock).await;
-    let cb1 = send_oauth(
-        &pool,
-        Some(config.clone()),
-        &format!("/api/auth/google/callback?code=mock-code&state={state1}"),
-        &cookie1,
-    )
-    .await;
-    assert_eq!(cb1.status, StatusCode::FOUND);
-    let me1 = common::call(&pool, "GET", "/api/me", cb1.cookie(), Value::Null).await;
-    assert_eq!(me1.body["operator"], registered.body["operator"]);
-
-    // 2. Masuk ulang lewat google_sub walau email Google berubah.
+    // Akun dikenali lewat google_sub walau email Google berubah.
     mock.set_userinfo(json!({
-        "sub": "google-sub-existing",
+        "sub": "google-sub-1",
         "email": "budi-baru@weh.id",
         "email_verified": true,
         "name": "Budi"
     }));
-    let (cookie2, state2) = start_oauth(&pool, &config, &mock).await;
-    let cb2 = send_oauth(
-        &pool,
-        Some(config.clone()),
-        &format!("/api/auth/google/callback?code=mock-code&state={state2}"),
-        &cookie2,
-    )
-    .await;
-    assert_eq!(cb2.status, StatusCode::FOUND);
-    let me2 = common::call(&pool, "GET", "/api/me", cb2.cookie(), Value::Null).await;
-    assert_eq!(me2.body["operator"], registered.body["operator"]);
+    let again = google_login(&pool, &config, &mock).await;
+    assert_eq!(again.status, StatusCode::FOUND);
+    let again_me = common::call(&pool, "GET", "/api/me", again.cookie(), Value::Null).await;
+    assert_eq!(again_me.body, first_me.body);
 
-    let operator_count: i64 = sqlx::query_scalar("SELECT count(*) FROM operators")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(operator_count, 1);
-
-    // 3. google_sub berbeda untuk email yang sudah tertaut ditolak 409.
     mock.set_userinfo(json!({
         "sub": "google-sub-lain",
         "email": "budi@weh.id",
         "email_verified": true,
         "name": "Penyerang"
     }));
-    let (cookie3, state3) = start_oauth(&pool, &config, &mock).await;
-    let cb3 = send_oauth(
-        &pool,
-        Some(config),
-        &format!("/api/auth/google/callback?code=mock-code&state={state3}"),
-        &cookie3,
-    )
-    .await;
-    assert_eq!(cb3.status, StatusCode::CONFLICT);
-    assert_eq!(cb3.body["error"]["code"], "account_conflict");
+    let other = google_login(&pool, &config, &mock).await;
+    assert_login_error(&other, "account_conflict");
 }
 
 #[sqlx::test]
@@ -410,8 +422,7 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         "",
     )
     .await;
-    assert_eq!(no_cookie.status, StatusCode::BAD_REQUEST);
-    assert_eq!(no_cookie.body["error"]["code"], "invalid_state");
+    assert_login_error(&no_cookie, "invalid_state");
 
     let (cookie, state) = start_oauth(&pool, &config, &mock).await;
     let mismatch = send_oauth(
@@ -421,8 +432,7 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         &cookie,
     )
     .await;
-    assert_eq!(mismatch.status, StatusCode::BAD_REQUEST);
-    assert_eq!(mismatch.body["error"]["code"], "invalid_state");
+    assert_login_error(&mismatch, "invalid_state");
 
     // State sudah hangus saat callback gagal, sehingga pemakaian ulang ditolak.
     let replay = send_oauth(
@@ -432,8 +442,7 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         &cookie,
     )
     .await;
-    assert_eq!(replay.status, StatusCode::BAD_REQUEST);
-    assert_eq!(replay.body["error"]["code"], "invalid_state");
+    assert_login_error(&replay, "invalid_state");
 
     let (cookie_cancel, state_cancel) = start_oauth(&pool, &config, &mock).await;
     let cancelled = send_oauth(
@@ -443,9 +452,24 @@ async fn google_oauth_rejects_missing_mismatched_and_replayed_state(pool: PgPool
         &cookie_cancel,
     )
     .await;
-    assert_eq!(cancelled.status, StatusCode::BAD_REQUEST);
-    assert_eq!(cancelled.body["error"]["code"], "oauth_error");
+    assert_login_error(&cancelled, "oauth_error");
     assert_eq!(mock.token_hits(), 0);
+}
+
+#[sqlx::test]
+async fn google_callback_hides_other_failures_and_ignores_query_target(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let (base_url, mock) = MockGoogle::spawn(json!({})).await;
+    let config = mock.config(&base_url);
+    let (cookie, state) = start_oauth(&pool, &config, &mock).await;
+    let uri = format!(
+        "/api/auth/google/callback?code=salah&state={state}&app_url=https://jahat.example&email=budi@weh.id"
+    );
+
+    let reply = send_oauth(&pool, Some(config), &uri, &cookie).await;
+
+    assert_login_error(&reply, "oauth_error");
+    assert_eq!(mock.token_hits(), 1);
 }
 
 #[sqlx::test]
@@ -469,8 +493,7 @@ async fn google_oauth_rejects_unverified_email(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(cb.status, StatusCode::FORBIDDEN);
-    assert_eq!(cb.body["error"]["code"], "email_unverified");
+    assert_login_error(&cb, "email_unverified");
 
     let user_count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&pool)

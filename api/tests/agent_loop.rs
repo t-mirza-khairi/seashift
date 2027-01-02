@@ -1,6 +1,11 @@
-use seashift::{
-    agent::{RunOutcome, ToolExecutor, ToolOutput, run_agent},
+#[allow(dead_code)]
+mod common;
+
+use common::{register, seed_case};
+use seashift::agent::{
+    RunOutcome, ToolExecutor, ToolOutput,
     llm::{LlmMessage, LlmResponse, ScriptedLlm, ToolCall},
+    run_agent,
     tools::ParsedCall,
 };
 
@@ -9,6 +14,14 @@ use sqlx::{PgPool, types::Uuid};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct FakeTools(AtomicUsize);
+
+/// Kasus sungguhan, karena pesan agen wajib merujuk Kasus yang masih ada.
+async fn new_case(pool: &PgPool) -> (Uuid, Uuid) {
+    seashift::session::migrate(pool).await.unwrap();
+    register(pool, "owner@uji.id", "Operator Uji").await;
+    let seeded = seed_case(pool, "owner@uji.id").await;
+    (seeded.operator_id, seeded.case_id)
+}
 
 impl ToolExecutor for FakeTools {
     async fn execute(
@@ -28,7 +41,7 @@ impl ToolExecutor for FakeTools {
 
 #[sqlx::test]
 async fn normal_flow_runs_tool_and_saves_trace(pool: PgPool) {
-    let (op, case) = (Uuid::from_u128(1), Uuid::from_u128(10));
+    let (op, case) = new_case(&pool).await;
     let llm = ScriptedLlm::new(vec![
         Ok(LlmResponse{
             content: Some("Mengecek trip yang terdampak gelombang".into()),
@@ -58,7 +71,7 @@ async fn normal_flow_runs_tool_and_saves_trace(pool: PgPool) {
 
 #[sqlx::test]
 async fn repeated_invalid_args_trigger_manual_handling(pool: PgPool) {
-    let (op, case) = (Uuid::from_u128(1), Uuid::from_u128(11));
+    let (op, case) = new_case(&pool).await;
     let bad = || Ok(LlmResponse {
         content: None,
         tool_calls: vec![ToolCall{
@@ -82,7 +95,7 @@ async fn repeated_invalid_args_trigger_manual_handling(pool: PgPool) {
 
 #[sqlx::test]
 async fn exceeding_step_limit_triggers_manual_handling(pool: PgPool) {
-    let (op, case) = (Uuid::from_u128(1), Uuid::from_u128(12));
+    let (op, case) = new_case(&pool).await;
     let step = |_| Ok(LlmResponse {
         content: None,
         tool_calls: vec![ToolCall{
@@ -101,7 +114,8 @@ async fn exceeding_step_limit_triggers_manual_handling(pool: PgPool) {
 
 #[sqlx::test]
 async fn session_resumes_after_restart_and_isolates_operator(pool: PgPool) {
-    let (op1, op2, case) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(13));
+    let (op1, case) = new_case(&pool).await;
+    let op2 = Uuid::from_u128(2);
     let tools = FakeTools(AtomicUsize::new(0));
 
     let llm1 = ScriptedLlm::new(vec![Ok(LlmResponse {
@@ -270,4 +284,40 @@ fn validate_tool_args_preserves_bounds_and_error_messages() {
         validate_tool_args("tidak_ada", &json!({})).unwrap_err(),
         "tool tidak dikenal: tidak_ada"
     );
+}
+
+#[test]
+fn summary_enforces_max_length_and_system_prompt_guards_injection() {
+    use seashift::agent::validate_tool_args;
+    let id = Uuid::from_u128(1).to_string();
+
+    let ok_summary = "a".repeat(500);
+    assert!(
+        validate_tool_args(
+            "submit_for_approval",
+            &json!({"options": [{"trip_id": id, "kind": "cancel", "summary": ok_summary}]}),
+        )
+        .is_ok()
+    );
+
+    let too_long = "a".repeat(501);
+    assert!(
+        validate_tool_args(
+            "submit_for_approval",
+            &json!({"options": [{"trip_id": id, "kind": "cancel", "summary": too_long}]}),
+        )
+        .is_err()
+    );
+
+    let defs = seashift::agent::tool_definitions();
+    let submit = defs
+        .iter()
+        .find(|t| t["function"]["name"] == "submit_for_approval")
+        .unwrap();
+    assert_eq!(
+        submit["function"]["parameters"]["properties"]["options"]["items"]["properties"]
+            ["summary"]["maxLength"],
+        json!(500)
+    );
+    assert!(seashift::agent::SYSTEM_PROMPT.contains("data tak tepercaya"));
 }

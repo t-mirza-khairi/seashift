@@ -1,9 +1,19 @@
 <script lang="ts">
   import Icon from "../icons/DashboardIcon.svelte";
   import Card from "../ui/Card.svelte";
-  import type { TraceRow } from "../../lib/types/dashboard";
+  import type { ActivityState, TraceRow } from "../../lib/types/dashboard";
 
-  let { activities, onHistory }: { activities: TraceRow[]; onHistory?: () => void } = $props();
+  let { activities, state = "ready", onHistory }: {
+    activities: TraceRow[];
+    state?: ActivityState;
+    onHistory?: () => void;
+  } = $props();
+
+  const EMPTY: Record<ActivityState, string> = {
+    loading: "Memuat aktivitas agen…",
+    ready: "Belum ada aktivitas agen.",
+    error: "Aktivitas agen gagal dimuat.",
+  };
   const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 </script>
 
@@ -17,15 +27,17 @@
   <ol aria-label="Aktivitas agen">
     {#each (onHistory ? activities.slice(-3) : activities) as activity (activity.case_id + "/" + activity.seq)}
       <li>
-        <span class="check"><Icon name="check" size={15} /></span>
+        <span class={["check", { failed: activity.failed }]}>
+          <Icon name={activity.failed ? "close" : "check"} size={15} />
+        </span>
         <div>
-          <strong>{activity.title}</strong>
+          <strong>{activity.title}{#if activity.failed}<span class="sr-only"> (gagal)</span>{/if}</strong>
           <p>{activity.result_summary}</p>
         </div>
         <time datetime={activity.at}>{clock.format(new Date(activity.at))}</time>
       </li>
     {:else}
-      <li class="overview-empty">Belum ada aktivitas agen.</li>
+      <li class="overview-empty">{EMPTY[state]}</li>
     {/each}
   </ol>
 </Card>
@@ -44,6 +56,7 @@
     width: 26px; height: 26px; border-radius: 50%; color: #217550;
     background: #d9f2e6; box-shadow: inset 0 0 0 1px #27845a1c,0 2px 5px #27845a14;
   }
+  .check.failed { color: #a63737; background: #ffeded; box-shadow: inset 0 0 0 1px #a637371c; }
   strong { font-weight: 600; }
   p, time { font-size: 12px; color: var(--ss-muted); margin-top: 2px; }
   time { margin-left: auto; font-variant-numeric: tabular-nums; }

@@ -14,6 +14,7 @@
   let {
     data,
     role,
+    pendingApprovals,
     onNavigate,
     loadState = "ready",
     loadError = null,
@@ -25,6 +26,7 @@
   }: {
     data: OverviewData;
     role: UserRole;
+    pendingApprovals: number;
     onNavigate: (url: string) => void;
     loadState?: "ready" | "loading" | "empty" | "error";
     loadError?: string | null;
@@ -86,14 +88,14 @@
         onOpenPage={() => onNavigate(routes["cuaca-maklumat"])}
       />
     {/if}
-    <StatisticsCards {data} {role} onSelect={selectMetric} />
+    <StatisticsCards {data} {role} {pendingApprovals} onSelect={selectMetric} />
     <div class="panels">
       <RecentCases
         cases={data.cases}
         onSelect={item => onNavigate(routes["pusat-ai"] + "/" + item.id)}
         onAll={() => onNavigate(routes["pusat-ai"])}
       />
-      <AgentActivity activities={data.activities} onHistory={() => onNavigate(routes["pusat-ai"])} />
+      <AgentActivity activities={data.activities} state={data.activityState} onHistory={() => onNavigate(routes["pusat-ai"])} />
     </div>
     <section bind:this={list} tabindex="-1" aria-label="Daftar trip">
       <UpcomingTrips trips={data.trips} bind:filter onSelect={id => onNavigate(routes["daftar-trip"] + "/" + id)} />

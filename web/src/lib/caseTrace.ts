@@ -55,11 +55,15 @@ export function toolLabel(tool: TraceTool): string {
   return TOOL[tool] ?? "Langkah agen";
 }
 
-// shortcut: mendeteksi gagal dari teks args_summary backend (api/src/agent.rs); ganti ke field boolean di SSE TraceStep bila kontrak backend berubah.
+// shortcut: mendeteksi gagal dari teks args_summary backend (api/src/agent/mod.rs); ganti ke field boolean di SSE TraceStep bila kontrak backend berubah.
 const FAILED_TOOL_ARGS = "argumen/eksekusi gagal";
 
+export function isFailedStep(step: TraceStep): boolean {
+  return step.args_summary === FAILED_TOOL_ARGS;
+}
+
 export function isDraftSavedStep(step: TraceStep): boolean {
-  return step.tool === "submit_for_approval" && step.args_summary !== FAILED_TOOL_ARGS;
+  return step.tool === "submit_for_approval" && !isFailedStep(step);
 }
 
 /**

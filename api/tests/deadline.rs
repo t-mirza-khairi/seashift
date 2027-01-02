@@ -10,10 +10,10 @@ use axum::{
 use chrono::{DateTime, TimeDelta, Utc};
 use common::{call, register, seed_case};
 use seashift::{
+    agent::trace::{TraceEvent, TraceHub},
     cases::CaseStatus,
     clock::{Clock, FakeClock},
-    deadline::{run_due, run_worker},
-    trace::{TraceEvent, TraceHub},
+    options::deadline::{run_due, run_worker},
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};

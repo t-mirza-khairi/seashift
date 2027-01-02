@@ -1,5 +1,7 @@
 //! Daftar, login, logout, `/me`, dan undangan Admin Ops. Bentuk request/response: docs/openapi.yml.
 
+pub mod google;
+
 use std::error::Error;
 
 use argon2::{
@@ -9,7 +11,7 @@ use argon2::{
 use axum::{
     Json,
     extract::{State, rejection::JsonRejection},
-    http::StatusCode,
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
 use chrono::{Duration, Utc};
@@ -22,6 +24,7 @@ use tower_sessions::Session;
 
 use crate::{
     AppState, api_error, internal, invalid_input,
+    seed::DemoReset,
     session::{SESSION_USER_KEY, SessionUser},
     tenant::{Role, Tenant},
 };
@@ -30,7 +33,10 @@ const MIN_PASSWORD_CHARS: usize = 8;
 const INVITE_VALID_DAYS: i64 = 7;
 
 /// Tiap hash memakai ~19 MiB; tanpa batas, banjir login bisa menghabiskan memori server.
-static ARGON2_SLOTS: Semaphore = Semaphore::const_new(4);
+pub const ARGON2_MAX_PARALLEL: usize = 4;
+pub static ARGON2_SLOTS: Semaphore = Semaphore::const_new(ARGON2_MAX_PARALLEL);
+/// Cukup untuk lonjakan wajar; lewat dari ini permintaan ditolak 429 supaya antrean tidak menumpuk.
+const ARGON2_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 type JsonBody<T> = Result<Json<T>, JsonRejection>;
 
@@ -98,8 +104,9 @@ pub async fn login(
 ) -> Result<Response, Response> {
     let Json(body) = body.map_err(|_| invalid_input("isi request tidak valid"))?;
     let email = valid_email(&body.email)?;
-    let found: Option<(Uuid, Uuid, Role, Option<String>)> =
-        sqlx::query_as("SELECT id, operator_id, role, password_hash FROM users WHERE email = $1")
+    // Versi sesi dibaca bersama hash: bila kata sandi diganti saat verifikasi, sesi ini langsung basi.
+    let found: Option<(Uuid, Uuid, Role, i32, Option<String>)> =
+        sqlx::query_as("SELECT id, operator_id, role, session_version, password_hash FROM users WHERE email = $1")
             .bind(email)
             .fetch_optional(&state.pool)
             .await
@@ -112,7 +119,7 @@ pub async fn login(
             "email atau kata sandi salah",
         )
     };
-    let Some((user_id, operator_id, role, Some(password_hash))) = found else {
+    let Some((user_id, operator_id, role, session_version, Some(password_hash))) = found else {
         // Tetap menghitung hash supaya lama respons tidak membocorkan email yang terdaftar.
         hash_password(body.password).await?;
         return Err(wrong());
@@ -121,7 +128,7 @@ pub async fn login(
         return Err(wrong());
     }
 
-    let user = SessionUser { user_id, operator_id, role };
+    let user = SessionUser { user_id, operator_id, role, session_version };
     Ok(sign_in(&state, &session, user).await?.into_response())
 }
 
@@ -171,13 +178,36 @@ pub async fn demo_login(
     sign_in_demo(&state, &session, Role::Owner).await
 }
 
+/// Kembalikan Operator demo bersama ke data awal. Operator lain selalu ditolak.
+pub async fn demo_reset(
+    State(state): State<AppState>,
+    user: SessionUser,
+) -> Result<Response, Response> {
+    if user.operator_id != crate::seed::DEMO.id {
+        return Err(api_error(
+            StatusCode::FORBIDDEN,
+            "demo_only",
+            "mengulang demo hanya tersedia di Operator demo",
+        ));
+    }
+    match crate::seed::reset_demo_on_request(&state.pool, state.clock.now()).await.map_err(internal)? {
+        DemoReset::Done => Ok(StatusCode::NO_CONTENT.into_response()),
+        DemoReset::TooSoon { retry_after_secs } => {
+            let message = format!("demo baru saja diulang, coba lagi dalam {retry_after_secs} detik");
+            let mut res = api_error(StatusCode::TOO_MANY_REQUESTS, "demo_reset_cooldown", &message);
+            res.headers_mut().insert(header::RETRY_AFTER, retry_after_secs.into());
+            Ok(res)
+        }
+    }
+}
+
 async fn sign_in_demo(state: &AppState, session: &Session, role: Role) -> Result<Response, Response> {
     let email = match role {
         Role::Owner => crate::seed::DEMO.owner_email,
         Role::AdminOps => crate::seed::DEMO.admin_email,
     };
-    let target_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE operator_id = $1 AND email = $2 AND role = $3",
+    let target: Option<(Uuid, i32)> = sqlx::query_as(
+        "SELECT id, session_version FROM users WHERE operator_id = $1 AND email = $2 AND role = $3",
     )
     .bind(crate::seed::DEMO.id)
     .bind(email)
@@ -185,7 +215,7 @@ async fn sign_in_demo(state: &AppState, session: &Session, role: Role) -> Result
     .fetch_optional(&state.pool)
     .await
     .map_err(internal)?;
-    let Some(user_id) = target_id else {
+    let Some((user_id, session_version)) = target else {
         return Err(api_error(
             StatusCode::NOT_FOUND,
             "demo_account_missing",
@@ -196,6 +226,7 @@ async fn sign_in_demo(state: &AppState, session: &Session, role: Role) -> Result
         user_id,
         operator_id: crate::seed::DEMO.id,
         role,
+        session_version,
     };
     Ok(sign_in(state, session, next).await?.into_response())
 }
@@ -211,6 +242,7 @@ pub async fn invite(
             "hanya Owner yang bisa mengundang Admin Ops",
         ));
     }
+    crate::profile::forbid_demo(user.operator_id)?;
     // UUID v4 berisi 122 bit acak dari OS, cukup untuk token yang tidak bisa ditebak.
     let token = Uuid::new_v4().simple().to_string();
     let expires_at = Utc::now() + Duration::days(INVITE_VALID_DAYS);
@@ -310,9 +342,9 @@ async fn insert_user(
     password_hash: &str,
     role: Role,
 ) -> Result<SessionUser, Response> {
-    let user_id = sqlx::query_scalar(
+    let (user_id, session_version) = sqlx::query_as(
         "INSERT INTO users (operator_id, email, password_hash, role)
-        VALUES ($1, $2, $3, $4) RETURNING id",
+        VALUES ($1, $2, $3, $4) RETURNING id, session_version",
     )
     .bind(operator_id)
     .bind(email)
@@ -328,7 +360,7 @@ async fn insert_user(
         ),
         _ => internal(e),
     })?;
-    Ok(SessionUser { user_id, operator_id, role })
+    Ok(SessionUser { user_id, operator_id, role, session_version })
 }
 
 /// Token acak berentropi tinggi, jadi SHA-256 cukup; Argon2 hanya perlu untuk kata sandi.
@@ -384,7 +416,16 @@ pub(crate) async fn verify_password(password: String, stored: String) -> Result<
 async fn run_argon2<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Box<dyn Error + Send + Sync>> + Send + 'static,
 ) -> Result<T, Response> {
-    let permit = ARGON2_SLOTS.acquire().await.map_err(internal)?;
+    let permit = tokio::time::timeout(ARGON2_MAX_WAIT, ARGON2_SLOTS.acquire())
+        .await
+        .map_err(|_| {
+            api_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "terlalu banyak permintaan masuk, coba lagi sebentar",
+            )
+        })?
+        .map_err(internal)?;
     tokio::task::spawn_blocking(move || {
         // Izin ikut ke thread ini, jadi baru lepas setelah hash selesai walau klien memutus koneksi.
         let _permit = permit;

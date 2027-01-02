@@ -5,9 +5,11 @@
   import type { OverviewData } from "../../lib/types/dashboard";
   import type { UserRole } from "../../lib/api/auth";
 
-  let { data, role, onSelect }: {
+  let { data, role, pendingApprovals, onSelect }: {
     data: OverviewData;
     role: UserRole;
+    /** Dari countPendingApprovals, sama dengan angka menu Persetujuan. */
+    pendingApprovals: number;
     onSelect: (id: string) => void;
   } = $props();
 
@@ -21,16 +23,13 @@
 
   const affected = $derived(data.trips.filter(item => item.affected));
   const owner = $derived(role === "owner");
-  const waiting = $derived(data.cases.filter(item => owner
-    ? item.status === "submitted" || item.status === "needs_manual_handling"
-    : item.status === "draft"));
   const metrics = $derived<Omit<MetricItem, "caption">[]>([
     { id: "trip-mendatang", label: "Trip mendatang", icon: "ship", tone: "neutral", value: data.trips.length },
     { id: "trip-terdampak", label: "Trip terdampak", icon: "alert", tone: "danger", value: affected.length },
     { id: "peserta-terdampak", label: "Peserta terdampak", icon: "users", tone: "info",
       value: affected.reduce((sum, trip) => sum + trip.passengers, 0) },
     { id: "perlu-keputusan", label: owner ? "Perlu keputusan" : "Perlu diajukan",
-      icon: "approval", tone: "warning", value: waiting.length },
+      icon: "approval", tone: "warning", value: pendingApprovals },
   ]);
 </script>
 

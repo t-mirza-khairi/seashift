@@ -1,8 +1,8 @@
 use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use seashift::agent::{RunOutcome, run_agent};
-use seashift::llm::{LlmResponse, ScriptedLlm, ToolCall};
+use seashift::agent::llm::{LlmResponse, ScriptedLlm, ToolCall};
 use seashift::cases::open_cases_for_snapshot;
-use seashift::tools::AgentTools;
+use seashift::agent::tools::AgentTools;
 use seashift::weather::{FixtureSource, poll};
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};

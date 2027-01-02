@@ -1,0 +1,7 @@
+[advisories]
+ignore = [
+    # Hanya muncul di Cargo.lock lewat fitur opsional sqlx-mysql yang tidak diaktifkan (proyek memakai Postgres saja).
+    "RUSTSEC-2023-0071",
+    # Hanya muncul di Cargo.lock lewat fitur opsional sqlx-sqlite yang tidak diaktifkan (proyek memakai Postgres saja).
+    "RUSTSEC-2026-0459",
+]

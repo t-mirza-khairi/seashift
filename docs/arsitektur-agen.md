@@ -1,6 +1,6 @@
 # Arsitektur Agen AI dan Tool Calling Seashift
 
-Dokumen ini menjelaskan cara kerja mesin agen di `api/src/agent.rs`, alur *tool calling*, isolasi `Operator`, penyimpanan sesi tahan restart, dan pengaman menuju `NeedsManualHandling`.
+Dokumen ini menjelaskan cara kerja mesin agen di `api/src/agent/mod.rs`, alur *tool calling*, isolasi `Operator`, penyimpanan sesi tahan restart, dan pengaman menuju `NeedsManualHandling`.
 
 ## 1. Arsitektur Komponen
 
@@ -8,7 +8,7 @@ Dokumen ini menjelaskan cara kerja mesin agen di `api/src/agent.rs`, alur *tool 
 flowchart LR
     Trigger["Pemicu: BMKG / Maklumat / Simulasi Badai"] --> Runner["run_agent (operator_id, case_id)"]
 
-    subgraph Loop["Mesin Agen (api/src/agent.rs)"]
+    subgraph Loop["Mesin Agen (api/src/agent/mod.rs)"]
         Runner --> Prompt["Sisipkan SYSTEM_PROMPT + riwayat"]
         Prompt --> LlmTrait["trait LlmClient"]
         LlmTrait --> Validator["validate_tool_args"]
@@ -50,7 +50,7 @@ sequenceDiagram
         Agent->>LLM: chat(SYSTEM_PROMPT + riwayat, 7 tool_definitions)
         alt Gagal panggil LLM
             LLM-->>Agent: Err(alasan)
-            Note over Agent: consecutive_errors += 1
+            Note over Agent: Jeda 2 detik, lalu 5 detik. Kegagalan ketiga berturut-turut menghentikan agen
         else Balasan teks akhir (tool_calls kosong)
             LLM-->>Agent: LlmResponse(content, [])
             Agent->>DB: Simpan pesan assistant
@@ -73,7 +73,7 @@ sequenceDiagram
                 end
             end
         end
-        alt consecutive_errors >= 3 atau langkah > 15
+        alt consecutive_errors >= 3, LLM gagal 3 kali, atau langkah > 15
             Agent-->>Trigger: RunOutcome::NeedsManualHandling
         end
     end

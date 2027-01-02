@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 use object_store::ObjectStore;
 use sqlx::PgPool;
@@ -63,9 +63,9 @@ async fn serve() {
     }
 
     // Hub yang sama dipakai agen, worker tenggat, dan server agar semua event sampai ke browser.
-    let trace_hub = seashift::trace::TraceHub::new();
-    let llm = match seashift::llm::DeepSeekClient::from_env() {
-        Some(client) => Some(seashift::llm::SharedLlm::new(client)),
+    let trace_hub = seashift::agent::trace::TraceHub::new();
+    let llm = match seashift::agent::llm::DeepSeekClient::from_env() {
+        Some(client) => Some(seashift::agent::llm::SharedLlm::new(client)),
         None => {
             eprintln!("peringatan: LLM_API_KEY belum diisi; agen AI tidak berjalan otomatis");
             None
@@ -78,7 +78,7 @@ async fn serve() {
             None
         }
     };
-    let runner = seashift::runner::CaseRunner::new(pool.clone(), llm, trace_hub.clone());
+    let runner = seashift::agent::runner::CaseRunner::new(pool.clone(), llm, trace_hub.clone());
     match runner.resume_interrupted().await {
         Ok(0) => {}
         Ok(n) => println!("melanjutkan {n} Kasus yang terputus"),
@@ -95,11 +95,16 @@ async fn serve() {
         Arc::new(seashift::clock::SystemClock),
     ));
 
-    tokio::spawn(seashift::deadline::run_worker(
+    tokio::spawn(seashift::options::deadline::run_worker(
         pool.clone(),
         trace_hub.clone(),
         Arc::new(seashift::clock::SystemClock),
-        seashift::deadline::CHECK_INTERVAL,
+        seashift::options::deadline::CHECK_INTERVAL,
+    ));
+
+    tokio::spawn(seashift::session::run_cleanup(
+        pool.clone(),
+        seashift::session::CLEANUP_INTERVAL,
     ));
 
     // Tanpa DEMO_PASSWORD, Operator demo tidak dibuat dan tidak ada reset malam.
@@ -117,11 +122,16 @@ async fn serve() {
     let app = seashift::app_with_services(
         pool,
         trace_hub,
-        seashift::google_auth::GoogleOAuthConfig::from_env(),
+        seashift::auth::google::GoogleOAuthConfig::from_env(),
         runner,
         notice_store,
     );
-    axum::serve(listener, app).await.expect("port sudah dipakai");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("port sudah dipakai");
 }
 
 fn env_nonempty(name: &str) -> Option<String> {

@@ -20,6 +20,8 @@ use crate::{
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(60);
 /// Jam WIB, setelah backup Postgres pukul 02.00 (docs/deploy.md).
 const RESET_HOUR_WIB: i64 = 3;
+/// Jeda minimal antar reset lewat tombol "Ulangi demo", dihitung bersama untuk semua juri.
+pub const DEMO_RESET_COOLDOWN: TimeDelta = TimeDelta::seconds(60);
 
 /// Kode dan nama Perairan, persis seperti di data BMKG.
 type SeaAreaSeed = (&'static str, &'static str);
@@ -423,7 +425,7 @@ pub async fn reset_operator(
 ) -> Result<(), SeedError> {
     let password_hash = auth::hash_new_password(password.to_string())
         .await
-        .map_err(|_| "kata sandi seed ditolak (minimal 8 karakter)")?;
+        .map_err(|_| "kata sandi seed gagal di-hash (minimal 8 karakter, atau server sibuk)")?;
 
     let mut tx = pool.begin().await?;
     // created_at mencatat waktu isi ulang terakhir; dibaca reset_demo_if_due.
@@ -445,7 +447,41 @@ pub async fn reset_operator(
     Ok(())
 }
 
+pub enum DemoReset {
+    Done,
+    TooSoon { retry_after_secs: i64 },
+}
+
+/// Kembalikan data `DEMO` ke awal atas permintaan juri. Akun tidak disentuh, jadi semua sesi tetap masuk.
+/// Jeda dihitung dari `created_at` di baris yang dikunci, jadi dua klik bersamaan hanya me-reset sekali.
+pub async fn reset_demo_on_request(pool: &PgPool, now: DateTime<Utc>) -> Result<DemoReset, SeedError> {
+    let mut tx = pool.begin().await?;
+    let last: DateTime<Utc> =
+        sqlx::query_scalar("SELECT created_at FROM operators WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(DEMO.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let wait = last + DEMO_RESET_COOLDOWN - now;
+    if wait > TimeDelta::zero() {
+        return Ok(DemoReset::TooSoon { retry_after_secs: wait.num_seconds().max(1) });
+    }
+    sqlx::query("UPDATE operators SET created_at = $2 WHERE id = $1")
+        .bind(DEMO.id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    clear_business_data(&mut tx, DEMO.id).await?;
+    insert_business_data(&mut tx, &DEMO, wib_date(now)).await?;
+    tx.commit().await?;
+    Ok(DemoReset::Done)
+}
+
 async fn clear_business_data(conn: &mut PgConnection, operator_id: Uuid) -> Result<(), sqlx::Error> {
+    // Agen yang masih bekerja menunggu kunci ini, lalu tulisannya ditolak foreign key ke cases.
+    sqlx::query("SELECT id FROM cases WHERE operator_id = $1 ORDER BY created_at, id FOR UPDATE")
+        .bind(operator_id)
+        .execute(&mut *conn)
+        .await?;
     // case_trips dan trip_options saling merujuk, jadi satu arah dilepas dulu.
     sqlx::query("UPDATE case_trips SET decision_option_id = NULL WHERE operator_id = $1")
         .bind(operator_id)

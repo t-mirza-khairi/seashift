@@ -61,11 +61,12 @@ async fn profile_updates_stay_inside_own_operator(pool: PgPool) {
     let (rubiah, rubiah_owner) = seed(&pool, "rubiah").await;
 
     assert!(weh.set_display_name(weh_owner, Some("Budi")).await.unwrap());
-    assert!(weh.set_email(weh_owner, "Budi@Weh.id").await.unwrap());
+    assert_eq!(weh.set_email(weh_owner, 1, "Budi@Weh.id").await.unwrap(), Some(2));
     weh.rename_operator("Weh Dive").await.unwrap();
 
     assert!(!weh.set_display_name(rubiah_owner, Some("Penyusup")).await.unwrap());
-    assert!(!weh.set_email(rubiah_owner, "curi@weh.id").await.unwrap());
+    assert_eq!(weh.set_email(rubiah_owner, 1, "curi@weh.id").await.unwrap(), None);
+    assert_eq!(weh.session_version(rubiah_owner).await.unwrap(), None);
 
     let own = weh.find_user(weh_owner).await.unwrap().unwrap();
     assert_eq!(own.display_name.as_deref(), Some("Budi"));
@@ -84,8 +85,12 @@ async fn updates_only_touch_the_given_user(pool: PgPool) {
     let admin = add_admin(&pool, owner, "admin@x.id").await;
 
     assert!(weh.set_display_name(owner, Some("Budi")).await.unwrap());
-    assert!(weh.set_email(owner, "budi@x.id").await.unwrap());
-    assert!(weh.set_password_hash(owner, "hash-baru").await.unwrap());
+    assert_eq!(weh.set_email(owner, 1, "budi@x.id").await.unwrap(), Some(2));
+    assert_eq!(weh.set_password_hash(owner, 2, "hash-baru").await.unwrap(), Some(3));
+    // Versi sesi yang sudah dicabut tidak bisa lagi mengganti kata sandi.
+    assert_eq!(weh.set_password_hash(owner, 2, "hash-basi").await.unwrap(), None);
+    assert_eq!(weh.password_hash(owner).await.unwrap().as_deref(), Some("hash-baru"));
+    assert_eq!(weh.session_version(admin).await.unwrap(), Some(1));
 
     let other = weh.find_user(admin).await.unwrap().unwrap();
     assert_eq!(other.display_name, None);
@@ -113,7 +118,7 @@ async fn taken_email_is_rejected_without_overwriting(pool: PgPool) {
     let (weh, weh_owner) = seed(&pool, "weh").await;
     let (rubiah, rubiah_owner) = seed(&pool, "rubiah").await;
 
-    let err = weh.set_email(weh_owner, "RUBIAH@x.id").await.unwrap_err();
+    let err = weh.set_email(weh_owner, 1, "RUBIAH@x.id").await.unwrap_err();
     assert!(err.as_database_error().unwrap().is_unique_violation());
 
     assert_eq!(weh.find_user(weh_owner).await.unwrap().unwrap().email, "weh@x.id");
@@ -143,10 +148,10 @@ async fn password_hash_stays_inside_own_operator(pool: PgPool) {
     let (weh, weh_owner) = seed(&pool, "weh").await;
     let (rubiah, rubiah_owner) = seed(&pool, "rubiah").await;
 
-    assert!(weh.set_password_hash(weh_owner, "hash-baru").await.unwrap());
+    assert_eq!(weh.set_password_hash(weh_owner, 1, "hash-baru").await.unwrap(), Some(2));
     assert_eq!(weh.password_hash(weh_owner).await.unwrap().as_deref(), Some("hash-baru"));
 
     assert_eq!(weh.password_hash(rubiah_owner).await.unwrap(), None);
-    assert!(!weh.set_password_hash(rubiah_owner, "hash-curian").await.unwrap());
+    assert_eq!(weh.set_password_hash(rubiah_owner, 1, "hash-curian").await.unwrap(), None);
     assert_eq!(rubiah.password_hash(rubiah_owner).await.unwrap().as_deref(), Some("hash"));
 }

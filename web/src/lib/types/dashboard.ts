@@ -26,7 +26,10 @@ export type TraceRow = {
   at: string;
   title: string;
   result_summary: string;
+  failed: boolean;
 };
+
+export type ActivityState = "loading" | "ready" | "error";
 
 // windSpeed null bila sumber tidak memberi data angin (backend saat ini belum mengirimnya).
 export type WeatherCardData = Omit<WeatherSnapshot, "windSpeed"> & {
@@ -67,5 +70,6 @@ export type OverviewData = {
   cases: CaseSummary[];
   trips: TripRow[];
   activities: TraceRow[];
+  activityState: ActivityState;
   weather: WeatherCardData;
 };

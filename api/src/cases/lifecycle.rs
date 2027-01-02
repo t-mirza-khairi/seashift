@@ -161,12 +161,21 @@ pub(crate) async fn insert_draft(
     .await
 }
 
-pub(crate) async fn reset_to_draft(
+/// Kembalikan Kasus ke draf karena Pemicu baru. Pemicu yang digantikan tetap dicatat.
+pub(crate) async fn replace_trigger(
     conn: &mut PgConnection,
     operator_id: Uuid,
     case_id: Uuid,
     trigger_id: Uuid,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO case_previous_triggers (operator_id, case_id, trigger_id)
+         SELECT operator_id, id, trigger_id FROM cases WHERE operator_id = $1 AND id = $2",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query(
         "UPDATE cases SET trigger_id = $3, status = $4, submitted_by = NULL
          WHERE operator_id = $1 AND id = $2",
@@ -174,6 +183,29 @@ pub(crate) async fn reset_to_draft(
     .bind(operator_id)
     .bind(case_id)
     .bind(trigger_id)
+    .bind(CaseStatus::Draft)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Kasus Perlu Penanganan Manual kembali ke draf atas permintaan pengguna. Jatah penolakan Owner
+/// dimulai dari nol. `rejection_note` dibiarkan supaya agen bisa membacanya.
+pub(crate) async fn reopen_manual(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    case_id: Uuid,
+) -> Result<(), TransitionError> {
+    let status = lock_status(conn, operator_id, case_id).await?;
+    if status != CaseStatus::NeedsManualHandling {
+        return Err(TransitionError::WrongStatus(status));
+    }
+    sqlx::query(
+        "UPDATE cases SET status = $3, submitted_by = NULL, rejection_count = 0
+         WHERE operator_id = $1 AND id = $2",
+    )
+    .bind(operator_id)
+    .bind(case_id)
     .bind(CaseStatus::Draft)
     .execute(conn)
     .await?;

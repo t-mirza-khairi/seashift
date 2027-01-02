@@ -210,7 +210,7 @@ pub(super) async fn find_weather_window(
     .map_err(|e| format!("gagal cari weather window: {e:?}"))?;
 
     let min_capacity = tools
-        .count_trip_participants(operator_id, args.trip_id)
+        .count_trip_participants(operator_id, case_id, args.trip_id)
         .await?;
     let mut items: Vec<Value> = Vec::new();
     // shortcut: dua query per tanggal (maks 30), gabungkan jika data Operator membesar.

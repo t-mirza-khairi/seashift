@@ -266,6 +266,11 @@ async fn original_vessel_and_reason_survive_vessel_swap(pool: PgPool) {
     let fx = seed(&pool, "Weh", 1).await;
     let case_id = simulate(&pool, fx.operator_id, "sedang", 2.5).await;
     let vessel = add_vessel(&pool, fx.operator_id, "KM Besar").await;
+    sqlx::query("UPDATE vessels SET max_wave_m = 3.0 WHERE id = $1")
+        .bind(vessel)
+        .execute(&pool)
+        .await
+        .unwrap();
     let option = add_option(&pool, &fx, case_id, 1, "swap_vessel", None, Some(vessel), None).await;
     assert_origin_survives_approval(&pool, &fx, case_id, option).await;
 
@@ -283,6 +288,15 @@ async fn original_route_survives_reroute(pool: PgPool) {
     let fx = seed(&pool, "Weh", 1).await;
     let case_id = simulate(&pool, fx.operator_id, "sedang", 2.5).await;
     let destination = add_destination(&pool, fx.operator_id, "Teluk").await;
+    // Badainya di Perairan Sabang, jadi Rute pengganti harus di Perairan lain.
+    sqlx::query(
+        "WITH s AS (INSERT INTO sea_areas (code, name) VALUES ('P.T.01', 'Perairan Teluk') RETURNING code)
+         UPDATE destinations SET sea_area_code = s.code FROM s WHERE id = $1",
+    )
+    .bind(destination)
+    .execute(&pool)
+    .await
+    .unwrap();
     let route = add_route(&pool, fx.operator_id, "Rute Teluk", &[destination]).await;
     let option = add_option(&pool, &fx, case_id, 1, "reroute", None, None, Some(route)).await;
     assert_origin_survives_approval(&pool, &fx, case_id, option).await;

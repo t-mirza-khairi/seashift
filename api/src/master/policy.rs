@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 use super::{ApiResult, Input, check};
 use crate::{AppState, api_error, internal, session::SessionUser, tenant::Role};
 
+/// Batas atas nilai Voucher (300%) agar insentif tetap wajar dan tidak memicu overflow di `cash.rs`.
+pub const MAX_VOUCHER_VALUE_PCT: i32 = 300;
+/// Batas atas masa berlaku Voucher (10 tahun) agar penjumlahan tanggal tidak keluar jangkauan.
+pub const MAX_VOUCHER_VALID_DAYS: i32 = 3650;
+
 #[derive(Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
@@ -49,8 +54,10 @@ pub async fn update_policy(
     }
     let refund_ok = (0..=100).contains(&input.weather_refund_pct);
     check(refund_ok, "weather_refund_pct harus antara 0 dan 100")?;
-    check(input.voucher_value_pct >= 0, "voucher_value_pct tidak boleh negatif")?;
-    check(input.voucher_valid_days > 0, "voucher_valid_days minimal 1")?;
+    let voucher_pct_ok = (0..=MAX_VOUCHER_VALUE_PCT).contains(&input.voucher_value_pct);
+    check(voucher_pct_ok, "voucher_value_pct harus antara 0 dan 300")?;
+    let valid_days_ok = (1..=MAX_VOUCHER_VALID_DAYS).contains(&input.voucher_valid_days);
+    check(valid_days_ok, "voucher_valid_days harus antara 1 dan 3650")?;
     sqlx::query_as(
         "UPDATE cancellation_policies SET weather_refund_pct = $2, voucher_value_pct = $3,
              voucher_valid_days = $4, cancel_default_choice = $5

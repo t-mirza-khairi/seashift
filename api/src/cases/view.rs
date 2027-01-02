@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::types::Uuid;
 
-use super::CaseStatus;
-use crate::{AppState, affected::Reason, api_error, followup, internal, session::SessionUser};
+use super::{CaseOutcome, CaseStatus, OutcomeError, case_outcome};
+use crate::{
+    AppState, affected::Reason, api_error, internal, options::followup, session::SessionUser,
+};
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct CaseSummary {
@@ -139,8 +141,9 @@ pub async fn get_case(
                  FROM unnest(r.destination_ids) WITH ORDINALITY AS stop (id, position)
                  JOIN destinations d ON d.operator_id = ct.operator_id AND d.id = stop.id
                 ) AS destinations,
-                (SELECT count(*) FROM participants p
-                 WHERE p.operator_id = ct.operator_id AND p.trip_id = ct.trip_id
+                (SELECT count(*) FROM case_participants cp
+                 WHERE cp.operator_id = ct.operator_id AND cp.case_id = ct.case_id
+                   AND cp.trip_id = ct.trip_id
                 ) AS participant_count,
                 coalesce(ct.affected_reasons, '[]') AS reasons,
                 ct.decision_option_id AS decision
@@ -195,4 +198,25 @@ pub async fn get_case(
         trips,
         messages,
     }))
+}
+
+pub async fn get_case_outcome(
+    State(state): State<AppState>,
+    user: SessionUser,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<CaseOutcome>, Response> {
+    let not_found = || api_error(StatusCode::NOT_FOUND, "not_found", "Kasus tidak ditemukan");
+    let Path(case_id) = id.map_err(|_| not_found())?;
+
+    match case_outcome(&state.pool, user.operator_id, case_id).await {
+        Ok(outcome) => Ok(Json(outcome)),
+        Err(OutcomeError::NotFound) => Err(not_found()),
+        Err(OutcomeError::NotApproved) => Err(api_error(
+            StatusCode::CONFLICT,
+            "not_approved",
+            "Kasus belum disetujui, jadi belum punya hasil",
+        )),
+        Err(OutcomeError::Cash(error)) => Err(internal(format!("hasil Kasus: {error:?}"))),
+        Err(OutcomeError::Db(error)) => Err(internal(error)),
+    }
 }

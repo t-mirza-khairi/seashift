@@ -5,7 +5,7 @@ info:
   version: 0.1.0
   description: |
     Uang dalam integer rupiah. Waktu ISO 8601 dengan zona.
-    Semua endpoint memakai cookie sesi HttpOnly, kecuali /auth/* (selain /auth/logout dan /auth/demo-switch) dan /opsi/*.
+    Semua endpoint memakai cookie sesi HttpOnly, kecuali /auth/* (selain /auth/logout, /auth/demo-switch, dan /auth/demo-reset) dan /opsi/*.
     Setiap data dibatasi Operator dari sesi.
 servers:
   - url: /api
@@ -48,6 +48,7 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /auth/login:
     post:
       tags: [auth]
@@ -65,6 +66,7 @@ paths:
               schema: { $ref: '#/components/schemas/Me' }
         '401': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /auth/logout:
     post:
       tags: [auth]
@@ -96,6 +98,7 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '410': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /auth/demo-login:
     post:
       tags: [auth]
@@ -131,6 +134,27 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /auth/demo-reset:
+    post:
+      tags: [auth]
+      summary: Kembalikan Operator demo ke data awal
+      description: |
+        Hanya untuk sesi Operator demo, dan hanya Operator demo itu yang di-reset.
+        Data demo dipakai bersama, jadi Kasus pengunjung lain ikut terhapus. Akun dan sesi login tetap ada.
+        Setelah satu reset, reset berikutnya ditolak selama 60 detik (`demo_reset_cooldown`).
+      responses:
+        '204': { description: Data demo kembali ke awal }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429':
+          description: Demo baru saja diulang, atau terlalu banyak permintaan dari alamat IP yang sama
+          headers:
+            Retry-After:
+              description: Sisa waktu tunggu dalam detik
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /auth/google:
     get:
       tags: [auth]
@@ -155,6 +179,11 @@ paths:
         memastikan `email_verified = true`, lalu menerbitkan cookie sesi `HttpOnly` yang sama
         dengan `/auth/login` (memakai `cycle_id`). Pengguna baru dibuatkan Operator,
         `cancellation_policies` default, dan akun ber-role `owner`.
+        Email yang sudah terdaftar tanpa akun Google ini ditolak (`account_conflict`), tidak ditautkan otomatis.
+
+        Kegagalan juga menjawab 302, ke `${APP_URL}/masuk?error=<kode>`, karena browser membuka alamat ini
+        sebagai halaman penuh. Kode hanya salah satu dari `account_conflict`, `email_unverified`,
+        `invalid_state`, atau `oauth_error` (dibatalkan, atau kegagalan lain yang rinciannya ada di log server).
       security: []
       parameters:
         - name: code
@@ -171,17 +200,12 @@ paths:
           schema: { type: string }
       responses:
         '302':
-          description: Login berhasil (Set-Cookie sesi baru) dan diarahkan ke `${APP_URL}/dashboard`
+          description: Berhasil ke `${APP_URL}/dashboard` (Set-Cookie sesi baru), gagal ke `${APP_URL}/masuk?error=<kode>`
           headers:
             Location:
               schema: { type: string, format: uri }
             Set-Cookie:
               schema: { type: string }
-        '400': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
-        '422': { $ref: '#/components/responses/Error' }
-        '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
   /me:
     get:
@@ -217,7 +241,7 @@ paths:
   /me/email:
     put:
       tags: [auth]
-      summary: Ubah email pengguna sendiri (dinormalisasi ke huruf kecil)
+      summary: Ubah email pengguna sendiri (dinormalisasi ke huruf kecil); semua sesi lain dicabut
       requestBody:
         required: true
         content:
@@ -230,7 +254,7 @@ paths:
                 current_password: { type: string }
       responses:
         '200':
-          description: Email diperbarui dan langsung berlaku untuk masuk berikutnya
+          description: Email diperbarui dan langsung berlaku untuk masuk berikutnya (Set-Cookie sesi baru)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
@@ -238,10 +262,11 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /me/password:
     put:
       tags: [auth]
-      summary: Ubah kata sandi pengguna sendiri; sesi lain tetap berlaku
+      summary: Ubah kata sandi pengguna sendiri; semua sesi lain dicabut
       requestBody:
         required: true
         content:
@@ -253,11 +278,12 @@ paths:
                 current_password: { type: string }
                 new_password: { type: string, minLength: 8 }
       responses:
-        '204': { description: Kata sandi diperbarui }
+        '204': { description: Kata sandi diperbarui (Set-Cookie sesi baru) }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /operator:
     patch:
       tags: [auth]
@@ -649,6 +675,31 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CaseDetail' }
         '404': { $ref: '#/components/responses/Error' }
+  /cases/{id}/outcome:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [kasus]
+      summary: Hasil Kasus setelah disetujui (#161, #162)
+      description: |
+        Rekap jawaban Peserta, uang keluar nyata dibanding perkiraan campuran, Refund dan Voucher,
+        serta lama keputusan. Owner dan Admin Ops sama-sama boleh membaca.
+        Trip yang sudah pindah ke Kasus lain (`case_trips.active = false`) tidak dihitung.
+      responses:
+        '200':
+          description: Hasil Kasus
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaseOutcome' }
+        '404':
+          description: '`not_found`: Kasus tidak ada atau milik Operator lain'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`not_approved`: Kasus belum disetujui, jadi belum punya hasil'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /cases/{id}/events:
     parameters:
       - { $ref: '#/components/parameters/Id' }
@@ -672,6 +723,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/TraceStep'
                   - $ref: '#/components/schemas/CaseStatusEvent'
+        '404': { description: Kasus tidak ada atau milik Operator lain, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /cases/{id}/submit:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -686,6 +738,10 @@ paths:
     post:
       tags: [kasus]
       summary: Owner saja. Body tidak menerima nominal.
+      description: |
+        Kapal setiap Trip diperiksa ulang terhadap data terbaru dan keputusan lain di Kasus.
+        409 `decision_outdated`: Kapal sudah dipakai Trip lain pada hari WIB yang sama dengan Rute atau
+        jam berbeda, kapasitasnya kurang untuk total Peserta di keberangkatan itu, atau Trip masih terdampak. Pesannya menyebut Trip dan Kapal, dan tidak ada data yang berubah.
       requestBody:
         required: true
         content:
@@ -737,6 +793,21 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /cases/{id}/redraft:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [kasus]
+      summary: Owner atau Admin Ops meminta agen menyusun ulang Kasus Perlu Penanganan Manual
+      description: |
+        Status kembali ke `draft`, Opsi Trip lama dihapus, lalu agen berjalan di latar belakang.
+        Trip yang tidak lagi terdampak keluar dari Kasus, dan hitungan penolakan dimulai dari nol.
+        409 `wrong_case_status` untuk status lain; 409 `no_affected_trips` bila tidak ada Trip yang masih terdampak;
+        503 `llm_unconfigured` bila layanan AI belum dikonfigurasi.
+      responses:
+        '200': { $ref: '#/components/responses/CaseStatus' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 
   # ---------- Outbox ----------
   /outbox:
@@ -1104,7 +1175,7 @@ components:
         new_route_name: { type: [string, 'null'], description: Nama Rute baru; hanya untuk reroute }
         cash_simulation: { $ref: '#/components/schemas/CashSimulation' }
     AffectedReason:
-      description: Alasan Trip terdampak menurut data Pemicu, dicatat saat Kasus dibuka atau diperbarui Pemicu baru.
+      description: Alasan Trip terdampak menurut semua Pemicu Kasus yang berlaku, dicatat saat Kasus dibuka atau diperbarui Pemicu baru.
       oneOf:
         - type: object
           required: [kind, sea_area_name, wave_max_m, vessel_max_wave_m]
@@ -1123,6 +1194,57 @@ components:
           properties:
             kind: { type: string, const: notice_vessel_type }
             vessel_type: { type: string, enum: [open_deck, cabin, speedboat] }
+    CaseOutcome:
+      type: object
+      required: [case_id, provisional, answers, money, refund, voucher_total, opened_at, approved_at]
+      properties:
+        case_id: { type: string, format: uuid }
+        provisional:
+          type: boolean
+          description: true selama masih ada Peserta yang belum menjawab
+        answers:
+          type: object
+          required: [join, voucher, refund, pending, defaulted]
+          properties:
+            join: { type: integer }
+            voucher: { type: integer }
+            refund: { type: integer }
+            pending: { type: integer, description: Peserta yang belum menjawab }
+            defaulted:
+              type: integer
+              description: Bagian dari join/voucher/refund yang terisi dari Pilihan Bawaan (`option_links.is_default`)
+        money:
+          type: object
+          required: [actual_out, simulated_mixed_out]
+          properties:
+            actual_out:
+              allOf: [{ $ref: '#/components/schemas/Rupiah' }]
+              description: >-
+                Total Kewajiban Refund ditambah biaya tambahan Rute (`all_join.out`)
+                untuk Trip yang punya minimal satu Peserta ikut. Voucher tidak dijumlahkan.
+            simulated_mixed_out:
+              allOf: [{ $ref: '#/components/schemas/Rupiah' }]
+              description: Jumlah `cash_simulation.mixed.out` dari Opsi Trip yang dipilih
+        refund:
+          type: object
+          required: [total, paid]
+          properties:
+            total: { $ref: '#/components/schemas/Rupiah' }
+            paid:
+              allOf: [{ $ref: '#/components/schemas/Rupiah' }]
+              description: Kewajiban Refund yang `paid_at` terisi
+        voucher_total: { $ref: '#/components/schemas/Rupiah' }
+        opened_at: { type: string, format: date-time, description: '`cases.created_at`' }
+        approved_at: { type: string, format: date-time, description: '`cases.approved_at`' }
+      example:
+        case_id: 7d3c2a50-1f0e-4c1a-9a55-2f1c5b0d9e11
+        provisional: true
+        answers: { join: 18, voucher: 6, refund: 4, pending: 4, defaulted: 0 }
+        money: { actual_out: 3450000, simulated_mixed_out: 3200000 }
+        refund: { total: 3000000, paid: 1500000 }
+        voucher_total: 4950000
+        opened_at: '2027-01-02T08:00:00+07:00'
+        approved_at: '2027-01-02T10:15:00+07:00'
     CaseDetail:
       type: object
       properties:
@@ -1147,7 +1269,7 @@ components:
                   properties:
                     id: { type: string, format: uuid }
                     name: { type: string }
-              participant_count: { type: integer }
+              participant_count: { type: integer, description: Tidak menghitung Peserta yang sudah memilih refund atau Voucher di Kasus lain }
               reasons:
                 type: array
                 description: Kosong untuk Kasus yang dibuka sebelum alasan mulai dicatat

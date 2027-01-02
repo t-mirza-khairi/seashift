@@ -13,7 +13,6 @@
     areaQuery = $bindable(""),
     seaAreaCode = $bindable(""),
     seaAreas = [],
-    filteredAreas = [],
     onClose,
     onSubmit,
   }: {
@@ -26,7 +25,6 @@
     areaQuery: string;
     seaAreaCode: string;
     seaAreas: SeaArea[];
-    filteredAreas: SeaArea[];
     onClose: () => void;
     onSubmit: (event: SubmitEvent) => void;
   } = $props();

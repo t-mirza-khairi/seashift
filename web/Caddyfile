@@ -1,5 +1,16 @@
-:80 {
+{
+	servers {
+		# Di VPS, Caddy lain di depan (HTTPS) meneruskan ke sini dari IP privat; percayai X-Forwarded-For darinya saja.
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS::80} {
 	encode zstd gzip
+
+	# RFC 6797: HSTS hanya dikirim lewat koneksi HTTPS/TLS, bukan HTTP polos.
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
 	header {
 		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
@@ -12,7 +23,10 @@
 
 	# Satu origin untuk browser: /api dan /health diteruskan ke layanan api di jaringan Compose.
 	handle /api/* {
-		reverse_proxy api:8080
+		reverse_proxy api:8080 {
+			# api membaca IP paling kanan; kirim hanya IP pengunjung, tanpa IP proxy di depan.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle /health {
 		reverse_proxy api:8080

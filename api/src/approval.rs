@@ -15,17 +15,19 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, types::Uuid};
 
 use crate::{
-    AppState, api_error,
+    AppState, affected,
+    agent::trace::CaseStatusEvent,
+    api_error,
     cases::{
-        CaseStatus,
+        self, CaseStatus, RedraftError,
         lifecycle::{self, ApprovalDetails, TransitionError},
     },
     internal, invalid_input,
-    option_link::{self, OptionLinkError},
+    options::link::{self, OptionLinkError},
     reschedule::format_wib,
     session::SessionUser,
     tenant::Role,
-    trace::CaseStatusEvent,
+    trip_data::{self, TripDataError},
 };
 
 const MAX_TEXT_CHARS: usize = 1000;
@@ -39,6 +41,11 @@ pub enum ApprovalError {
     InvalidInput(&'static str),
     /// Membawa keberangkatan efektif paling awal di Kasus.
     DeadlineTooLate(DateTime<Utc>),
+    /// Keputusan Trip tidak lagi memenuhi syarat menurut data terbaru; pesannya menyebut Trip dan Kapal.
+    DecisionOutdated(String),
+    NoAffectedTrips,
+    LlmUnconfigured,
+    TripData(TripDataError),
     Links(OptionLinkError),
     Db(sqlx::Error),
 }
@@ -46,6 +53,22 @@ pub enum ApprovalError {
 impl From<sqlx::Error> for ApprovalError {
     fn from(error: sqlx::Error) -> Self {
         Self::Db(error)
+    }
+}
+
+impl From<TripDataError> for ApprovalError {
+    fn from(error: TripDataError) -> Self {
+        Self::TripData(error)
+    }
+}
+
+impl From<RedraftError> for ApprovalError {
+    fn from(error: RedraftError) -> Self {
+        match error {
+            RedraftError::Transition(error) => error.into(),
+            RedraftError::NoAffectedTrips => Self::NoAffectedTrips,
+            RedraftError::TripData(error) => error.into(),
+        }
     }
 }
 
@@ -179,6 +202,108 @@ async fn save_decisions(
     Ok(())
 }
 
+#[derive(sqlx::FromRow)]
+struct DecidedTrip {
+    trip_id: Uuid,
+    route_name: String,
+    departure_at: DateTime<Utc>,
+    vessel_name: String,
+    capacity: i32,
+    /// Peserta semua Trip yang berangkat bersama di Kapal ini, termasuk Trip ini sendiri.
+    passenger_count: i64,
+    /// Rute Trip lain yang memakai Kapal ini pada hari WIB yang sama, tetapi Rute atau jamnya berbeda.
+    conflicting_route: Option<String>,
+}
+
+/// Dipanggil setelah `save_decisions`, jadi `trips` sudah berisi Kapal, Rute, dan jadwal hasil semua
+/// keputusan. Bentrok dengan Trip lain dan bentrok di dalam Kasus ini terlihat dari query yang sama.
+/// Trip dengan Rute dan jam yang sama boleh berbagi Kapal selama total Pesertanya muat. Durasi Trip
+/// tidak tersimpan, jadi Trip lain di hari yang sama dianggap bentrok.
+/// Error di sini membatalkan transaksi, jadi tidak ada yang tersimpan.
+async fn require_decisions_still_valid(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    case_id: Uuid,
+) -> Result<(), ApprovalError> {
+    let decided: Vec<DecidedTrip> = sqlx::query_as(
+        "SELECT t.id AS trip_id, r.name AS route_name, t.departure_at,
+                v.name AS vessel_name, v.capacity,
+                (SELECT count(*)
+                 FROM trips shared
+                 JOIN participants p ON p.operator_id = shared.operator_id AND p.trip_id = shared.id
+                 WHERE shared.operator_id = t.operator_id AND shared.vessel_id = t.vessel_id
+                   AND shared.route_id = t.route_id AND shared.departure_at = t.departure_at
+                   AND shared.status <> 'cancelled'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM option_links l
+                       WHERE l.operator_id = p.operator_id AND l.participant_id = p.id
+                         AND l.choice IN ('refund', 'voucher'))
+                ) AS passenger_count,
+                (SELECT other_route.name
+                 FROM trips other
+                 JOIN routes other_route ON other_route.operator_id = other.operator_id
+                      AND other_route.id = other.route_id
+                 WHERE other.operator_id = t.operator_id AND other.vessel_id = t.vessel_id
+                   AND other.id <> t.id AND other.status <> 'cancelled'
+                   AND (other.route_id <> t.route_id OR other.departure_at <> t.departure_at)
+                   AND (other.departure_at AT TIME ZONE 'Asia/Jakarta')::date
+                       = (t.departure_at AT TIME ZONE 'Asia/Jakarta')::date
+                 ORDER BY other.departure_at, other.id
+                 LIMIT 1
+                ) AS conflicting_route
+         FROM case_trips ct
+         JOIN trips t ON t.operator_id = ct.operator_id AND t.id = ct.trip_id
+         JOIN vessels v ON v.operator_id = t.operator_id AND v.id = t.vessel_id
+         JOIN routes r ON r.operator_id = t.operator_id AND r.id = t.route_id
+         WHERE ct.operator_id = $1 AND ct.case_id = $2 AND ct.active AND t.status <> 'cancelled'
+         ORDER BY t.departure_at, t.id",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let (Some(first), Some(last)) = (decided.first(), decided.last()) else {
+        return Ok(());
+    };
+    let inputs = trip_data::load_trigger_inputs(&mut *conn, operator_id, case_id).await?;
+    let warnings = inputs.warnings.unwrap_or_default();
+    let trips = trip_data::load_operator_trips(
+        &mut *conn,
+        operator_id,
+        first.departure_at,
+        last.departure_at,
+    )
+    .await?;
+
+    for item in decided {
+        let problem = if let Some(other) = item.conflicting_route {
+            format!(
+                "Kapal itu sudah dipakai Trip {other} pada hari yang sama dengan Rute atau jam berbeda"
+            )
+        } else if i64::from(item.capacity) < item.passenger_count {
+            format!(
+                "kapasitasnya {} orang, sedangkan total Peserta di keberangkatan itu {}",
+                item.capacity, item.passenger_count
+            )
+        } else if trips
+            .iter()
+            .any(|t| t.id == item.trip_id && affected::is_trip_affected(t, &warnings, &inputs.notices))
+        {
+            "Trip itu masih terdampak menurut data Pemicu dan batas Kapal terbaru".to_string()
+        } else {
+            continue;
+        };
+        return Err(ApprovalError::DecisionOutdated(format!(
+            "Trip {} ({} WIB) tidak bisa memakai Kapal {}: {problem}. Pilih opsi lain atau tolak draf ini.",
+            item.route_name,
+            format_wib(item.departure_at),
+            item.vessel_name,
+        )));
+    }
+    Ok(())
+}
+
 /// Dipanggil setelah `save_decisions`, jadi `trips` sudah berisi keberangkatan efektif:
 /// tunda memakai jadwal baru, ganti kapal dan alih rute jadwal semula, batal tidak membatasi.
 async fn require_deadline_before_departure(
@@ -223,8 +348,16 @@ pub async fn approve(
         .transpose()?;
 
     let mut tx = pool.begin().await?;
+    // Persetujuan satu Operator berjalan bergantian, jadi dua Kasus tidak bisa merebut Kapal yang sama.
+    // NO KEY supaya foreign key ke Operator dari transaksi lain, misalnya pilihan Peserta, tidak tertahan.
+    // Urutan kunci Operator, Kasus, lalu Trip sama dengan pembukaan Kasus.
+    sqlx::query("SELECT id FROM operators WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(user.operator_id)
+        .execute(&mut *tx)
+        .await?;
     lifecycle::lock_for_review(&mut tx, user.operator_id, case_id).await?;
     save_decisions(&mut tx, user, case_id, &input.decisions, now).await?;
+    require_decisions_still_valid(&mut tx, user.operator_id, case_id).await?;
     require_deadline_before_departure(&mut tx, user.operator_id, case_id, input.response_deadline)
         .await?;
     let status = lifecycle::mark_awaiting_responses(
@@ -239,7 +372,7 @@ pub async fn approve(
         },
     )
     .await?;
-    option_link::issue_links(
+    link::issue_links(
         &mut tx,
         user.operator_id,
         case_id,
@@ -293,6 +426,20 @@ impl IntoResponse for ApprovalError {
                     format_wib(departure)
                 ));
             }
+            Self::DecisionOutdated(message) => {
+                return api_error(StatusCode::CONFLICT, "decision_outdated", &message);
+            }
+            Self::NoAffectedTrips => (
+                StatusCode::CONFLICT,
+                "no_affected_trips",
+                "tidak ada lagi Trip di Kasus ini yang terdampak menurut data",
+            ),
+            Self::LlmUnconfigured => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "llm_unconfigured",
+                "layanan AI belum dikonfigurasi (LLM_API_KEY kosong)",
+            ),
+            Self::TripData(error) => return internal(error),
             Self::Links(error) => return error.into_response(),
             Self::Db(error) => return internal(error),
         };
@@ -368,5 +515,22 @@ pub async fn reject_case(
     if status == CaseStatus::Rejected {
         state.runner.enqueue(user.operator_id, case_id);
     }
+    Ok(reply)
+}
+
+/// Owner dan Admin Ops boleh meminta agen menyusun ulang; persetujuannya tetap hanya milik Owner.
+pub async fn redraft_case(
+    State(state): State<AppState>,
+    user: SessionUser,
+    id: CaseId,
+) -> Result<Json<Value>, ApprovalError> {
+    let case_id = parse_id(id)?;
+    // Tanpa agen, Kasus akan tertahan sebagai draf kosong.
+    if state.runner.llm().is_none() {
+        return Err(ApprovalError::LlmUnconfigured);
+    }
+    cases::redraft_manual_case(&state.pool, user.operator_id, case_id, state.clock.now()).await?;
+    let reply = status_reply(&state, user, case_id, CaseStatus::Draft);
+    state.runner.enqueue(user.operator_id, case_id);
     Ok(reply)
 }

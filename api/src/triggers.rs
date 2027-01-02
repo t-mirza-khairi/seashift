@@ -16,12 +16,13 @@ use sqlx::{PgPool, types::Uuid};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{
-    AppState, affected, api_error,
+    AppState, affected,
+    agent::runner::CaseRunner,
+    api_error,
     cases::{self, OpenCaseError, OpenedCase, SnapshotCases},
     clock::Clock,
     internal, invalid_input,
     notice::{self, ConfirmNoticeError, NoticeCorrection},
-    runner::CaseRunner,
     session::SessionUser,
     weather::{self, Warning, WeatherSource},
 };
@@ -66,6 +67,11 @@ pub async fn run_poller(
         ticker.tick().await;
         if let Err(e) = poll_once(&pool, &source, clock.now(), hc_url.as_deref(), &runner).await {
             eprintln!("bmkg poller gagal: {e}");
+        }
+        // Draf yang terputus karena gangguan database tidak lagi tersentuh polling bila peringatannya
+        // sama, jadi dilanjutkan di sini. Kasus yang sedang dikerjakan tidak dijalankan dua kali.
+        if let Err(e) = runner.resume_interrupted().await {
+            eprintln!("gagal melanjutkan Kasus yang terputus: {e}");
         }
     }
 }

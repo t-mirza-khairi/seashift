@@ -115,14 +115,14 @@ async fn load_trigger_inputs_handles_bmkg_simulation_notice_and_tenant_isolation
     .await
     .unwrap();
 
-    let bmkg = load_trigger_inputs(&pool, op_a, bmkg_case).await.unwrap();
+    let bmkg = load_trigger_inputs(&mut pool.acquire().await.unwrap(), op_a, bmkg_case).await.unwrap();
     assert_eq!(bmkg.warnings.as_ref().unwrap().len(), 1);
     assert_eq!(bmkg.warnings.unwrap()[0].wave_max_m, 4.0);
     assert!(bmkg.notices.is_empty());
 
     // Isolasi Operator: Operator B tidak boleh membaca Kasus milik Operator A.
     assert!(matches!(
-        load_trigger_inputs(&pool, op_b, bmkg_case).await,
+        load_trigger_inputs(&mut pool.acquire().await.unwrap(), op_b, bmkg_case).await,
         Err(TripDataError::NotFound)
     ));
 
@@ -150,7 +150,7 @@ async fn load_trigger_inputs_handles_bmkg_simulation_notice_and_tenant_isolation
     .fetch_one(&pool)
     .await
     .unwrap();
-    let sim = load_trigger_inputs(&pool, op_a, sim_case).await.unwrap();
+    let sim = load_trigger_inputs(&mut pool.acquire().await.unwrap(), op_a, sim_case).await.unwrap();
     assert_eq!(sim.warnings.unwrap()[0].category, "sedang");
 
     let null_sim_trigger: Uuid = sqlx::query_scalar(
@@ -168,7 +168,7 @@ async fn load_trigger_inputs_handles_bmkg_simulation_notice_and_tenant_isolation
     .fetch_one(&pool)
     .await
     .unwrap();
-    let null_sim = load_trigger_inputs(&pool, op_a, null_sim_case)
+    let null_sim = load_trigger_inputs(&mut pool.acquire().await.unwrap(), op_a, null_sim_case)
         .await
         .unwrap();
     assert!(null_sim.warnings.is_none());
@@ -189,7 +189,7 @@ async fn load_trigger_inputs_handles_bmkg_simulation_notice_and_tenant_isolation
     .await
     .unwrap();
     assert!(matches!(
-        load_trigger_inputs(&pool, op_a, bad_sim_case).await,
+        load_trigger_inputs(&mut pool.acquire().await.unwrap(), op_a, bad_sim_case).await,
         Err(TripDataError::InvalidTriggerData(_))
     ));
 
@@ -231,7 +231,7 @@ async fn load_trigger_inputs_handles_bmkg_simulation_notice_and_tenant_isolation
     .fetch_one(&pool)
     .await
     .unwrap();
-    let notice_in = load_trigger_inputs(&pool, op_a, notice_case).await.unwrap();
+    let notice_in = load_trigger_inputs(&mut pool.acquire().await.unwrap(), op_a, notice_case).await.unwrap();
     assert!(notice_in.warnings.unwrap().is_empty());
     assert_eq!(notice_in.notices.len(), 1);
     assert_eq!(notice_in.notices[0].closed_destination_ids, vec![dest_id]);
@@ -264,7 +264,7 @@ async fn load_trigger_inputs_handles_bmkg_simulation_notice_and_tenant_isolation
     .fetch_one(&pool)
     .await
     .unwrap();
-    let draft_in = load_trigger_inputs(&pool, op_a, draft_notice_case)
+    let draft_in = load_trigger_inputs(&mut pool.acquire().await.unwrap(), op_a, draft_notice_case)
         .await
         .unwrap();
     assert!(draft_in.notices.is_empty());

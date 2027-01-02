@@ -676,63 +676,6 @@ export function formatDateTimeId(iso: string | null): string {
   }).format(date);
 }
 
-export function caseStatusMeta(status: CaseStatus): {
-  label: string;
-  badgeClass: string;
-  dotClass: string;
-} {
-  switch (status) {
-    case "draft":
-      return {
-        label: "Draf agen",
-        badgeClass: "border-[#E2E8F0] bg-[#F8FAFC] text-[#334155]",
-        dotClass: "bg-[#64748B]",
-      };
-    case "submitted":
-      return {
-        label: "Menunggu persetujuan",
-        badgeClass: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
-        dotClass: "bg-[#D97706]",
-      };
-    case "approved":
-    case "awaiting_responses":
-      return {
-        label: "Menunggu jawaban Peserta",
-        badgeClass: "border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]",
-        dotClass: "bg-[#0284C7]",
-      };
-    case "done":
-      return {
-        label: "Selesai",
-        badgeClass: "border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]",
-        dotClass: "bg-[#059669]",
-      };
-    case "rejected":
-      return {
-        label: "Ditolak Owner",
-        badgeClass: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
-        dotClass: "bg-[#DC2626]",
-      };
-    case "needs_manual_handling":
-      return {
-        label: "Perlu Penanganan Manual",
-        badgeClass: "border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B]",
-        dotClass: "bg-[#DC2626]",
-      };
-  }
-}
-
-export function triggerKindLabel(kind: TriggerKind): string {
-  switch (kind) {
-    case "bmkg_warning":
-      return "Peringatan Gelombang BMKG";
-    case "sailing_notice":
-      return "Maklumat Pelayaran";
-    case "storm_simulation":
-      return "Simulasi Badai";
-  }
-}
-
 export function optionKindLabel(kind: TripOptionKind): string {
   switch (kind) {
     case "postpone":

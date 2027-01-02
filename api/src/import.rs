@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use axum::{
     Json,
-    extract::{Multipart, State, multipart::{MultipartError, MultipartRejection}},
+    extract::{Multipart, State, multipart::MultipartRejection},
     response::Response,
 };
 use chrono::{DateTime, Utc};
@@ -13,8 +13,13 @@ use csv::StringRecord;
 use serde::Serialize;
 use sqlx::{PgConnection, types::Uuid};
 
-use crate::{AppState, internal, invalid_input, master::{self, ParticipantInput}, session::SessionUser};
+use crate::{
+    AppState, cases, internal, invalid_input,
+    master::{self, ParticipantInput},
+    session::SessionUser,
+};
 
+pub const MAX_CSV_ROWS: usize = 500;
 const TRIP_COLUMNS: &[&str] = &["route", "vessel", "departure_at"];
 const PARTICIPANT_COLUMNS: &[&str] =
     &["route", "vessel", "departure_at", "name", "whatsapp", "amount_paid", "return_date"];
@@ -145,6 +150,9 @@ async fn import_participant(
     .fetch_all(&mut *conn)
     .await?;
     let trip_id = only_match(&trips, "Trip")?;
+    if cases::trip_is_locked(conn, operator_id, trip_id).await? {
+        return Err("Trip sedang ditangani Kasus, jadi belum bisa diubah".to_string().into());
+    }
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM participants
          WHERE operator_id = $1 AND trip_id = $2 AND name = $3 AND whatsapp = $4)",
@@ -162,26 +170,22 @@ async fn import_participant(
     Ok(())
 }
 
-fn bad_form(detail: &str) -> Response {
-    invalid_input(&format!("isi request tidak valid: {detail}"))
-}
-
-fn bad_field(error: MultipartError) -> Response {
-    bad_form(&error.body_text())
+fn bad_form() -> Response {
+    invalid_input("isi request tidak valid")
 }
 
 async fn read_form(mut form: Multipart) -> Result<(Kind, Vec<u8>), Response> {
     let (mut kind, mut file) = (None, None);
-    while let Some(field) = form.next_field().await.map_err(bad_field)? {
+    while let Some(field) = form.next_field().await.map_err(|_| bad_form())? {
         match field.name() {
             Some("kind") => {
-                kind = match field.text().await.map_err(bad_field)?.as_str() {
+                kind = match field.text().await.map_err(|_| bad_form())?.as_str() {
                     "trips" => Some(Kind::Trips),
                     "participants" => Some(Kind::Participants),
                     _ => None,
                 }
             }
-            Some("file") => file = Some(field.bytes().await.map_err(bad_field)?.to_vec()),
+            Some("file") => file = Some(field.bytes().await.map_err(|_| bad_form())?.to_vec()),
             _ => {}
         }
     }
@@ -211,7 +215,7 @@ pub async fn import_csv(
     user: SessionUser,
     form: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<Imported>, Response> {
-    let (kind, file) = read_form(form.map_err(|e| bad_form(&e.body_text()))?).await?;
+    let (kind, file) = read_form(form.map_err(|_| bad_form())?).await?;
     let columns = match kind {
         Kind::Trips => TRIP_COLUMNS,
         Kind::Participants => PARTICIPANT_COLUMNS,
@@ -231,6 +235,22 @@ pub async fn import_csv(
         return Err(invalid_input(&format!("kolom {missing} tidak ada di baris judul")));
     }
 
+    let mut records = Vec::new();
+    for record in reader.records() {
+        // Excel sering menyisakan baris kosong (",,,") di akhir file; jangan ikut dihitung ke batas.
+        if let Ok(ref row) = record
+            && row.iter().all(str::is_empty)
+        {
+            continue;
+        }
+        if records.len() >= MAX_CSV_ROWS {
+            return Err(invalid_input(&format!(
+                "jumlah baris maksimal {MAX_CSV_ROWS} per impor CSV"
+            )));
+        }
+        records.push(record);
+    }
+
     // Satu transaksi dengan savepoint per baris: kesalahan server tidak meninggalkan impor setengah jadi.
     let mut tx = state.pool.begin().await.map_err(internal)?;
     // Impor bersamaan dari Operator yang sama antre, supaya cek "sudah ada" tidak balapan.
@@ -241,7 +261,7 @@ pub async fn import_csv(
         .map_err(internal)?;
 
     let mut result = Imported { imported: 0, failed: vec![] };
-    for record in reader.records() {
+    for record in records {
         let position = match &record {
             Ok(record) => record.position(),
             Err(error) => error.position(),
@@ -254,10 +274,6 @@ pub async fn import_csv(
                 continue;
             }
         };
-        // Excel sering menyisakan baris kosong (",,,") di akhir file.
-        if record.iter().all(str::is_empty) {
-            continue;
-        }
         let row = Row { headers: &headers, record: &record };
         let mut savepoint = sqlx::Acquire::begin(&mut *tx).await.map_err(internal)?;
         let done = match kind {

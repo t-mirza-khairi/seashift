@@ -16,6 +16,7 @@ erDiagram
         text display_name "nullable, 1-80 karakter"
         text password_hash
         text role "owner | admin_ops"
+        int session_version "naik saat kata sandi atau email diganti"
     }
     sea_areas {
         text code PK "mis. P.A.04"
@@ -120,6 +121,11 @@ erDiagram
         timestamptz approved_at
         text message_template "nullable, teks pesan dari Owner"
     }
+    case_previous_triggers {
+        uuid operator_id PK, FK
+        uuid case_id PK, FK
+        uuid trigger_id PK, FK
+    }
     case_trips {
         uuid case_id PK, FK
         uuid trip_id PK, FK "unique WHERE active"
@@ -221,6 +227,8 @@ erDiagram
     weather_snapshots |o--o{ triggers : source
     sailing_notices |o--o{ triggers : source
     triggers ||--o{ cases : opens
+    cases ||--o{ case_previous_triggers : "had earlier"
+    triggers ||--o| case_previous_triggers : "replaced"
 
     cases ||--|{ case_trips : covers
     trips ||--o{ case_trips : "in (max 1 active)"

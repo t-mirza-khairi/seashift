@@ -6,11 +6,11 @@ use seashift::cases::{
     CaseStatus, SnapshotCases, open_case_for_simulation, open_cases_for_snapshot,
 };
 use seashift::clock::FakeClock;
-use seashift::llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall};
-use seashift::runner::CaseRunner;
+use seashift::agent::llm::{LlmMessage, LlmResponse, ScriptedLlm, SharedLlm, ToolCall};
+use seashift::agent::runner::CaseRunner;
 use seashift::session::SessionUser;
 use seashift::tenant::Role;
-use seashift::trace::TraceHub;
+use seashift::agent::trace::TraceHub;
 use seashift::weather::{FixtureSource, Warning, poll};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
@@ -121,6 +121,7 @@ async fn seed_owner_and_policy(pool: &PgPool, op_id: Uuid, email: &str) -> Sessi
         user_id,
         operator_id: op_id,
         role: Role::Owner,
+        session_version: 1,
     }
 }
 
@@ -651,4 +652,123 @@ async fn bmkg_snapshot_skips_operator_with_incomplete_route_without_blocking_oth
     assert_eq!(opened.len(), 1);
     assert_eq!(opened[0].operator_id, op_ok);
     assert_eq!(opened[0].trip_ids, vec![ok_trip]);
+}
+
+/// Menyimpan snapshot dengan urutan peringatan yang pasti, karena `parse_warnings` membacanya dari `HashMap`.
+async fn store_snapshot(pool: &PgPool, warnings: &[Warning]) -> Uuid {
+    let snapshot_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO weather_snapshots (ok, raw) VALUES (true, '{}') RETURNING id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    for w in warnings {
+        sqlx::query(
+            "INSERT INTO weather_warnings
+                 (snapshot_id, sea_area_name, category, wave_max_m, valid_from, valid_until)
+             VALUES ($1, $2, $3, $4::numeric, $5, $6)",
+        )
+        .bind(snapshot_id)
+        .bind(&w.sea_area_name)
+        .bind(&w.category)
+        .bind(w.wave_max_m)
+        .bind(w.valid_from)
+        .bind(w.valid_until)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    snapshot_id
+}
+
+fn warning(sea_area_name: &str, category: &str, wave_max_m: f64, until_hours: i64) -> Warning {
+    Warning {
+        sea_area_name: sea_area_name.into(),
+        category: category.into(),
+        wave_max_m,
+        valid_from: now(),
+        valid_until: now() + TimeDelta::hours(until_hours),
+    }
+}
+
+/// Status Kasus, jumlah Opsi Trip, dan jumlah Pemicu milik Operator.
+async fn case_state(pool: &PgPool, op_id: Uuid, case_id: Uuid) -> (CaseStatus, i64, i64) {
+    sqlx::query_as(
+        "SELECT c.status,
+                (SELECT count(*) FROM trip_options WHERE operator_id = $1 AND case_id = $2),
+                (SELECT count(*) FROM triggers WHERE operator_id = $1)
+         FROM cases c WHERE c.operator_id = $1 AND c.id = $2",
+    )
+    .bind(op_id)
+    .bind(case_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn unchanged_bmkg_warnings_leave_unapproved_case_untouched(pool: PgPool) {
+    let (op, route, vessel) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let trip = add_trip(&pool, op, route, vessel, 12).await;
+    let sedang = warning(SABANG, "sedang", 2.5, 48);
+    let tinggi = warning(SABANG, "tinggi", 4.0, 24);
+
+    let first = store_snapshot(&pool, &[sedang.clone(), tinggi.clone()]).await;
+    let case_id = open_cases_for_snapshot(&pool, first, now()).await.unwrap().opened[0].id;
+    add_cancel_option(&pool, op, case_id, trip).await;
+
+    for status in [CaseStatus::Draft, CaseStatus::Submitted, CaseStatus::Rejected] {
+        sqlx::query("UPDATE cases SET status = $3 WHERE operator_id = $1 AND id = $2")
+            .bind(op)
+            .bind(case_id)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Urutannya dibalik, dan peringatan Perairan lain tidak dilewati Trip ini.
+        let same = store_snapshot(
+            &pool,
+            &[
+                warning("Perairan Lain", "ekstrem", 9.0, 48),
+                tinggi.clone(),
+                sedang.clone(),
+            ],
+        )
+        .await;
+        assert_eq!(
+            open_cases_for_snapshot(&pool, same, now()).await.unwrap(),
+            SnapshotCases::default(),
+            "Kasus {status} tidak boleh diperbarui"
+        );
+        assert_eq!(case_state(&pool, op, case_id).await, (status, 1, 1));
+    }
+}
+
+#[sqlx::test]
+async fn changed_bmkg_warnings_or_trips_redraft_unapproved_case(pool: PgPool) {
+    let (op, route, vessel) = seed_operator(&pool, "Sabang A", 1.5).await;
+    let t1 = add_trip(&pool, op, route, vessel, 12).await;
+
+    let first = store_snapshot(&pool, &[warning(SABANG, "sedang", 2.5, 48)]).await;
+    let case_id = open_cases_for_snapshot(&pool, first, now()).await.unwrap().opened[0].id;
+
+    let assert_redrafted = async |warnings: &[Warning], trip_ids: Vec<Uuid>, change: &str| {
+        add_cancel_option(&pool, op, case_id, t1).await;
+        let snapshot = store_snapshot(&pool, warnings).await;
+        let opened = open_cases_for_snapshot(&pool, snapshot, now()).await.unwrap().opened;
+        assert_eq!(opened.len(), 1, "{change} harus memperbarui Kasus");
+        assert_eq!(opened[0].id, case_id);
+        assert!(opened[0].updated);
+        assert_eq!(opened[0].trip_ids, trip_ids);
+        let (status, options, _) = case_state(&pool, op, case_id).await;
+        assert_eq!((status, options), (CaseStatus::Draft, 0));
+    };
+
+    assert_redrafted(&[warning(SABANG, "tinggi", 4.0, 48)], vec![t1], "kategori").await;
+    // Alasan Trip Terdampak sama persis; hanya masa berlaku yang bergeser.
+    assert_redrafted(&[warning(SABANG, "tinggi", 4.0, 60)], vec![t1], "masa berlaku").await;
+
+    let t2 = add_trip(&pool, op, route, vessel, 24).await;
+    assert_redrafted(&[warning(SABANG, "tinggi", 4.0, 60)], vec![t1, t2], "Trip baru").await;
 }

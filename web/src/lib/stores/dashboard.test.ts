@@ -149,3 +149,90 @@ describe("buildSearchEntries untuk Kasus", () => {
     }
   });
 });
+
+describe("aktivitas agen di Dashboard", () => {
+  class FakeEventSource {
+    static readonly CLOSED = 2;
+    static last: FakeEventSource;
+    readyState = 1;
+    closed = false;
+    onopen: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    private listeners: Record<string, (event: { data: string }) => void> = {};
+    constructor(readonly url: string) {
+      FakeEventSource.last = this;
+    }
+    addEventListener(type: string, listener: (event: { data: string }) => void) {
+      this.listeners[type] = listener;
+    }
+    step(seq: number, tool: string, args_summary = "ok") {
+      const at = "2027-01-07T00:00:00Z";
+      const data = { case_id: "baru", seq, tool, args_summary, result_summary: `hasil ${seq}`, reason: "", at };
+      this.listeners.step({ data: JSON.stringify(data) });
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("EventSource", FakeEventSource);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    delete responses["/api/cases"];
+  });
+
+  it("memilih Kasus yang terakhir diperbarui, bukan yang terakhir dibuat", async () => {
+    const base = { status: "draft", trigger_kind: "bmkg_warning", trip_count: 1 };
+    responses["/api/cases"] = [
+      { ...base, id: "dibuat-terakhir", created_at: "2027-01-06T00:00:00Z" },
+      { ...base, id: "baru", created_at: "2027-01-05T00:00:00Z", last_trigger_at: "2027-01-07T00:00:00Z" },
+    ];
+    const dashboard = createDashboardResource();
+    expect(dashboard.latestCaseId).toBeNull();
+    await dashboard.load();
+    expect(dashboard.latestCaseId).toBe("baru");
+  });
+
+  it("mengisi langkah dari SSE, menandai yang gagal, lalu menutup koneksi", () => {
+    const dashboard = createDashboardResource();
+    const stop = dashboard.watchActivities("baru");
+    const source = FakeEventSource.last;
+    expect(source.url).toBe("/api/cases/baru/events");
+    expect(dashboard.activityState).toBe("loading");
+
+    source.onopen?.();
+    source.step(3, "find_affected_trips");
+    source.step(5, "simulate_cash", "argumen/eksekusi gagal");
+    source.step(3, "find_affected_trips");
+    expect(dashboard.activityState).toBe("ready");
+    expect(dashboard.activities).toMatchObject([
+      { seq: 3, title: "Mencari Trip Terdampak", result_summary: "hasil 3", failed: false },
+      { seq: 5, title: "Menghitung Simulasi Kas", failed: true },
+    ]);
+
+    stop();
+    expect(source.closed).toBe(true);
+    expect(dashboard.activities).toEqual([]);
+  });
+
+  it("membedakan Kasus tanpa langkah dari koneksi yang gagal", () => {
+    const dashboard = createDashboardResource();
+    dashboard.watchActivities("baru");
+    FakeEventSource.last.onopen?.();
+    expect(dashboard.activityState).toBe("loading");
+    vi.advanceTimersByTime(1_000);
+    expect(dashboard.activityState).toBe("ready");
+
+    dashboard.watchActivities("baru");
+    for (let i = 0; i < 6; i++) {
+      FakeEventSource.last.readyState = FakeEventSource.CLOSED;
+      FakeEventSource.last.onerror?.();
+      vi.advanceTimersByTime(60_000);
+    }
+    expect(dashboard.activityState).toBe("error");
+  });
+});
