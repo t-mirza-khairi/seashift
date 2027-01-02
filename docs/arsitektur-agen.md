@@ -50,7 +50,7 @@ sequenceDiagram
         Agent->>LLM: chat(SYSTEM_PROMPT + riwayat, 7 tool_definitions)
         alt Gagal panggil LLM
             LLM-->>Agent: Err(alasan)
-            Note over Agent: consecutive_errors += 1
+            Note over Agent: Jeda 2 detik, lalu 5 detik. Kegagalan ketiga berturut-turut menghentikan agen
         else Balasan teks akhir (tool_calls kosong)
             LLM-->>Agent: LlmResponse(content, [])
             Agent->>DB: Simpan pesan assistant
@@ -73,7 +73,7 @@ sequenceDiagram
                 end
             end
         end
-        alt consecutive_errors >= 3 atau langkah > 15
+        alt consecutive_errors >= 3, LLM gagal 3 kali, atau langkah > 15
             Agent-->>Trigger: RunOutcome::NeedsManualHandling
         end
     end

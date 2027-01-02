@@ -717,6 +717,10 @@ paths:
     post:
       tags: [kasus]
       summary: Owner saja. Body tidak menerima nominal.
+      description: |
+        Kapal setiap Trip diperiksa ulang terhadap data terbaru dan keputusan lain di Kasus.
+        409 `decision_outdated`: Kapal sudah dipakai Trip lain pada hari WIB yang sama, kapasitasnya
+        kurang, atau Trip masih terdampak. Pesannya menyebut Trip dan Kapal, dan tidak ada data yang berubah.
       requestBody:
         required: true
         content:
@@ -768,6 +772,21 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /cases/{id}/redraft:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [kasus]
+      summary: Owner atau Admin Ops meminta agen menyusun ulang Kasus Perlu Penanganan Manual
+      description: |
+        Status kembali ke `draft`, Opsi Trip lama dihapus, lalu agen berjalan di latar belakang.
+        Trip yang tidak lagi terdampak keluar dari Kasus, dan hitungan penolakan dimulai dari nol.
+        409 `wrong_case_status` untuk status lain; 409 `no_affected_trips` bila tidak ada Trip yang masih terdampak;
+        503 `llm_unconfigured` bila layanan AI belum dikonfigurasi.
+      responses:
+        '200': { $ref: '#/components/responses/CaseStatus' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 
   # ---------- Outbox ----------
   /outbox:
@@ -1135,7 +1154,7 @@ components:
         new_route_name: { type: [string, 'null'], description: Nama Rute baru; hanya untuk reroute }
         cash_simulation: { $ref: '#/components/schemas/CashSimulation' }
     AffectedReason:
-      description: Alasan Trip terdampak menurut data Pemicu, dicatat saat Kasus dibuka atau diperbarui Pemicu baru.
+      description: Alasan Trip terdampak menurut semua Pemicu Kasus yang berlaku, dicatat saat Kasus dibuka atau diperbarui Pemicu baru.
       oneOf:
         - type: object
           required: [kind, sea_area_name, wave_max_m, vessel_max_wave_m]
@@ -1229,7 +1248,7 @@ components:
                   properties:
                     id: { type: string, format: uuid }
                     name: { type: string }
-              participant_count: { type: integer }
+              participant_count: { type: integer, description: Tidak menghitung Peserta yang sudah memilih refund atau Voucher di Kasus lain }
               reasons:
                 type: array
                 description: Kosong untuk Kasus yang dibuka sebelum alasan mulai dicatat
