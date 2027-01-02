@@ -8,7 +8,7 @@ use sqlx::{
 
 use super::lifecycle::{self, CaseStatus};
 use crate::{
-    affected::{self, HORIZON_HOURS, SailingNotice},
+    affected::{self, AffectedTrip, HORIZON_HOURS, Reason, SailingNotice, Trip},
     trip_data::{self, TripDataError},
     weather::Warning,
 };
@@ -123,6 +123,76 @@ async fn reset_unapproved_case(
         .await?;
 
     lifecycle::reset_to_draft(&mut *tx, operator_id, case_id, trigger_id).await
+}
+
+/// Membandingkan isi tanpa melihat urutan, karena urutan peringatan BMKG tidak tetap.
+fn same_items<T: PartialEq>(a: &[T], b: &[T]) -> bool {
+    let count = |items: &[T], x: &T| items.iter().filter(|y| *y == x).count();
+    a.len() == b.len() && a.iter().all(|x| count(a, x) == count(b, x))
+}
+
+/// Peringatan untuk Perairan yang dilewati salah satu Trip.
+fn warnings_on_trips<'a>(warnings: &'a [Warning], trips: &[&Trip]) -> Vec<&'a Warning> {
+    warnings
+        .iter()
+        .filter(|w| {
+            trips
+                .iter()
+                .flat_map(|t| &t.destinations)
+                .any(|d| d.sea_area_name == w.sea_area_name)
+        })
+        .collect()
+}
+
+/// True bila Trip Terdampak, alasannya, dan peringatan BMKG di Perairannya sama dengan yang sudah
+/// dipakai Kasus. Kasus dari Maklumat Pelayaran atau Simulasi Badai selalu dianggap berubah.
+async fn bmkg_case_is_unchanged(
+    tx: &mut PgConnection,
+    operator_id: Uuid,
+    case_id: Uuid,
+    trips: &[&Trip],
+    affected: &[&AffectedTrip],
+    warnings: &[Warning],
+) -> Result<bool, sqlx::Error> {
+    let old_snapshot_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT t.snapshot_id
+         FROM cases c
+         JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
+         WHERE c.operator_id = $1 AND c.id = $2",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let Some(old_snapshot_id) = old_snapshot_id else {
+        return Ok(false);
+    };
+
+    let old_trips: Vec<(Uuid, Option<SqlJson<Vec<Reason>>>)> = sqlx::query_as(
+        "SELECT trip_id, affected_reasons FROM case_trips
+         WHERE operator_id = $1 AND case_id = $2 AND active",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let same_trips = old_trips.len() == affected.len()
+        && affected.iter().all(|item| {
+            old_trips.iter().any(|(trip_id, reasons)| {
+                *trip_id == item.trip_id
+                    && reasons.as_ref().is_some_and(|r| same_items(&r.0, &item.reasons))
+            })
+        });
+    if !same_trips {
+        return Ok(false);
+    }
+
+    // Masa berlaku tidak tersimpan di `affected_reasons`, padahal menentukan `find_weather_window`.
+    let old_warnings = trip_data::load_snapshot_warnings(&mut *tx, old_snapshot_id).await?;
+    Ok(same_items(
+        &warnings_on_trips(&old_warnings, trips),
+        &warnings_on_trips(warnings, trips),
+    ))
 }
 
 enum TriggerSource {
@@ -262,6 +332,27 @@ async fn open_case_in_tx(
     }
     if trip_ids.is_empty() {
         return Ok(None);
+    }
+
+    if matches!(source, TriggerSource::BmkgWarning(_))
+        && let Some(case_id) = target_unapproved
+    {
+        let case_trips: Vec<&Trip> = trips.iter().filter(|t| trip_ids.contains(&t.id)).collect();
+        let case_affected: Vec<&AffectedTrip> =
+            affected.iter().filter(|a| trip_ids.contains(&a.trip_id)).collect();
+        if bmkg_case_is_unchanged(
+            &mut *tx,
+            operator_id,
+            case_id,
+            &case_trips,
+            &case_affected,
+            warnings,
+        )
+        .await?
+        {
+            // `None` membuat pemanggil me-rollback, jadi baris `triggers` di atas ikut batal.
+            return Ok(None);
+        }
     }
 
     for (old_case_id, trip_id) in to_deactivate {

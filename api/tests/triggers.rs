@@ -566,6 +566,11 @@ async fn browser_is_notified_only_when_open_case_is_updated(pool: PgPool) {
     runner.start_drafting(&first[0]);
     assert!(events.try_recv().is_err(), "Kasus baru tidak mengirim event status");
 
+    let unchanged = poll_once(&pool, &source, fixed_now(), None, &runner).await.unwrap();
+    assert!(unchanged.is_empty(), "peringatan yang sama tidak memperbarui Kasus");
+    assert!(events.try_recv().is_err(), "Kasus yang tidak berubah tidak mengirim event status");
+
+    let source = FixtureSource(Ok(sabang_bmkg("tinggi")));
     let second = poll_once(&pool, &source, fixed_now(), None, &runner).await.unwrap();
     assert_eq!(second[0].id, first[0].id);
     let Ok(TraceEvent::Status(event)) = events.try_recv() else {
