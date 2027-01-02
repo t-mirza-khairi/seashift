@@ -397,6 +397,7 @@ fn build_app_with_services(
         )
         .route("/api/cases", get(cases::list_cases))
         .route("/api/cases/{id}", get(cases::get_case))
+        .route("/api/cases/{id}/outcome", get(cases::get_case_outcome))
         .route("/api/cases/{id}/submit", post(approval::submit_case))
         .route(ROUTE_CASE_APPROVE, post(approval::approve_case))
         .route(ROUTE_CASE_REJECT, post(approval::reject_case))
