@@ -11,7 +11,7 @@ use argon2::{
 use axum::{
     Json,
     extract::{State, rejection::JsonRejection},
-    http::StatusCode,
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
 use chrono::{Duration, Utc};
@@ -24,6 +24,7 @@ use tower_sessions::Session;
 
 use crate::{
     AppState, api_error, internal, invalid_input,
+    seed::DemoReset,
     session::{SESSION_USER_KEY, SessionUser},
     tenant::{Role, Tenant},
 };
@@ -175,6 +176,29 @@ pub async fn demo_login(
     session: Session,
 ) -> Result<Response, Response> {
     sign_in_demo(&state, &session, Role::Owner).await
+}
+
+/// Kembalikan Operator demo bersama ke data awal. Operator lain selalu ditolak.
+pub async fn demo_reset(
+    State(state): State<AppState>,
+    user: SessionUser,
+) -> Result<Response, Response> {
+    if user.operator_id != crate::seed::DEMO.id {
+        return Err(api_error(
+            StatusCode::FORBIDDEN,
+            "demo_only",
+            "mengulang demo hanya tersedia di Operator demo",
+        ));
+    }
+    match crate::seed::reset_demo_on_request(&state.pool, state.clock.now()).await.map_err(internal)? {
+        DemoReset::Done => Ok(StatusCode::NO_CONTENT.into_response()),
+        DemoReset::TooSoon { retry_after_secs } => {
+            let message = format!("demo baru saja diulang, coba lagi dalam {retry_after_secs} detik");
+            let mut res = api_error(StatusCode::TOO_MANY_REQUESTS, "demo_reset_cooldown", &message);
+            res.headers_mut().insert(header::RETRY_AFTER, retry_after_secs.into());
+            Ok(res)
+        }
+    }
 }
 
 async fn sign_in_demo(state: &AppState, session: &Session, role: Role) -> Result<Response, Response> {

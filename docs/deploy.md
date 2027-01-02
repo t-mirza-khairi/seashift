@@ -131,7 +131,7 @@ Kode ada di `api/src/seed.rs`. Isi `DEMO_PASSWORD` dan `SEED_PASSWORD` di `.env`
 | Pulau Weh Bahari | `owner@wehbahari.seashift.test` | `ops@wehbahari.seashift.test` | `SEED_PASSWORD` |
 | Rondo Selam Sabang | `owner@rondoselam.seashift.test` | `ops@rondoselam.seashift.test` | `SEED_PASSWORD` |
 
-**Kedua Operator demo** dibuat otomatis saat `api` berjalan dengan `DEMO_PASSWORD` terisi, lalu di-reset setiap pukul 03.00 WIB. Reset yang terlewat karena server mati dijalankan saat server hidup lagi. Akun dan sesi login tetap ada; kata sandi baru berlaku setelah reset berikutnya.
+**Kedua Operator demo** dibuat otomatis saat `api` berjalan dengan `DEMO_PASSWORD` terisi, lalu di-reset setiap pukul 03.00 WIB. Reset yang terlewat karena server mati dijalankan saat server hidup lagi. Akun dan sesi login tetap ada; kata sandi baru berlaku setelah reset malam berikutnya. Tombol "Ulangi demo" di bar demo me-reset Demo Sabang Trip kapan saja, paling cepat 60 detik setelah reset sebelumnya.
 
 **Isi ulang keempatnya sekarang juga.** Perintah ini membuang semua perubahan di keempat Operator seed, tetapi tidak menyentuh Operator lain:
 

@@ -1,9 +1,12 @@
 <script lang="ts">
+  import ConfirmDeleteDialog from "../ui/ConfirmDeleteDialog.svelte";
   import type { DemoParticipantLink, DemoView } from "../../lib/demoSwitcher";
 
   let {
     active,
     switching = false,
+    resetting = false,
+    notice = "",
     error = "",
     participantLinks = [],
     activeToken = null,
@@ -11,9 +14,12 @@
     compact = false,
     onSelect,
     onSelectParticipant,
+    onReset,
   }: {
     active: DemoView;
     switching?: boolean;
+    resetting?: boolean;
+    notice?: string;
     error?: string;
     participantLinks?: DemoParticipantLink[];
     activeToken?: string | null;
@@ -21,7 +27,15 @@
     compact?: boolean;
     onSelect: (view: DemoView) => void;
     onSelectParticipant?: (token: string) => void;
+    onReset: () => Promise<void>;
   } = $props();
+
+  let confirmOpen = $state(false);
+
+  async function confirmReset() {
+    await onReset();
+    confirmOpen = false;
+  }
 
   const options: { value: DemoView; label: string }[] = [
     { value: "owner", label: "Owner" },
@@ -74,7 +88,13 @@
 
       {#if switching}
         <span class="status" role="status">Memindahkan…</span>
+      {:else if notice}
+        <span class="status" role="status">{notice}</span>
       {/if}
+
+      <button type="button" class="reset" disabled={switching || resetting} onclick={() => (confirmOpen = true)}>
+        Ulangi demo
+      </button>
     </div>
   </div>
 
@@ -82,6 +102,17 @@
     <p class="error" role="alert">{error}</p>
   {/if}
 </aside>
+
+<ConfirmDeleteDialog
+  open={confirmOpen}
+  eyebrow="Data demo bersama"
+  title="Ulangi demo dari awal?"
+  description="Data demo dipakai bersama semua pengunjung. Semua Kasus, pesan, dan perubahan data di Operator demo akan dihapus, termasuk milik orang lain yang sedang mencoba. Anda tetap masuk."
+  confirmLabel="Ya, ulangi demo"
+  loading={resetting}
+  onClose={() => (confirmOpen = false)}
+  onConfirm={confirmReset}
+/>
 
 <style>
   .demo-bar {
@@ -170,12 +201,30 @@
     color: white;
   }
 
+  .reset {
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 1px solid #c5e0d9;
+    border-radius: 9px;
+    background: white;
+    color: var(--ss-ocean);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .reset:hover:not(:disabled) {
+    background: #eff7f4;
+  }
+
+  .reset:focus-visible,
   .choice:focus-visible,
   .participant-select:focus-visible {
     outline: 2px solid var(--ss-ocean);
     outline-offset: 2px;
   }
 
+  .reset:disabled,
   .choice:disabled,
   .participant-select:disabled {
     opacity: 0.65;

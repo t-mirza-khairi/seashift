@@ -5,7 +5,7 @@ info:
   version: 0.1.0
   description: |
     Uang dalam integer rupiah. Waktu ISO 8601 dengan zona.
-    Semua endpoint memakai cookie sesi HttpOnly, kecuali /auth/* (selain /auth/logout dan /auth/demo-switch) dan /opsi/*.
+    Semua endpoint memakai cookie sesi HttpOnly, kecuali /auth/* (selain /auth/logout, /auth/demo-switch, dan /auth/demo-reset) dan /opsi/*.
     Setiap data dibatasi Operator dari sesi.
 servers:
   - url: /api
@@ -134,6 +134,27 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /auth/demo-reset:
+    post:
+      tags: [auth]
+      summary: Kembalikan Operator demo ke data awal
+      description: |
+        Hanya untuk sesi Operator demo, dan hanya Operator demo itu yang di-reset.
+        Data demo dipakai bersama, jadi Kasus pengunjung lain ikut terhapus. Akun dan sesi login tetap ada.
+        Setelah satu reset, reset berikutnya ditolak selama 60 detik (`demo_reset_cooldown`).
+      responses:
+        '204': { description: Data demo kembali ke awal }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429':
+          description: Demo baru saja diulang, atau terlalu banyak permintaan dari alamat IP yang sama
+          headers:
+            Retry-After:
+              description: Sisa waktu tunggu dalam detik
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /auth/google:
     get:
       tags: [auth]

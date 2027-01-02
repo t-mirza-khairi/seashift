@@ -7,6 +7,8 @@
   import OptionLinkPage from "./pages/OptionLinkPage.svelte";
   import JoinPage from "./pages/JoinPage.svelte";
   import DemoRoleSwitcher from "./components/layout/DemoRoleSwitcher.svelte";
+  import { demoReset } from "./lib/api/auth";
+  import { ApiError } from "./lib/api/client";
   import { fetchOutbox } from "./lib/api/outbox";
   import type { OutboxMessage } from "./lib/types/followup";
   import {
@@ -31,6 +33,10 @@
   let lastDashboardPath = $state("/dashboard");
   let demoSwitching = $state(false);
   let demoSwitchError = $state("");
+  let demoResetting = $state(false);
+  let demoNotice = $state("");
+  // Naik setiap demo diulang, supaya Dashboard dibuat ulang dengan data awal.
+  let demoRun = $state(0);
   let demoParticipantLinks = $state<DemoParticipantLink[]>([]);
   let demoParticipantPreview = $state(false);
 
@@ -68,6 +74,7 @@
       shouldReplace = true;
     }
     if (target === currentPath) return;
+    demoNotice = "";
     if (isDashboard && !shouldReplace) {
       window.history.replaceState({ ...window.history.state, scrollY: window.scrollY }, "");
     }
@@ -90,6 +97,7 @@
     demoParticipantLinks = [];
     demoParticipantPreview = false;
     demoSwitchError = "";
+    demoNotice = "";
     setDemoTabHint(false);
     navigate("/masuk", true);
   }
@@ -98,6 +106,7 @@
     if (!isDemoSession(authStore.session) || demoSwitching) return;
     demoSwitching = true;
     demoSwitchError = "";
+    demoNotice = "";
     try {
       if (target === "participant") {
         if (isDashboard) lastDashboardPath = currentPath;
@@ -124,6 +133,28 @@
       demoSwitchError = "Gagal berpindah peran. Coba lagi.";
     } finally {
       demoSwitching = false;
+    }
+  }
+
+  async function handleDemoReset() {
+    if (!isDemoSession(authStore.session) || demoResetting) return;
+    demoResetting = true;
+    demoSwitchError = "";
+    demoNotice = "";
+    try {
+      await demoReset();
+      demoParticipantLinks = [];
+      demoParticipantPreview = false;
+      lastDashboardPath = "/dashboard";
+      demoRun += 1;
+      navigate("/dashboard");
+      demoNotice = "Data demo sudah kembali ke awal.";
+    } catch (error) {
+      demoSwitchError = error instanceof ApiError && error.code === "demo_reset_cooldown"
+        ? `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}.`
+        : "Gagal mengulang demo. Coba lagi.";
+    } finally {
+      demoResetting = false;
     }
   }
 
@@ -209,7 +240,10 @@
       active={authStore.session.user.role}
       switching={demoSwitching}
       error={demoSwitchError}
+      resetting={demoResetting}
+      notice={demoNotice}
       onSelect={handleDemoSwitch}
+      onReset={handleDemoReset}
     />
   {/if}
 {/snippet}
@@ -224,7 +258,10 @@
       participantLinks={demoParticipantLinks}
       activeToken={optionToken}
       isPreview={demoParticipantPreview || optionToken === DEFAULT_DEMO_OPTION_TOKEN}
+      resetting={demoResetting}
+      notice={demoNotice}
       onSelect={handleDemoSwitch}
+      onReset={handleDemoReset}
       onSelectParticipant={handleDemoSelectParticipant}
     />
   {/if}
@@ -250,13 +287,15 @@
       Memeriksa sesi...
     </div>
   {:else if authStore.session}
-    <DashboardPage
-      path={currentPath}
-      onNavigate={navigate}
-      session={authStore.session}
-      onLogout={handleLogout}
-      demoBar={isDemo ? dashboardDemoBar : undefined}
-    />
+    {#key demoRun}
+      <DashboardPage
+        path={currentPath}
+        onNavigate={navigate}
+        session={authStore.session}
+        onLogout={handleLogout}
+        demoBar={isDemo ? dashboardDemoBar : undefined}
+      />
+    {/key}
   {:else}
     <div
       class="flex min-h-dvh items-center justify-center bg-[#FAF9F4] text-sm font-medium text-[#4A6670]"
