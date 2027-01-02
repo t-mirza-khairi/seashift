@@ -1,3 +1,10 @@
+{
+	servers {
+		# Di VPS, Caddy lain di depan (HTTPS) meneruskan ke sini dari IP privat; percayai X-Forwarded-For darinya saja.
+		trusted_proxies static private_ranges
+	}
+}
+
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
@@ -16,7 +23,10 @@
 
 	# Satu origin untuk browser: /api dan /health diteruskan ke layanan api di jaringan Compose.
 	handle /api/* {
-		reverse_proxy api:8080
+		reverse_proxy api:8080 {
+			# api membaca IP paling kanan; kirim hanya IP pengunjung, tanpa IP proxy di depan.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle /health {
 		reverse_proxy api:8080
