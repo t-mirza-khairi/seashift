@@ -45,10 +45,14 @@ async fn seed_trip_with_two_participants(pool: &PgPool, email: &str) -> SeededCa
 
 async fn add_second_trip(pool: &PgPool, first: &SeededCase) -> SeededCase {
     let trip_id: Uuid = sqlx::query_scalar(
-        "WITH t AS (
+        "WITH v AS (
+             INSERT INTO vessels (operator_id, name, vessel_type, capacity, max_wave_m)
+             SELECT operator_id, 'KM Kedua', 'open_deck', 12, 1.5
+             FROM trips WHERE id = $1 RETURNING id),
+         t AS (
              INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
-             SELECT operator_id, route_id, vessel_id, departure_at + interval '1 hour'
-             FROM trips WHERE id = $1 RETURNING id, operator_id)
+             SELECT operator_id, route_id, v.id, departure_at + interval '1 hour'
+             FROM trips, v WHERE trips.id = $1 RETURNING id, operator_id)
          INSERT INTO case_trips (case_id, trip_id, operator_id)
          SELECT $2, id, operator_id FROM t RETURNING trip_id",
     )

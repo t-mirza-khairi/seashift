@@ -126,8 +126,10 @@ pub async fn seed_case(pool: &PgPool, owner_email: &str) -> SeededCase {
         "WITH u AS (SELECT operator_id AS op FROM users WHERE email = $1),
          v AS (INSERT INTO vessels (operator_id, name, vessel_type, capacity, max_wave_m)
                SELECT op, 'KM Weh', 'open_deck', 12, 1.5 FROM u RETURNING id),
+         d AS (INSERT INTO destinations (operator_id, name, sea_area_code)
+               SELECT op, 'Pulau Rubiah', 'P.A.04' FROM u RETURNING id),
          r AS (INSERT INTO routes (operator_id, name, destination_ids)
-               SELECT op, 'Rubiah', ARRAY[gen_random_uuid()] FROM u RETURNING id),
+               SELECT op, 'Rubiah', ARRAY[d.id] FROM u, d RETURNING id),
          t AS (INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
                SELECT op, r.id, v.id, now() + interval '1 day' FROM u, r, v RETURNING id),
          g AS (INSERT INTO triggers (operator_id, kind)

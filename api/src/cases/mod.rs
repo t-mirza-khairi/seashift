@@ -14,4 +14,4 @@ pub use outcome::{
 pub use view::{CaseDetail, CaseSummary, get_case, get_case_outcome, list_cases};
 
 pub(crate) use lifecycle::{all_active_trips_have_options, trip_is_locked};
-pub(crate) use open::open_case_for_notice_in_tx;
+pub(crate) use open::{RedraftError, open_case_for_notice_in_tx, redraft_manual_case};

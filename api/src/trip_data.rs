@@ -1,4 +1,7 @@
-use std::{collections::HashMap, fmt};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+};
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -80,58 +83,90 @@ pub async fn load_snapshot_warnings<'e>(
         .collect())
 }
 
+/// Gabungan semua Pemicu Kasus. Masa berlakunya diperiksa per Trip oleh pemakai data ini.
+/// Snapshot BMKG berisi seluruh peringatan saat itu, jadi hanya snapshot terbaru yang dipakai.
+/// Simulasi Badai baru hanya menggantikan simulasi lama di Perairan yang sama. Maklumat ikut semua.
 pub async fn load_trigger_inputs(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     operator_id: Uuid,
     case_id: Uuid,
 ) -> Result<TriggerInputs, TripDataError> {
-    let (kind, snapshot_id, notice_id, simulated_warnings): TriggerRow = sqlx::query_as(
+    let triggers: Vec<TriggerRow> = sqlx::query_as(
         "SELECT t.kind, t.snapshot_id, t.notice_id, t.simulated_warnings
          FROM cases c
-         JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
-         WHERE c.operator_id = $1 AND c.id = $2",
+         JOIN triggers t ON t.operator_id = c.operator_id
+         WHERE c.operator_id = $1 AND c.id = $2
+           AND (t.id = c.trigger_id OR t.id IN (
+               SELECT p.trigger_id FROM case_previous_triggers p
+               WHERE p.operator_id = c.operator_id AND p.case_id = c.id))
+         ORDER BY t.id = c.trigger_id DESC, t.created_at DESC, t.id",
     )
     .bind(operator_id)
     .bind(case_id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or(TripDataError::NotFound)?;
+    .fetch_all(&mut *conn)
+    .await?;
+    if triggers.is_empty() {
+        return Err(TripDataError::NotFound);
+    }
 
-    let warnings = if let Some(sid) = snapshot_id {
-        Some(load_snapshot_warnings(pool, sid).await?)
-    } else if kind == "storm_simulation" {
-        match simulated_warnings {
-            Some(raw) => Some(serde_json::from_value(raw).map_err(|e| {
-                TripDataError::InvalidTriggerData(format!(
-                    "gagal baca peringatan Simulasi Badai: {e}"
-                ))
-            })?),
-            None => None,
-        }
-    } else {
-        Some(Vec::new())
-    };
-
-    let mut notices = Vec::new();
-    if let Some(nid) = notice_id
-        && let Some((closed_destination_ids, closed_vessel_types, valid_from, valid_until)) =
-            sqlx::query_as::<_, NoticeRow>(
-                "SELECT closed_destination_ids, closed_vessel_types, valid_from, valid_until
-                 FROM sailing_notices
-                 WHERE operator_id = $1 AND id = $2 AND status = 'confirmed'",
-            )
-            .bind(operator_id)
-            .bind(nid)
-            .fetch_optional(pool)
-            .await?
-    {
-        notices.push(SailingNotice {
-            closed_destination_ids,
-            closed_vessel_types,
-            valid_from,
-            valid_until,
+    // None hanya untuk Simulasi Badai tanpa data peringatan.
+    let mut warnings = Some(Vec::new());
+    let mut notice_ids = Vec::new();
+    let mut bmkg_loaded = false;
+    let mut simulated_areas: HashSet<String> = HashSet::new();
+    // Pemicu terbaru dibaca lebih dulu.
+    for (kind, snapshot_id, notice_id, simulated_warnings) in triggers {
+        let found: Option<Vec<Warning>> = if let Some(snapshot_id) = snapshot_id {
+            if bmkg_loaded {
+                continue;
+            }
+            bmkg_loaded = true;
+            Some(load_snapshot_warnings(&mut *conn, snapshot_id).await?)
+        } else if kind == "storm_simulation" {
+            let mut simulated: Option<Vec<Warning>> = simulated_warnings
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| {
+                    TripDataError::InvalidTriggerData(format!(
+                        "gagal baca peringatan Simulasi Badai: {e}"
+                    ))
+                })?;
+            if let Some(list) = &mut simulated {
+                list.retain(|w| !simulated_areas.contains(&w.sea_area_name));
+                simulated_areas.extend(list.iter().map(|w| w.sea_area_name.clone()));
+            }
+            simulated
+        } else {
+            notice_ids.extend(notice_id);
+            continue;
+        };
+        warnings = warnings.zip(found).map(|(mut all, found)| {
+            all.extend(found);
+            all
         });
     }
+
+    let rows: Vec<NoticeRow> = sqlx::query_as(
+        "SELECT closed_destination_ids, closed_vessel_types, valid_from, valid_until
+         FROM sailing_notices
+         WHERE operator_id = $1 AND id = ANY($2) AND status = 'confirmed'
+         ORDER BY valid_from, id",
+    )
+    .bind(operator_id)
+    .bind(notice_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let notices = rows
+        .into_iter()
+        .map(
+            |(closed_destination_ids, closed_vessel_types, valid_from, valid_until)| SailingNotice {
+                closed_destination_ids,
+                closed_vessel_types,
+                valid_from,
+                valid_until,
+            },
+        )
+        .collect();
 
     Ok(TriggerInputs { warnings, notices })
 }

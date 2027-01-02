@@ -116,7 +116,8 @@ impl AgentTools {
         operator_id: Uuid,
         case_id: Uuid,
     ) -> Result<(Vec<Warning>, Vec<SailingNotice>), String> {
-        let trigger = trip_data::load_trigger_inputs(&self.pool, operator_id, case_id)
+        let mut conn = self.pool.acquire().await.map_err(|e| db_err("muat pemicu kasus", e))?;
+        let trigger = trip_data::load_trigger_inputs(&mut conn, operator_id, case_id)
             .await
             .map_err(|e| trip_data_err("Kasus tidak ditemukan", "muat pemicu kasus", e))?;
         let warnings = trigger
@@ -145,12 +146,15 @@ impl AgentTools {
     pub(super) async fn count_trip_participants(
         &self,
         operator_id: Uuid,
+        case_id: Uuid,
         trip_id: Uuid,
     ) -> Result<i32, String> {
         let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM participants WHERE operator_id = $1 AND trip_id = $2",
+            "SELECT count(*) FROM case_participants
+             WHERE operator_id = $1 AND case_id = $2 AND trip_id = $3",
         )
         .bind(operator_id)
+        .bind(case_id)
         .bind(trip_id)
         .fetch_one(&self.pool)
         .await
