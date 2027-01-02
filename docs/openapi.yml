@@ -719,8 +719,8 @@ paths:
       summary: Owner saja. Body tidak menerima nominal.
       description: |
         Kapal setiap Trip diperiksa ulang terhadap data terbaru dan keputusan lain di Kasus.
-        409 `decision_outdated`: Kapal sudah dipakai Trip lain pada hari WIB yang sama, kapasitasnya
-        kurang, atau Trip masih terdampak. Pesannya menyebut Trip dan Kapal, dan tidak ada data yang berubah.
+        409 `decision_outdated`: Kapal sudah dipakai Trip lain pada hari WIB yang sama dengan Rute atau
+        jam berbeda, kapasitasnya kurang untuk total Peserta di keberangkatan itu, atau Trip masih terdampak. Pesannya menyebut Trip dan Kapal, dan tidak ada data yang berubah.
       requestBody:
         required: true
         content:

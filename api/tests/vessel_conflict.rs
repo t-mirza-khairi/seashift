@@ -21,6 +21,14 @@ async fn setup(pool: &PgPool) -> (String, SeededCase) {
     .execute(pool)
     .await
     .unwrap();
+    // Besok pukul 12.00 WIB, supaya Trip satu jam kemudian selalu di hari WIB yang sama.
+    sqlx::query(
+        "UPDATE trips SET departure_at =
+             (date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') + interval '36 hours') AT TIME ZONE 'Asia/Jakarta'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
     (owner.cookie().to_string(), case)
 }
 
@@ -37,11 +45,11 @@ async fn add_vessel(pool: &PgPool, case: &SeededCase, name: &str, max_wave_m: f6
     .unwrap()
 }
 
-/// Trip lain pada jam dan Rute yang sama dengan Trip pertama dan Kapal `vessel_id`.
+/// Trip lain satu jam setelah Trip pertama, dengan Rute yang sama dan Kapal `vessel_id`.
 async fn add_trip(pool: &PgPool, case: &SeededCase, vessel_id: Uuid) -> Uuid {
     sqlx::query_scalar(
         "INSERT INTO trips (operator_id, route_id, vessel_id, departure_at)
-         SELECT operator_id, route_id, $2, departure_at FROM trips WHERE id = $1 RETURNING id",
+         SELECT operator_id, route_id, $2, departure_at + interval '1 hour' FROM trips WHERE id = $1 RETURNING id",
     )
     .bind(case.trip_id)
     .bind(vessel_id)
@@ -134,6 +142,65 @@ async fn two_trips_in_one_case_cannot_take_the_same_vessel(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn trips_with_same_route_and_time_share_a_vessel_while_everyone_fits(pool: PgPool) {
+    let (owner, first) = setup(&pool).await;
+    let small = add_vessel(&pool, &first, "KM Kecil", 1.5).await;
+    let trip = add_trip(&pool, &first, small).await;
+    sqlx::query("UPDATE trips SET departure_at = (SELECT departure_at FROM trips WHERE id = $2) WHERE id = $1")
+        .bind(trip)
+        .bind(first.trip_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let second = add_to_case(&pool, &first, trip).await;
+    first.add_participant(&pool, "Rina Putri", "6281200000001", None).await;
+    for name in ["Budi Santoso", "Sari Dewi"] {
+        second.add_participant(&pool, name, "6281200000002", None).await;
+    }
+    let big = add_vessel(&pool, &first, "KM Besar", 3.0).await;
+    let both = [
+        (&first, swap_option(&pool, &first, big).await),
+        (&second, swap_option(&pool, &second, big).await),
+    ];
+    let set_capacity = async |capacity: i32| {
+        sqlx::query("UPDATE vessels SET capacity = $2 WHERE id = $1")
+            .bind(big)
+            .bind(capacity)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+
+    // Masing-masing Trip muat, tetapi gabungannya tiga orang tidak.
+    set_capacity(2).await;
+    assert_refused(&pool, &owner, &both, &["KM Besar", "kapasitasnya 2 orang", "itu 3"]).await;
+
+    // Jam sama tetapi Rute berbeda tetap bentrok.
+    set_capacity(3).await;
+    let old_route: Uuid = sqlx::query_scalar(
+        "WITH old AS (SELECT route_id FROM trips WHERE id = $1),
+         r AS (INSERT INTO routes (operator_id, name, destination_ids)
+               SELECT operator_id, 'Iboih', destination_ids FROM routes, old WHERE id = old.route_id
+               RETURNING id)
+         UPDATE trips SET route_id = r.id FROM r, old WHERE trips.id = $1 RETURNING old.route_id",
+    )
+    .bind(trip)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_refused(&pool, &owner, &both, &["KM Besar", "sudah dipakai"]).await;
+    sqlx::query("UPDATE trips SET route_id = $2 WHERE id = $1")
+        .bind(trip)
+        .bind(old_route)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let res = approve(&pool, &owner, &both).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+}
+
+#[sqlx::test]
 async fn vessel_changed_after_draft_is_refused_for_every_option_kind(pool: PgPool) {
     let (owner, case) = setup(&pool).await;
     for name in ["Rina Putri", "Budi Santoso"] {
@@ -183,7 +250,7 @@ async fn vessel_changed_after_draft_is_refused_for_every_option_kind(pool: PgPoo
         let other = add_trip(&pool, &case, vessel).await;
         sqlx::query("UPDATE trips SET departure_at = $2 WHERE id = $1")
             .bind(other)
-            .bind(sails_at)
+            .bind(sails_at + TimeDelta::hours(1))
             .execute(&pool)
             .await
             .unwrap();

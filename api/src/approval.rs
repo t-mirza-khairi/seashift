@@ -209,13 +209,16 @@ struct DecidedTrip {
     departure_at: DateTime<Utc>,
     vessel_name: String,
     capacity: i32,
-    participant_count: i64,
-    /// Rute Trip lain yang memakai Kapal ini pada hari WIB yang sama.
+    /// Peserta semua Trip yang berangkat bersama di Kapal ini, termasuk Trip ini sendiri.
+    passenger_count: i64,
+    /// Rute Trip lain yang memakai Kapal ini pada hari WIB yang sama, tetapi Rute atau jamnya berbeda.
     conflicting_route: Option<String>,
 }
 
 /// Dipanggil setelah `save_decisions`, jadi `trips` sudah berisi Kapal, Rute, dan jadwal hasil semua
 /// keputusan. Bentrok dengan Trip lain dan bentrok di dalam Kasus ini terlihat dari query yang sama.
+/// Trip dengan Rute dan jam yang sama boleh berbagi Kapal selama total Pesertanya muat. Durasi Trip
+/// tidak tersimpan, jadi Trip lain di hari yang sama dianggap bentrok.
 /// Error di sini membatalkan transaksi, jadi tidak ada yang tersimpan.
 async fn require_decisions_still_valid(
     conn: &mut PgConnection,
@@ -225,16 +228,24 @@ async fn require_decisions_still_valid(
     let decided: Vec<DecidedTrip> = sqlx::query_as(
         "SELECT t.id AS trip_id, r.name AS route_name, t.departure_at,
                 v.name AS vessel_name, v.capacity,
-                (SELECT count(*) FROM case_participants cp
-                 WHERE cp.operator_id = ct.operator_id AND cp.case_id = ct.case_id
-                   AND cp.trip_id = ct.trip_id
-                ) AS participant_count,
+                (SELECT count(*)
+                 FROM trips shared
+                 JOIN participants p ON p.operator_id = shared.operator_id AND p.trip_id = shared.id
+                 WHERE shared.operator_id = t.operator_id AND shared.vessel_id = t.vessel_id
+                   AND shared.route_id = t.route_id AND shared.departure_at = t.departure_at
+                   AND shared.status <> 'cancelled'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM option_links l
+                       WHERE l.operator_id = p.operator_id AND l.participant_id = p.id
+                         AND l.choice IN ('refund', 'voucher'))
+                ) AS passenger_count,
                 (SELECT other_route.name
                  FROM trips other
                  JOIN routes other_route ON other_route.operator_id = other.operator_id
                       AND other_route.id = other.route_id
                  WHERE other.operator_id = t.operator_id AND other.vessel_id = t.vessel_id
                    AND other.id <> t.id AND other.status <> 'cancelled'
+                   AND (other.route_id <> t.route_id OR other.departure_at <> t.departure_at)
                    AND (other.departure_at AT TIME ZONE 'Asia/Jakarta')::date
                        = (t.departure_at AT TIME ZONE 'Asia/Jakarta')::date
                  ORDER BY other.departure_at, other.id
@@ -267,11 +278,13 @@ async fn require_decisions_still_valid(
 
     for item in decided {
         let problem = if let Some(other) = item.conflicting_route {
-            format!("Kapal itu sudah dipakai Trip {other} pada hari yang sama")
-        } else if i64::from(item.capacity) < item.participant_count {
             format!(
-                "kapasitasnya {} orang, sedangkan Pesertanya {}",
-                item.capacity, item.participant_count
+                "Kapal itu sudah dipakai Trip {other} pada hari yang sama dengan Rute atau jam berbeda"
+            )
+        } else if i64::from(item.capacity) < item.passenger_count {
+            format!(
+                "kapasitasnya {} orang, sedangkan total Peserta di keberangkatan itu {}",
+                item.capacity, item.passenger_count
             )
         } else if trips
             .iter()
