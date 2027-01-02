@@ -116,7 +116,8 @@ impl AgentTools {
         operator_id: Uuid,
         case_id: Uuid,
     ) -> Result<(Vec<Warning>, Vec<SailingNotice>), String> {
-        let trigger = trip_data::load_trigger_inputs(&self.pool, operator_id, case_id)
+        let mut conn = self.pool.acquire().await.map_err(|e| db_err("muat pemicu kasus", e))?;
+        let trigger = trip_data::load_trigger_inputs(&mut conn, operator_id, case_id)
             .await
             .map_err(|e| trip_data_err("Kasus tidak ditemukan", "muat pemicu kasus", e))?;
         let warnings = trigger

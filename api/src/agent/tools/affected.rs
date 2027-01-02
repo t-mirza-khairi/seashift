@@ -33,7 +33,31 @@ pub(super) fn parse(args: &Value) -> Result<Args, String> {
     })
 }
 
+fn reason_kind(reason: &Reason) -> &'static str {
+    match reason {
+        Reason::Wave { .. } => "wave",
+        Reason::NoticeDestination { .. } => "notice_destination",
+        Reason::NoticeVesselType { .. } => "notice_vessel_type",
+    }
+}
+
+/// `reason` adalah bahaya utama; `reasons` memuat semua jenis bahaya, misalnya gelombang sekaligus
+/// penutupan Destinasi, supaya agen tidak mengusulkan opsi yang hanya menjawab salah satunya.
 fn affected_trip_json(a: &affected::AffectedTrip) -> Value {
+    let mut kinds: Vec<&str> = Vec::new();
+    for kind in a.reasons.iter().map(reason_kind) {
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    let mut item = json!({
+        "trip_id": a.trip_id,
+        "departure_at": a.departure_at.to_rfc3339(),
+        "vessel_id": a.vessel_id,
+        "reason": kinds.first(),
+        "reasons": kinds,
+    });
+
     let worst_wave = a
         .reasons
         .iter()
@@ -46,28 +70,11 @@ fn affected_trip_json(a: &affected::AffectedTrip) -> Value {
             _ => None,
         })
         .max_by(|x, y| x.0.total_cmp(&y.0));
-
     if let Some((wave_max_m, vessel_max_wave_m)) = worst_wave {
-        return json!({
-            "trip_id": a.trip_id,
-            "departure_at": a.departure_at.to_rfc3339(),
-            "vessel_id": a.vessel_id,
-            "reason": "wave",
-            "wave_max_m": wave_max_m,
-            "vessel_max_wave_m": vessel_max_wave_m
-        });
+        item["wave_max_m"] = json!(wave_max_m);
+        item["vessel_max_wave_m"] = json!(vessel_max_wave_m);
     }
-
-    let reason = match a.reasons.first() {
-        Some(Reason::NoticeDestination { .. }) => "notice_destination",
-        _ => "notice_vessel_type",
-    };
-    json!({
-        "trip_id": a.trip_id,
-        "departure_at": a.departure_at.to_rfc3339(),
-        "vessel_id": a.vessel_id,
-        "reason": reason
-    })
+    item
 }
 
 pub(super) async fn execute(

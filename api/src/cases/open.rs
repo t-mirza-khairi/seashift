@@ -88,27 +88,56 @@ async fn load_active_case_trips(
     Ok(rows.into_iter().map(|r| (r.trip_id, r)).collect())
 }
 
-async fn reset_unapproved_case(
+/// Kasus belum disetujui yang diperbarui Pemicu baru: yang sudah memuat salah satu Trip Terdampak.
+/// Untuk BMKG, Kasus dengan Pemicu BMKG juga dicari, karena peringatan yang mereda bisa
+/// mengeluarkan Trip dari sana. Kunci Operator sudah dipegang pemanggil.
+async fn find_unapproved_case(
+    conn: &mut PgConnection,
+    operator_id: Uuid,
+    affected_ids: &[Uuid],
+    from_bmkg: bool,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT c.id
+         FROM cases c
+         CROSS JOIN LATERAL (
+             SELECT EXISTS (
+                        SELECT 1 FROM case_trips ct
+                        WHERE ct.operator_id = c.operator_id AND ct.case_id = c.id
+                          AND ct.active AND ct.trip_id = ANY($2)
+                    ) AS has_affected_trip,
+                    EXISTS (
+                        SELECT 1 FROM triggers t
+                        WHERE t.operator_id = c.operator_id AND t.snapshot_id IS NOT NULL
+                          AND (t.id = c.trigger_id OR t.id IN (
+                              SELECT p.trigger_id FROM case_previous_triggers p
+                              WHERE p.operator_id = c.operator_id AND p.case_id = c.id))
+                    ) AS has_bmkg
+         ) m
+         WHERE c.operator_id = $1 AND c.status = ANY($3)
+           AND (m.has_affected_trip OR ($4 AND m.has_bmkg))
+         ORDER BY m.has_affected_trip DESC, c.created_at, c.id
+         LIMIT 1
+         FOR UPDATE OF c",
+    )
+    .bind(operator_id)
+    .bind(affected_ids)
+    .bind([CaseStatus::Draft, CaseStatus::Submitted, CaseStatus::Rejected].as_slice())
+    .bind(from_bmkg)
+    .fetch_optional(conn)
+    .await
+}
+
+/// Ganti isi draf: Trip aktif Kasus menjadi persis `trips`, Opsi Trip dan keputusan lama dihapus.
+async fn replace_case_trips(
     tx: &mut PgConnection,
     operator_id: Uuid,
     case_id: Uuid,
-    trigger_id: Uuid,
-    keep_trip_ids: &[Uuid],
+    trips: &[&AffectedTrip],
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE case_trips
-         SET active = false
-         WHERE operator_id = $1 AND case_id = $2 AND active AND NOT (trip_id = ANY($3))",
-    )
-    .bind(operator_id)
-    .bind(case_id)
-    .bind(keep_trip_ids)
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query(
-        "UPDATE case_trips
-         SET decision_option_id = NULL, decided_by = NULL, decided_at = NULL
+         SET active = false, decision_option_id = NULL, decided_by = NULL, decided_at = NULL
          WHERE operator_id = $1 AND case_id = $2",
     )
     .bind(operator_id)
@@ -122,7 +151,26 @@ async fn reset_unapproved_case(
         .execute(&mut *tx)
         .await?;
 
-    lifecycle::reset_to_draft(&mut *tx, operator_id, case_id, trigger_id).await
+    for item in trips {
+        sqlx::query(
+            "INSERT INTO case_trips (case_id, trip_id, operator_id, active,
+                                     original_vessel_id, original_route_id, affected_reasons)
+             SELECT $1, t.id, t.operator_id, true, t.vessel_id, t.route_id, $4
+             FROM trips t WHERE t.operator_id = $3 AND t.id = $2
+             ON CONFLICT (case_id, trip_id) DO UPDATE
+             SET active = true,
+                 original_vessel_id = EXCLUDED.original_vessel_id,
+                 original_route_id = EXCLUDED.original_route_id,
+                 affected_reasons = EXCLUDED.affected_reasons",
+        )
+        .bind(case_id)
+        .bind(item.trip_id)
+        .bind(operator_id)
+        .bind(SqlJson(&item.reasons))
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// Membandingkan isi tanpa melihat urutan, karena urutan peringatan BMKG tidak tetap.
@@ -144,30 +192,17 @@ fn warnings_on_trips<'a>(warnings: &'a [Warning], trips: &[&Trip]) -> Vec<&'a Wa
         .collect()
 }
 
-/// True bila Trip Terdampak, alasannya, dan peringatan BMKG di Perairannya sama dengan yang sudah
-/// dipakai Kasus. Kasus dari Maklumat Pelayaran atau Simulasi Badai selalu dianggap berubah.
-async fn bmkg_case_is_unchanged(
+/// True bila Trip Terdampak, alasannya, dan peringatan di Perairannya sama dengan yang sudah
+/// dipakai Kasus. Hanya untuk Pemicu BMKG; Maklumat dan Simulasi Badai baru selalu mengubah Kasus.
+async fn case_is_unchanged(
     tx: &mut PgConnection,
     operator_id: Uuid,
     case_id: Uuid,
     trips: &[&Trip],
     affected: &[&AffectedTrip],
+    old_warnings: &[Warning],
     warnings: &[Warning],
 ) -> Result<bool, sqlx::Error> {
-    let old_snapshot_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT t.snapshot_id
-         FROM cases c
-         JOIN triggers t ON t.operator_id = c.operator_id AND t.id = c.trigger_id
-         WHERE c.operator_id = $1 AND c.id = $2",
-    )
-    .bind(operator_id)
-    .bind(case_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let Some(old_snapshot_id) = old_snapshot_id else {
-        return Ok(false);
-    };
-
     let old_trips: Vec<(Uuid, Option<SqlJson<Vec<Reason>>>)> = sqlx::query_as(
         "SELECT trip_id, affected_reasons FROM case_trips
          WHERE operator_id = $1 AND case_id = $2 AND active",
@@ -183,16 +218,13 @@ async fn bmkg_case_is_unchanged(
                     && reasons.as_ref().is_some_and(|r| same_items(&r.0, &item.reasons))
             })
         });
-    if !same_trips {
-        return Ok(false);
-    }
 
     // Masa berlaku tidak tersimpan di `affected_reasons`, padahal menentukan `find_weather_window`.
-    let old_warnings = trip_data::load_snapshot_warnings(&mut *tx, old_snapshot_id).await?;
-    Ok(same_items(
-        &warnings_on_trips(&old_warnings, trips),
-        &warnings_on_trips(warnings, trips),
-    ))
+    Ok(same_trips
+        && same_items(
+            &warnings_on_trips(old_warnings, trips),
+            &warnings_on_trips(warnings, trips),
+        ))
 }
 
 enum TriggerSource {
@@ -218,8 +250,14 @@ async fn open_case_in_tx(
 
     let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
     let trips = trip_data::load_operator_trips(&mut *tx, operator_id, now, horizon_end).await?;
-    let affected = affected::find_affected_trips(&trips, warnings, notices, now);
-    if matches!(source, TriggerSource::BmkgWarning(_)) && affected.is_empty() {
+    let newly_affected: Vec<Uuid> = affected::find_affected_trips(&trips, warnings, notices, now)
+        .iter()
+        .map(|item| item.trip_id)
+        .collect();
+    let from_bmkg = matches!(source, TriggerSource::BmkgWarning(_));
+    let target = find_unapproved_case(&mut *tx, operator_id, &newly_affected, from_bmkg).await?;
+    let nothing_to_do = newly_affected.is_empty() && target.is_none();
+    if from_bmkg && nothing_to_do {
         return Ok(None);
     }
 
@@ -252,7 +290,7 @@ async fn open_case_in_tx(
         return Err(OpenCaseError::DailyLimitReached);
     }
 
-    if affected.is_empty() {
+    if nothing_to_do {
         return Ok(None);
     }
 
@@ -298,26 +336,34 @@ async fn open_case_in_tx(
         return Ok(None);
     };
 
+    // Sejak titik ini, `None` membuat pemanggil me-rollback, jadi Pemicu dan Kasus di bawah ikut batal.
+    let (case_id, old_inputs) = match target {
+        Some(case_id) => {
+            let old = trip_data::load_trigger_inputs(&mut *tx, operator_id, case_id).await?;
+            lifecycle::replace_trigger(&mut *tx, operator_id, case_id, trigger_id).await?;
+            (case_id, Some(old))
+        }
+        None => (
+            lifecycle::insert_draft(&mut *tx, operator_id, trigger_id).await?,
+            None,
+        ),
+    };
+
+    // Hitung dari semua Pemicu Kasus lewat fungsi yang sama dengan tool agen, supaya Trip yang
+    // masih terkena Pemicu lama tidak keluar dan hasilnya sama dengan yang dilihat agen.
+    let inputs = trip_data::load_trigger_inputs(&mut *tx, operator_id, case_id).await?;
+    let all_warnings = inputs.warnings.unwrap_or_default();
+    let affected = affected::find_affected_trips(&trips, &all_warnings, &inputs.notices, now);
+
     let affected_ids: Vec<Uuid> = affected.iter().map(|item| item.trip_id).collect();
     let active_map = load_active_case_trips(&mut *tx, operator_id, &affected_ids).await?;
-    let mut target_unapproved: Option<Uuid> = None;
     let mut to_deactivate: Vec<(Uuid, Uuid)> = Vec::new();
     let mut trip_ids: Vec<Uuid> = Vec::new();
 
     for &trip_id in &affected_ids {
         match active_map.get(&trip_id) {
             None => trip_ids.push(trip_id),
-            Some(act)
-                if matches!(
-                    act.status,
-                    CaseStatus::Draft | CaseStatus::Submitted | CaseStatus::Rejected
-                ) =>
-            {
-                let target = *target_unapproved.get_or_insert(act.case_id);
-                if act.case_id == target {
-                    trip_ids.push(trip_id);
-                }
-            }
+            Some(act) if act.case_id == case_id => trip_ids.push(trip_id),
             Some(act)
                 if matches!(
                     act.status,
@@ -333,24 +379,22 @@ async fn open_case_in_tx(
     if trip_ids.is_empty() {
         return Ok(None);
     }
+    let case_affected: Vec<&AffectedTrip> =
+        affected.iter().filter(|a| trip_ids.contains(&a.trip_id)).collect();
 
-    if matches!(source, TriggerSource::BmkgWarning(_))
-        && let Some(case_id) = target_unapproved
-    {
+    if from_bmkg && let Some(old) = &old_inputs {
         let case_trips: Vec<&Trip> = trips.iter().filter(|t| trip_ids.contains(&t.id)).collect();
-        let case_affected: Vec<&AffectedTrip> =
-            affected.iter().filter(|a| trip_ids.contains(&a.trip_id)).collect();
-        if bmkg_case_is_unchanged(
+        if case_is_unchanged(
             &mut *tx,
             operator_id,
             case_id,
             &case_trips,
             &case_affected,
-            warnings,
+            old.warnings.as_deref().unwrap_or_default(),
+            &all_warnings,
         )
         .await?
         {
-            // `None` membuat pemanggil me-rollback, jadi baris `triggers` di atas ikut batal.
             return Ok(None);
         }
     }
@@ -366,45 +410,15 @@ async fn open_case_in_tx(
         .execute(&mut *tx)
         .await?;
     }
+    replace_case_trips(&mut *tx, operator_id, case_id, &case_affected).await?;
 
-    let (case_id, updated) = match target_unapproved {
-        Some(existing_id) => {
-            reset_unapproved_case(&mut *tx, operator_id, existing_id, trigger_id, &trip_ids)
-                .await?;
-            (existing_id, true)
-        }
-        None => {
-            let new_id = lifecycle::insert_draft(&mut *tx, operator_id, trigger_id).await?;
-            (new_id, false)
-        }
-    };
-
-    for item in affected.iter().filter(|a| trip_ids.contains(&a.trip_id)) {
-        sqlx::query(
-            "INSERT INTO case_trips (case_id, trip_id, operator_id, active,
-                                     original_vessel_id, original_route_id, affected_reasons)
-             SELECT $1, t.id, t.operator_id, true, t.vessel_id, t.route_id, $4
-             FROM trips t WHERE t.operator_id = $3 AND t.id = $2
-             ON CONFLICT (case_id, trip_id) DO UPDATE
-             SET active = true, decision_option_id = NULL, decided_by = NULL, decided_at = NULL,
-                 original_vessel_id = EXCLUDED.original_vessel_id,
-                 original_route_id = EXCLUDED.original_route_id,
-                 affected_reasons = EXCLUDED.affected_reasons",
-        )
-        .bind(case_id)
-        .bind(item.trip_id)
-        .bind(operator_id)
-        .bind(SqlJson(&item.reasons))
-        .execute(&mut *tx)
-        .await?;
-    }
     Ok(Some(OpenedCase {
         id: case_id,
         operator_id,
         trigger_id,
         status: CaseStatus::Draft,
         trip_ids,
-        updated,
+        updated: target.is_some(),
     }))
 }
 
@@ -448,10 +462,8 @@ pub async fn open_cases_for_snapshot(
     snapshot_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<SnapshotCases, sqlx::Error> {
+    // Snapshot tanpa peringatan tetap diproses, karena bisa mengeluarkan Trip dari Kasus.
     let warnings = trip_data::load_snapshot_warnings(pool, snapshot_id).await?;
-    if warnings.is_empty() {
-        return Ok(SnapshotCases::default());
-    }
 
     let horizon_end = now + TimeDelta::hours(HORIZON_HOURS);
     let operator_ids: Vec<Uuid> = sqlx::query_scalar(

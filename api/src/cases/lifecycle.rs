@@ -161,12 +161,21 @@ pub(crate) async fn insert_draft(
     .await
 }
 
-pub(crate) async fn reset_to_draft(
+/// Kembalikan Kasus ke draf karena Pemicu baru. Pemicu yang digantikan tetap dicatat.
+pub(crate) async fn replace_trigger(
     conn: &mut PgConnection,
     operator_id: Uuid,
     case_id: Uuid,
     trigger_id: Uuid,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO case_previous_triggers (operator_id, case_id, trigger_id)
+         SELECT operator_id, id, trigger_id FROM cases WHERE operator_id = $1 AND id = $2",
+    )
+    .bind(operator_id)
+    .bind(case_id)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query(
         "UPDATE cases SET trigger_id = $3, status = $4, submitted_by = NULL
          WHERE operator_id = $1 AND id = $2",
