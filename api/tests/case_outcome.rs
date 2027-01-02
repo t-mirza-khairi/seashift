@@ -2,7 +2,7 @@
 mod common;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use common::{SeededCase, call, register, seed_case};
+use common::{SeededCase, call, invite, join, register, seed_case};
 use seashift::{
     cases::{AnswerCounts, MoneyOut, OutcomeError, OutcomeSummary, RefundTotals, case_outcome},
     options::deadline::run_due,
@@ -294,4 +294,82 @@ async fn incomplete_simulation_is_an_error_not_zero(pool: PgPool) {
 
     let result = case_outcome(&pool, trip.operator_id, trip.case_id).await;
     assert!(matches!(result, Err(OutcomeError::Db(_))), "{result:?}");
+}
+
+async fn get_outcome(pool: &PgPool, cookie: &str, case_id: &str) -> common::Reply {
+    let path = format!("/api/cases/{case_id}/outcome");
+    call(pool, "GET", &path, cookie, Value::Null).await
+}
+
+#[sqlx::test]
+async fn owner_and_admin_ops_read_the_same_outcome(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let owner = register(&pool, "owner@a.id", "Sabang").await;
+    let token = invite(&pool, owner.cookie()).await;
+    let admin = join(&pool, &token, "admin@a.id").await;
+    let trip = seed_trip_with_two_participants(&pool, "owner@a.id").await;
+    let option = add_simulated_option(&pool, &trip, 900_000, 150_000).await;
+    let deadline = Utc::now() + TimeDelta::hours(48);
+    approve(&pool, owner.cookie(), &[(&trip, option)], deadline).await;
+    choose(&pool, trip.case_id, "Rina Putri", "join").await;
+
+    let case_id = trip.case_id.to_string();
+    let as_owner = get_outcome(&pool, owner.cookie(), &case_id).await;
+    assert_eq!(as_owner.status, 200, "{}", as_owner.body);
+    assert_eq!(as_owner.body["case_id"], json!(trip.case_id));
+    assert_eq!(as_owner.body["provisional"], true);
+    assert_eq!(
+        as_owner.body["answers"],
+        json!({"join": 1, "voucher": 0, "refund": 0, "pending": 1, "defaulted": 0})
+    );
+    assert_eq!(
+        as_owner.body["money"],
+        json!({"actual_out": 150_000, "simulated_mixed_out": 900_000})
+    );
+
+    let as_admin = get_outcome(&pool, admin.cookie(), &case_id).await;
+    assert_eq!(as_admin.status, 200, "{}", as_admin.body);
+    assert_eq!(as_admin.body, as_owner.body);
+}
+
+#[sqlx::test]
+async fn outcome_of_missing_or_foreign_case_is_404(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let owner_a = register(&pool, "owner@a.id", "Sabang").await;
+    let owner_b = register(&pool, "owner@b.id", "Tidung").await;
+    let trip = seed_trip_with_two_participants(&pool, "owner@a.id").await;
+    let option = add_simulated_option(&pool, &trip, 900_000, 0).await;
+    let deadline = Utc::now() + TimeDelta::hours(48);
+    approve(&pool, owner_a.cookie(), &[(&trip, option)], deadline).await;
+
+    let foreign = trip.case_id.to_string();
+    let missing = Uuid::from_u128(1).to_string();
+    for (cookie, case_id) in [
+        (owner_b.cookie(), foreign.as_str()),
+        (owner_a.cookie(), missing.as_str()),
+        (owner_a.cookie(), "bukan-uuid"),
+    ] {
+        let res = get_outcome(&pool, cookie, case_id).await;
+        assert_eq!(res.status, 404, "{case_id}: {}", res.body);
+        assert_eq!(res.body["error"]["code"], "not_found");
+    }
+}
+
+#[sqlx::test]
+async fn outcome_of_unapproved_case_is_409(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let owner = register(&pool, "owner@a.id", "Sabang").await;
+    let trip = seed_trip_with_two_participants(&pool, "owner@a.id").await;
+    add_simulated_option(&pool, &trip, 900_000, 0).await;
+
+    let res = get_outcome(&pool, owner.cookie(), &trip.case_id.to_string()).await;
+    assert_eq!(res.status, 409, "{}", res.body);
+    assert_eq!(res.body["error"]["code"], "not_approved");
+}
+
+#[sqlx::test]
+async fn outcome_requires_login(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let res = get_outcome(&pool, "", &Uuid::from_u128(1).to_string()).await;
+    assert_eq!(res.status, 401, "{}", res.body);
 }

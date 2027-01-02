@@ -11,7 +11,7 @@ pub use open::{
 pub use outcome::{
     AnswerCounts, CaseOutcome, MoneyOut, OutcomeError, OutcomeSummary, RefundTotals, case_outcome,
 };
-pub use view::{CaseDetail, CaseSummary, get_case, list_cases};
+pub use view::{CaseDetail, CaseSummary, get_case, get_case_outcome, list_cases};
 
 pub(crate) use lifecycle::{all_active_trips_have_options, trip_is_locked};
 pub(crate) use open::open_case_for_notice_in_tx;
