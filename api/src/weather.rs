@@ -7,7 +7,7 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::{AppState, internal, session::SessionUser};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Warning {
     pub sea_area_name: String,
     pub category: String,
