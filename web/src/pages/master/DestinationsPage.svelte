@@ -453,7 +453,6 @@
   {saving}
   {formError}
   {seaAreas}
-  {filteredAreas}
   bind:name
   bind:areaQuery
   bind:seaAreaCode

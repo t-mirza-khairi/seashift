@@ -42,13 +42,6 @@ export interface CaseItem {
   icon: DashboardIconName;
 }
 
-export interface ActivityItem {
-  id: string;
-  title: string;
-  detail: string;
-  time: string;
-}
-
 export const SIDEBAR_GROUPS: NavGroup[] = [
   {
     label: "Pemulihan AI",
@@ -96,101 +89,5 @@ export const SIDEBAR_GROUPS: NavGroup[] = [
         ],
       },
     ],
-  },
-];
-
-export const WEATHER_SNAPSHOT: WeatherSnapshot = {
-  seaArea: "Perairan Sabang Banda Aceh",
-  statusLabel: "Gelombang sedang",
-  statusTone: "warning",
-  waveHeight: "1,25–2,5 m",
-  windSpeed: "14 knot",
-  updatedAt: "Data per 08.00 WIB",
-  source: "Simulasi BMKG",
-};
-
-export const DASHBOARD_METRICS: MetricItem[] = [
-  {
-    id: "trip-mendatang",
-    label: "Trip mendatang",
-    value: 8,
-    caption: "7 hari ke depan",
-    icon: "ship",
-    tone: "neutral",
-  },
-  {
-    id: "trip-terdampak",
-    label: "Trip Terdampak",
-    value: 3,
-    caption: "Melewati batas Kapal",
-    icon: "alert",
-    tone: "danger",
-  },
-  {
-    id: "peserta-terdampak",
-    label: "Peserta terdampak",
-    value: 32,
-    caption: "Di 3 Trip aktif",
-    icon: "users",
-    tone: "info",
-  },
-  {
-    id: "perlu-keputusan",
-    label: "Perlu keputusan",
-    value: 1,
-    caption: "Menunggu Owner",
-    icon: "approval",
-    tone: "warning",
-  },
-];
-
-export const RECENT_CASES: CaseItem[] = [
-  {
-    id: "KAS-042",
-    title: "Gangguan Pelayaran Sabang",
-    tripCount: 3,
-    dateLabel: "21 Des",
-    statusLabel: "Menunggu persetujuan",
-    statusTone: "warning",
-    icon: "storm",
-  },
-  {
-    id: "KAS-041",
-    title: "Maklumat Pelabuhan Balohan",
-    tripCount: 1,
-    dateLabel: "19 Des",
-    statusLabel: "Menunggu jawaban",
-    statusTone: "info",
-    icon: "document",
-  },
-  {
-    id: "KAS-040",
-    title: "Gelombang Tinggi Perairan Sabang",
-    tripCount: 2,
-    dateLabel: "15 Des",
-    statusLabel: "Selesai",
-    statusTone: "success",
-    icon: "waves",
-  },
-];
-
-export const AGENT_ACTIVITIES: ActivityItem[] = [
-  {
-    id: "act-1",
-    title: "Mencari Rute alternatif",
-    detail: "Rute Iboih tersedia untuk Diving Rondo",
-    time: "08.03",
-  },
-  {
-    id: "act-2",
-    title: "Menghitung Simulasi Kas",
-    detail: "Tiga skenario untuk setiap Opsi Trip",
-    time: "08.04",
-  },
-  {
-    id: "act-3",
-    title: "Menyusun draf pesan Outbox",
-    detail: "32 Peserta siap dikabari lewat WhatsApp",
-    time: "08.05",
   },
 ];

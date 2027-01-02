@@ -7,7 +7,6 @@
   import { onMount } from "svelte";
   import DashboardIcon from "../components/icons/DashboardIcon.svelte";
   import Card from "../components/ui/Card.svelte";
-  import Badge from "../components/ui/Badge.svelte";
   import Button from "../components/ui/Button.svelte";
   import NoticeUploadDropzone from "../components/notices/NoticeUploadDropzone.svelte";
   import NoticeReviewForm from "../components/notices/NoticeReviewForm.svelte";
