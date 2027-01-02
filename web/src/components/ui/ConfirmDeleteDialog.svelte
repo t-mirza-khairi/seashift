@@ -4,6 +4,7 @@
 
   let {
     open,
+    eyebrow = "Konfirmasi hapus",
     title = "Hapus Data?",
     itemLabel = "Item",
     itemName = "",
@@ -16,6 +17,7 @@
     onConfirm,
   }: {
     open: boolean;
+    eyebrow?: string;
     title?: string;
     itemLabel?: string;
     itemName?: string;
@@ -58,7 +60,7 @@
           <Icon name="alert" size={20} />
         </span>
         <div>
-          <p class="eyebrow">Konfirmasi hapus</p>
+          <p class="eyebrow">{eyebrow}</p>
           <h2 id="confirm-delete-dialog-title">{title}</h2>
         </div>
       </div>
@@ -66,7 +68,7 @@
       <button
         type="button"
         class="close-btn"
-        aria-label="Tutup konfirmasi hapus"
+        aria-label="Tutup konfirmasi"
         disabled={loading}
         onclick={() => dialog?.close()}
       >

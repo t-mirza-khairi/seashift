@@ -61,6 +61,11 @@ export async function demoLogin(): Promise<AuthSession> {
   return apiRequest<AuthSession>("/api/auth/demo-login", { method: "POST" });
 }
 
+/** Kembalikan data Operator demo bersama ke awal; akun dan sesi tetap ada. */
+export async function demoReset(): Promise<void> {
+  await apiRequest<void>("/api/auth/demo-reset", { method: "POST" });
+}
+
 export async function demoSwitch(role: UserRole): Promise<AuthSession> {
   return apiRequest<AuthSession>("/api/auth/demo-switch", {
     method: "POST",

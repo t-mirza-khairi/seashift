@@ -6,13 +6,16 @@ use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 use common::{call, register};
 use seashift::{
     agent::{
-        RunOutcome,
+        RunOutcome, ToolExecutor, ToolOutput,
         llm::{LlmResponse, ScriptedLlm, ToolCall},
         run_agent,
-        tools::AgentTools,
+        tools::{AgentTools, ParsedCall},
     },
     options::deadline,
-    seed::{DEMO, DEMO_SERIBU, OperatorSeed, SABANG, reset_demo_if_due, reset_operator},
+    seed::{
+        DEMO, DEMO_RESET_COOLDOWN, DEMO_SERIBU, DemoReset, OperatorSeed, SABANG, reset_demo_if_due,
+        reset_demo_on_request, reset_operator,
+    },
     weather::Warning,
 };
 use serde_json::{Value, json};
@@ -251,6 +254,121 @@ async fn nightly_reset_only_touches_demo_operator(pool: PgPool) {
     // Sesi yang sudah login tetap berlaku, termasuk di Operator demo.
     for session in [&demo, &sabang, &other] {
         assert_eq!(call(&pool, "GET", "/api/me", session.cookie(), Value::Null).await.status, StatusCode::OK);
+    }
+}
+
+async fn demo_reset(pool: &PgPool, cookie: &str) -> common::Reply {
+    call(pool, "POST", "/api/auth/demo-reset", cookie, Value::Null).await
+}
+
+#[sqlx::test]
+async fn demo_reset_lets_the_same_storm_open_a_new_case(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let now = Utc::now();
+    reset_operator(&pool, &DEMO, PASSWORD, now - DEMO_RESET_COOLDOWN).await.unwrap();
+    let owner = login(&pool, DEMO.owner_email).await;
+    let admin = login(&pool, DEMO.admin_email).await;
+
+    let first = run_storm(&pool, owner.cookie()).await;
+    let weh_jaya = id_by_name(&pool, "vessels", "KM Weh Jaya").await;
+    let options = json!([
+        {"trip_id": trip_by_route(&pool, "Snorkeling Rubiah").await, "kind": "swap_vessel",
+         "new_vessel_id": weh_jaya, "summary": "Ganti ke KM Weh Jaya"},
+        {"trip_id": trip_by_route(&pool, "Pantai Iboih").await, "kind": "cancel", "summary": "Batal"},
+    ]);
+    let tools = AgentTools::new(pool.clone(), now);
+    draft_and_approve(&pool, &tools, owner.cookie(), first, options, now + TimeDelta::hours(6)).await;
+    let storm = json!({"sea_area_code": "P.A.04", "category": "sedang"});
+    let blocked = call(&pool, "POST", "/api/storm-simulations", owner.cookie(), storm).await;
+    assert!(blocked.status.is_client_error(), "{}", blocked.status);
+
+    assert_eq!(demo_reset(&pool, owner.cookie()).await.status, StatusCode::NO_CONTENT);
+
+    for session in [&owner, &admin] {
+        assert_eq!(call(&pool, "GET", "/api/me", session.cookie(), Value::Null).await.status, StatusCode::OK);
+    }
+    let second = run_storm(&pool, owner.cookie()).await;
+    assert_ne!(second, first);
+    assert_eq!(case_trips(&pool, second).await.len(), 2);
+
+    // Reset berikutnya terlalu cepat: ditolak dan Kasus baru tetap ada.
+    let again = demo_reset(&pool, admin.cookie()).await;
+    assert_eq!(again.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(again.body["error"]["code"], "demo_reset_cooldown");
+    assert_eq!(case_trips(&pool, second).await.len(), 2);
+}
+
+#[sqlx::test]
+async fn demo_reset_is_refused_outside_the_demo_and_never_touches_others(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    let seeded_at = Utc::now() - DEMO_RESET_COOLDOWN;
+    reset_operator(&pool, &DEMO, PASSWORD, seeded_at).await.unwrap();
+    reset_operator(&pool, &SABANG[0], PASSWORD, seeded_at).await.unwrap();
+    let demo = login(&pool, DEMO.owner_email).await;
+    let sabang = login(&pool, SABANG[0].owner_email).await;
+    let demo_case = run_storm(&pool, demo.cookie()).await;
+    let sabang_case = run_storm(&pool, sabang.cookie()).await;
+    let sabang_before = contents(&pool, SABANG[0].id).await;
+
+    let refused = demo_reset(&pool, sabang.cookie()).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(refused.body["error"]["code"], "demo_only");
+    assert_eq!(demo_reset(&pool, "").await.status, StatusCode::UNAUTHORIZED);
+    assert!(!case_trips(&pool, demo_case).await.is_empty());
+
+    assert_eq!(demo_reset(&pool, demo.cookie()).await.status, StatusCode::NO_CONTENT);
+    assert!(case_trips(&pool, demo_case).await.is_empty());
+    assert_eq!(contents(&pool, SABANG[0].id).await, sabang_before);
+    assert_eq!(case_trips(&pool, sabang_case).await.len(), 1);
+}
+
+#[sqlx::test]
+async fn nightly_reset_still_runs_after_a_manual_reset(pool: PgPool) {
+    let noon = Utc.with_ymd_and_hms(2027, 1, 10, 5, 0, 0).unwrap();
+    let three_am = Utc.with_ymd_and_hms(2027, 1, 10, 20, 0, 0).unwrap();
+    reset_demo_if_due(&pool, PASSWORD, noon).await.unwrap();
+
+    let manual = reset_demo_on_request(&pool, three_am - TimeDelta::minutes(5)).await.unwrap();
+    assert!(matches!(manual, DemoReset::Done));
+    assert!(reset_demo_if_due(&pool, PASSWORD, three_am).await.unwrap());
+}
+
+/// Tool tiruan yang me-reset demo di tengah kerja agen.
+struct ResetMidRun(PgPool);
+
+impl ToolExecutor for ResetMidRun {
+    async fn execute(&self, _: Uuid, _: Uuid, _: ParsedCall) -> Result<ToolOutput, String> {
+        reset_demo_on_request(&self.0, Utc::now()).await.map_err(|e| e.to_string())?;
+        Ok(ToolOutput { output: json!({}), args_summary: String::new(), result_summary: String::new() })
+    }
+}
+
+#[sqlx::test]
+async fn agent_running_during_a_reset_stops_without_writing(pool: PgPool) {
+    seashift::session::migrate(&pool).await.unwrap();
+    reset_operator(&pool, &DEMO, PASSWORD, Utc::now() - DEMO_RESET_COOLDOWN).await.unwrap();
+    let owner = login(&pool, DEMO.owner_email).await;
+    let case_id = run_storm(&pool, owner.cookie()).await;
+    let llm = ScriptedLlm::new(vec![
+        Ok(LlmResponse {
+            content: Some("Mengecek Trip.".into()),
+            tool_calls: vec![ToolCall {
+                id: "1".into(),
+                name: "find_affected_trips".into(),
+                arguments: json!({"horizon_hours": 72}),
+            }],
+        }),
+        Ok(LlmResponse { content: Some("Selesai.".into()), tool_calls: vec![] }),
+    ]);
+
+    let outcome = run_agent(&pool, &llm, &ResetMidRun(pool.clone()), DEMO.id, case_id, "Susun draf").await;
+
+    assert!(outcome.is_err());
+    assert_eq!(llm.seen_calls().len(), 1, "agen tidak boleh memanggil LLM lagi");
+    for table in ["agent_messages", "trip_options", "cases"] {
+        let left: i64 =
+            sqlx::query_scalar(&format!("SELECT count(*) FROM {table}")).fetch_one(&pool).await.unwrap();
+        assert_eq!(left, 0, "{table}");
     }
 }
 

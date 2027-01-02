@@ -325,6 +325,7 @@ fn build_app_with_services(
         .route("/api/auth/join", post(auth::join))
         .route("/api/auth/demo-login", post(auth::demo_login))
         .route("/api/auth/demo-switch", post(auth::demo_switch))
+        .route("/api/auth/demo-reset", post(auth::demo_reset))
         .route("/api/auth/google", get(auth::google::start))
         .route(ROUTE_AUTH_GOOGLE_CALLBACK, get(auth::google::callback))
         .route_layer(middleware::from_fn_with_state(auth_limiter, auth_rate_limit));
