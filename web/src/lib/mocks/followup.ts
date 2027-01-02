@@ -65,5 +65,3 @@ export function demoOptionLink(token: string, now: Date = new Date()): OptionLin
   const { deadlineInHours, ...view } = link;
   return { ...view, deadline: new Date(now.getTime() + deadlineInHours * HOUR).toISOString() };
 }
-
-export const DEMO_OPTION_TOKENS = Object.keys(links);
